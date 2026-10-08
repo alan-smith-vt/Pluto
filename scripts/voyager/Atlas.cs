@@ -5,7 +5,7 @@
 //
 // What it does: starting from one oid, walks CoreRelationOrigin `Hops` times (both
 // directions by default), classifies every node via CoreBaseClass, attaches bbox
-// (CoreSpatialIndex) and, for <classid> ports, JDistribPort/JDPipePort geometry.
+// (CoreSpatialIndex), JDistribPort place points for any port class, JDPipePort size for <classid>.
 // Emits: text tree (console), edges CSV, and a self-contained HTML graph.
 //
 // Nothing here reads JNamedItem / strName / ItemName - labels are classid + oid only.
@@ -32,7 +32,7 @@ namespace Voyager
         public bool HasBbox;
         public double Cx, Cy, Cz;      // bbox centroid (m)
         public double Ex, Ey, Ez;      // bbox extents (m)
-        public bool HasPort;           // JDistribPort row found (<classid> only)
+        public bool HasPort;           // JDistribPort row found (any class; NPD/OD only for <classid>)
         public double Px, Py, Pz;      // PlacePointX/Y/Z (m)
         public double Npd;             // JDPipePort.NPD
         public double Od;              // JDPipePort.PipingOutsideDiameter (m)
@@ -79,7 +79,7 @@ namespace Voyager
         // Class display names - vault Classid Atlas. Unknown classids print as the number.
         public static Dictionary<int, string> ClassNames = new Dictionary<int, string>() {
             {<classid>,"pipe"},{<classid>,"fitting"},{<classid>,"instrument"},{<classid>,"specialty"},
-            {<classid>,"weld"},{<classid>,"port"},{<classid>,"HUB"},{<classid>,"run"},{9,"portproxy"},
+            {<classid>,"weld"},{<classid>,"port"},{<classid>,"HUB"},{<classid>,"run"},{<classid>,"duct"},{<classid>,"ductrun?"},{<classid>,"ductport?"},{<classid>,"equipment"},{9,"portproxy"},
             {8,"proxy8"},{<classid>,"gasket"},{<classid>,"boltset"},{<classid>,"tap?"},
             {<classid>,"pathleg"},{<classid>,"alongleg"},{<classid>,"endfeat"},{<classid>,"turnfeat"},
             {<classid>,"tapfeat"},{<classid>,"tapocc"},{<classid>,"unk8008"},
@@ -264,8 +264,8 @@ namespace Voyager
         private static void Enrich(AtlasResult r)
         {
             List<Guid> all = new List<Guid>(r.Nodes.Keys);
-            List<Guid> ports = new List<Guid>();
-            foreach (AtlasNode n in r.Nodes.Values) { if (n.ClassId == <classid>) { ports.Add(n.Oid); } }
+            List<Guid> pipePorts = new List<Guid>();
+            foreach (AtlasNode n in r.Nodes.Values) { if (n.ClassId == <classid>) { pipePorts.Add(n.Oid); } }
 
             for (int i = 0; i < all.Count; i += 500)
             {
@@ -282,18 +282,31 @@ namespace Voyager
                 }
             }
 
-            if (ports.Count > 0)
+            // place points for ANY port class (2026-10-08: duct ports <classid>?), looked up on the nodes without a
+            // bbox (ports have none); pipe size only for <classid>
+            List<Guid> noBbox = new List<Guid>();
+            foreach (AtlasNode n in r.Nodes.Values) { if (!n.HasBbox) { noBbox.Add(n.Oid); } }
+            try
             {
-                string ids = InList(ports);
-                string sql = "SELECT oid, PlacePointX, PlacePointY, PlacePointZ FROM " + T("JDistribPort") +
-                             " WHERE oid IN (" + ids + ")";
-                try
+                for (int i = 0; i < noBbox.Count; i += 500)
                 {
+                    string sql = "SELECT oid, PlacePointX, PlacePointY, PlacePointZ FROM " + T("JDistribPort") +
+                                 " WHERE oid IN (" + InList(noBbox.GetRange(i, Math.Min(500, noBbox.Count - i))) + ")";
                     foreach (DataRow row in SqlExplorer.Query(sql).Rows)
                     {
                         AtlasNode n = r.Nodes[(Guid)row[0]];
                         n.HasPort = true; n.Px = D(row[1]); n.Py = D(row[2]); n.Pz = D(row[3]);
                     }
+                }
+            }
+            catch (Exception ex) { r.Log.Add("JDistribPort skipped: " + ex.Message); }
+
+            if (pipePorts.Count > 0)
+            {
+                string ids = InList(pipePorts);
+                string sql;
+                try
+                {
                     sql = "SELECT oid, NPD, PipingOutsideDiameter FROM " + T("JDPipePort") +
                           " WHERE oid IN (" + ids + ")";
                     foreach (DataRow row in SqlExplorer.Query(sql).Rows)
