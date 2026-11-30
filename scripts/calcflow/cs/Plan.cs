@@ -306,7 +306,11 @@ namespace CalcFlow
                 List<DemandRow> sel = tpl.Shape == "case_table" && calc.Connections.Count > 1
                     ? calc.Connections.SelectMany(c => Select(rows.Where(x => x.Conn == c).ToList(), step.Demand)).ToList()
                     : Select(rows, step.Demand);
-                if (tpl.Shape == "case_table" && tpl.MaxCases > 0 && sel.Count > tpl.MaxCases)
+                // a template a model is written from takes its choice of loads from all its rows: they have to fit one copy
+                if (tpl.Shape == "case_table" && tpl.MaxCases > 0 && sel.Count > tpl.MaxCases && tpl.Model)
+                    P("Error", calc.Id, "MODEL_ROWS", tpl.Id + " makes a model, so all its load rows have to be in one copy: " + sel.Count + " rows, and its table holds " + tpl.MaxCases +
+                        ". Use fewer load cases (Load Cases tab), or a Loads rule that gives fewer rows (Templates tab: Envelope, or Largest of each force)");
+                else if (tpl.Shape == "case_table" && tpl.MaxCases > 0 && sel.Count > tpl.MaxCases)
                     P("Warning", calc.Id, "CHUNKS", tpl.Id + " takes " + tpl.MaxCases + " cases at a time: " + sel.Count + " cases run in " + ((sel.Count + tpl.MaxCases - 1) / tpl.MaxCases) + " chunks");
 
                 for (int r = 0; r < sel.Count; r++)

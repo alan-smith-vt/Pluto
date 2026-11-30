@@ -89,7 +89,7 @@ Test 'a note beside every cell to fill says what it is and what is expected: on 
     Assert-Match (& $note 'Model Config' 'G3:G*').Prompt 'at end J'
     Assert-Match (& $note 'Model Config' 'A2').Prompt "^The member's number in the STAAD model\. Written by the tool"
     Assert-Match (& $note 'Templates' 'J3:J*').Prompt '^Member end forces: .* Support reaction: '
-    Assert-Match (& $note 'Templates' 'P3:P*').Prompt 'Start with the word also'
+    Assert-Match (& $note 'Templates' 'Q3:Q*').Prompt 'Start with the word also'
     Assert-Match (& $note 'Outputs' 'D3:D*').Prompt '^dcr: a ratio'
     Assert-Match (& $note 'Sign Maps' 'I3:I*').Prompt '^on_member: '
     Assert-Equal (& $note 'Sign Maps' 'I3:I*').List '"on_member,on_connection"'

@@ -154,7 +154,12 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   The filled-in copies now go to `FilledInCalcs\<anl name>\` beside the workbook, named by the template and the
   mark (the record's old name, with every check in it, went past Windows' path limit on the user's machine).
   The user's run after the pull worked; an output headed by a typed number has no label, left so at their word.
-  **To learn from the user's run:** Run calcs with the new folder and names, in Excel.
+  The user's Run calcs with the new folder and names went through in Excel.
+- **Base plate templates that write a STAAD plate model (2026-11-30):** decided with the user
+  ([[vault/decisions/2026-11-30-calcflow-plate-models|2026-11-30-calcflow-plate-models]]); increment 1 of 4 is built
+  (the workbook as an ordinary calc, `Makes a model` on Templates). **To learn from the user's run:** one real plate
+  template through Run calcs. Then increment 2 (the list of models, where to save the `.std`), 3 (run STAAD: its
+  command is to be found on their machine) and 4 (the largest plate stress: a plate `.anl` layout is needed).
 - **Next:** what that run shows; the same pass on the production machine with Excel; a way to link a related calc
   sheet by hand; section dimensions looked up from the shape.
 
