@@ -206,6 +206,8 @@ Test 'calcs: check, then LibreOffice fills and calculates each mark; two marks o
     # the record of WELD-A holds its own leg; the other cells are the template's
     $rec = [CalcFlow.TemplateBook]::Open((Join-Path $work $a['Record']))
     Assert-Equal $rec.Sheet('Rect. Fillet Weld Group').Get(5, 1).Value '0.25'
+    # a template of one load case at a time: each beam end of a mark has its own filled-in copy, named with it
+    Assert-Match $a['Record'] 'FilledInCalcs[\\/]frame-demo[\\/]T003 Rect\. Fillet Weld Group_[^_]+_J2-M2A(_LC[^_]+)?\.xlsx$'
     Assert-Equal $rec.Sheet('Rect. Fillet Weld Group').Get(4, 5).Value '70'
     $recB = [CalcFlow.TemplateBook]::Open((Join-Path $work $c['Record']))
     Assert-Equal $recB.Sheet('Rect. Fillet Weld Group').Get(5, 1).Value '0.5'

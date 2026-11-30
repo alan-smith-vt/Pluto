@@ -52,7 +52,8 @@
     run             calculates the plan's due calcs: -Plan <folder> [-Work <folder>] [-Rev R03] [-Engine auto|excel|
                     libreoffice] [-All] [-Calc <ids>] [-Visible] [-KeepRun]. Due: never run, failed, inputs changed,
                     a record missing, or a new revision (carried forward when its inputs are unchanged). Writes
-                    records\<rev>\<calc>\ (the calculated copy that governs each check, with its .calcflow.json),
+                    FilledInCalcs\<rev>\ beside the work folder (the filled-in copy that governs each check, named by
+                    its template and mark; its stamp is records\<rev>\<calc>\s<step>....calcflow.json in the work folder),
                     data\results\, data\calc-state.csv, then the summary. Refuses a plan whose sources changed.
     summary         reports\Connection_Summary_<date>.xlsx from the plan and the last runs: -Plan <folder>
                     [-Work <folder>] [-Register <register.xlsx>] [-Rev R03]

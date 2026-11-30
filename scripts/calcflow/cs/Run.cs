@@ -10,8 +10,11 @@
 //                    per check: the largest DCR and the case, row and connection it came from (a status output that
 //                    is not OK-like marks its check NG)
 //                    records: the calculated copy the governing case was read from, one per check (checks with the
-//                    same governing case share it), in records\<rev>\<calc>\<step>-<template>-<checks>.xlsx with a
-//                    .calcflow.json stamp beside it (engine and version, template SHA, case, DCRs, rev, input hash)
+//                    same governing case share it). They are the filled-in calcs the engineer opens and issues, so
+//                    they sit beside the work folder: <project>\FilledInCalcs\<rev>\<template>_<mark>.xlsx, with the
+//                    beam end added where each beam end has its own copy and the load case where a calc keeps more
+//                    than one. The stamp of each (engine and version, template SHA, case, DCRs, rev, input hash) stays
+//                    in the work folder: records\<rev>\<calc>\s<step>....calcflow.json
 //                    a job whose inputs have not changed since the last revision carries its record forward instead
 //                    of calculating again
 //                  data\results\<calc>__s<step>.csv (every case's outputs and validity), ...checks.csv (per check and
@@ -423,6 +426,7 @@ namespace CalcFlow
                 else if (!string.Equals(s.InputHash, j.InputHash, StringComparison.OrdinalIgnoreCase)) j.Due = "inputs changed";
                 else if (!string.Equals(s.Rev, Rev, StringComparison.OrdinalIgnoreCase)) j.Due = "new revision " + Rev + " (carried from " + s.Rev + ")";
                 else if (RecordsMissing(s)) j.Due = "a record is missing";
+                else if (RecordsElsewhere(s)) j.Due = "its filled-in copy goes to " + FilledFolder;
                 if (j.Due.Length > 0) due.Add(j);
             }
             return due;
@@ -433,6 +437,92 @@ namespace CalcFlow
             foreach (string r in s.Records.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
                 if (!File.Exists(Path.Combine(Work, r))) return true;
             return false;
+        }
+
+        // ---- the filled-in copies: <project>\FilledInCalcs\<rev>, beside the work folder (<project>\calcflow)
+        public const string FilledFolder = "FilledInCalcs";
+        const int MaxPath = 259, MaxDir = 247;      // what Windows takes for a file's full name and for its folder
+
+        string WorkFull { get { return Path.GetFullPath(Work).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); } }
+        public string FilledDir { get { return Path.Combine(Path.Combine(Path.GetDirectoryName(WorkFull) ?? WorkFull, FilledFolder), SafeName(Rev)); } }
+        string StampDir(string rev, string calc) { return Path.Combine(Path.Combine(Path.Combine(Work, "records"), SafeName(rev)), SafeName(calc)); }
+
+        // the name of a calc's filled-in copy, without its extension: the template (its ID and short name) and the
+        // mark; the beam end too where each beam end of the mark has a copy of its own; the step when it is not the first
+        public static string RecordBase(CalcJob j)
+        {
+            string mark = j.Type.Length > 0 ? j.Type : j.Calc;
+            string n = SafeName(j.Template) + "_" + SafeName(mark);
+            if (!string.Equals(j.Calc, mark, StringComparison.OrdinalIgnoreCase)) n += "_" + SafeName(j.Calc);
+            if (j.Step > 1) n += "_s" + j.Step.ToString(CultureInfo.InvariantCulture);
+            return n;
+        }
+
+        // the stamp of a filled-in copy, in the work folder: named by the step and by what the copy's name adds to
+        // the calc's (s1.calcflow.json, s1_LC101.calcflow.json, s1_invalid.calcflow.json)
+        string StampPath(string rev, CalcJob j, string record)
+        {
+            string name = Path.GetFileNameWithoutExtension(record), b = RecordBase(j);
+            string tail = name.StartsWith(b, StringComparison.OrdinalIgnoreCase) ? name.Substring(b.Length) : "_" + name;
+            return Path.Combine(StampDir(rev, j.Calc), "s" + j.Step.ToString(CultureInfo.InvariantCulture) + tail + ".calcflow.json");
+        }
+
+        bool InFilled(string record)
+        {
+            string dir = Path.GetDirectoryName(Path.GetFullPath(Path.Combine(Work, record)));
+            return dir != null && string.Equals(Path.GetFileName(Path.GetDirectoryName(dir) ?? ""), FilledFolder, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // a record kept the earlier way, inside the work folder
+        bool RecordsElsewhere(CalcState s)
+        {
+            return s.Records.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).Any(r => !InFilled(r));
+        }
+
+        // the filled-in copies and stamps a job left in this revision, before it writes them again
+        void ClearFilled(CalcJob j)
+        {
+            string b = RecordBase(j), step = "s" + j.Step.ToString(CultureInfo.InvariantCulture);
+            if (Directory.Exists(FilledDir))
+                foreach (string f in Directory.GetFiles(FilledDir))
+                {
+                    string n = Path.GetFileNameWithoutExtension(f);
+                    if (string.Equals(n, b, StringComparison.OrdinalIgnoreCase) || n.StartsWith(b + "_LC", StringComparison.OrdinalIgnoreCase) || string.Equals(n, b + "_invalid", StringComparison.OrdinalIgnoreCase)) File.Delete(f);
+                }
+            string sd = StampDir(Rev, j.Calc);
+            if (Directory.Exists(sd))
+                foreach (string f in Directory.GetFiles(sd, "*.calcflow.json"))
+                {
+                    string n = Path.GetFileName(f);
+                    if (n.StartsWith(step + "_", StringComparison.OrdinalIgnoreCase) || n.StartsWith(step + ".", StringComparison.OrdinalIgnoreCase)) File.Delete(f);
+                }
+        }
+
+        // a filled-in copy written from src, with its stamp; null when it could not be: why is then what to say
+        string WriteFilled(CalcJob j, string src, string name, string stamp, out string why)
+        {
+            why = "";
+            string rec = Path.Combine(FilledDir, name + Path.GetExtension(j.TemplatePath).ToLowerInvariant());
+            if (rec.Length > MaxPath || FilledDir.Length > MaxDir)
+            {
+                why = "the filled-in copy was not saved: its path has " + rec.Length.ToString(CultureInfo.InvariantCulture) + " characters, more than Windows takes (" + MaxPath.ToString(CultureInfo.InvariantCulture) + "): " + rec +
+                    ". Shorten the template's Short name, the mark or the path of the project folder, then run it again";
+                return null;
+            }
+            try
+            {
+                Directory.CreateDirectory(FilledDir);
+                File.Copy(src, rec, true);
+            }
+            catch (IOException ex) { why = "the filled-in copy " + Path.GetFileName(rec) + " was not saved (" + ex.Message.Trim() + "): close it if it is open, then run it again"; return null; }
+            catch (UnauthorizedAccessException ex) { why = "the filled-in copy " + Path.GetFileName(rec) + " was not saved (" + ex.Message.Trim() + ")"; return null; }
+            string sp = StampPath(Rev, j, rec);
+            if (sp.Length <= MaxPath)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(sp));
+                File.WriteAllText(sp, stamp, new UTF8Encoding(false));
+            }
+            return rec;
         }
 
         // runs the jobs (those with a Problem are recorded as FAILED with it); every job is saved as it finishes
@@ -608,22 +698,33 @@ namespace CalcFlow
             string result = failed > 0 ? "FAILED" : invalid > 0 ? "INVALID" : "OK";
             string message = failed > 0 ? failed + " of " + cases.Count + " case(s) not calculated: " + cases.First(c => !c.Ran).Why
                 : invalid > 0 ? invalid + " of " + cases.Count + " case(s) invalid: " + cases.First(c => c.Ran && !c.Valid).Why : "";
-            // records: the governing case of each whole-calc check, one file per evaluation
-            string recDir = Path.Combine(Path.Combine(Path.Combine(Work, "records"), SafeName(Rev)), SafeName(j.Calc));
-            ClearRecords(recDir, j.Step);
+            // records: the governing case of each whole-calc check, one filled-in copy per evaluation. A calc with one
+            // copy has the plain name; with several, each says the load case that governs in it
             var records = new List<string>();
             var recordOf = new Dictionary<CalcUnit, string>();
-            if (failed == 0)
+            var notSaved = new List<string>();
+            try { ClearFilled(j); }
+            catch (IOException ex) { notSaved.Add("an earlier filled-in copy could not be replaced (" + ex.Message.Trim() + "): close it if it is open, then run it again"); }
+            catch (UnauthorizedAccessException ex) { notSaved.Add("an earlier filled-in copy could not be replaced (" + ex.Message.Trim() + ")"); }
+            if (failed == 0 && notSaved.Count == 0)
             {
-                foreach (var g in checks.Where(c => c.Connection.Length == 0 && c.Row > 0).GroupBy(c => UnitOf(cases, c.Row)))
+                string baseName = RecordBase(j), why;
+                var groups = checks.Where(c => c.Connection.Length == 0 && c.Row > 0).GroupBy(c => UnitOf(cases, c.Row))
+                    .Where(g => g.Key != null && g.Key.OutPath.Length > 0 && File.Exists(g.Key.OutPath)).ToList();
+                var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var g in groups)
                 {
                     CalcUnit u = g.Key;
-                    if (u == null || u.OutPath.Length == 0 || !File.Exists(u.OutPath)) continue;
-                    string name = j.Step.ToString(CultureInfo.InvariantCulture) + "-" + SafeName(j.Template) + "-" + SafeName(string.Join("+", g.Select(c => c.Check).ToArray()));
-                    string rec = Path.Combine(recDir, name + Path.GetExtension(j.TemplatePath).ToLowerInvariant());
-                    Directory.CreateDirectory(recDir);
-                    File.Copy(u.OutPath, rec, true);
-                    File.WriteAllText(rec + ".calcflow.json", Stamp(j, engine, u, g.ToList(), cases), new UTF8Encoding(false));
+                    string name = baseName;
+                    if (groups.Count > 1)
+                    {
+                        CheckResult first = g.First();
+                        name = baseName + "_LC" + SafeName(first.LC);
+                        if (taken.Contains(name)) name += "_row" + first.Row.ToString(CultureInfo.InvariantCulture);
+                    }
+                    taken.Add(name);
+                    string rec = WriteFilled(j, u.OutPath, name, Stamp(j, engine, u, g.ToList(), cases), out why);
+                    if (rec == null) { notSaved.Add(why); continue; }
                     recordOf[u] = Relative(rec);
                     records.Add(Relative(rec));
                 }
@@ -631,12 +732,9 @@ namespace CalcFlow
                 CaseResult bad = cases.FirstOrDefault(c => c.Ran && !c.Valid);
                 if (bad != null && !recordOf.ContainsKey(bad.Unit) && bad.Unit.OutPath.Length > 0 && File.Exists(bad.Unit.OutPath))
                 {
-                    string rec = Path.Combine(recDir, j.Step.ToString(CultureInfo.InvariantCulture) + "-" + SafeName(j.Template) + "-invalid" + Path.GetExtension(j.TemplatePath).ToLowerInvariant());
-                    Directory.CreateDirectory(recDir);
-                    File.Copy(bad.Unit.OutPath, rec, true);
-                    File.WriteAllText(rec + ".calcflow.json", Stamp(j, engine, bad.Unit, new List<CheckResult>(), cases).TrimEnd().TrimEnd('}').TrimEnd() +
-                        ",\n  \"invalid\": " + JsonText.Str(bad.Why) + "\n}\n", new UTF8Encoding(false));
-                    records.Add(Relative(rec));
+                    string rec = WriteFilled(j, bad.Unit.OutPath, baseName + "_invalid", Stamp(j, engine, bad.Unit, new List<CheckResult>(), cases).TrimEnd().TrimEnd('}').TrimEnd() +
+                        ",\n  \"invalid\": " + JsonText.Str(bad.Why) + "\n}\n", out why);
+                    if (rec == null) notSaved.Add(why); else records.Add(Relative(rec));
                 }
                 // a connection of a group points at the record that holds its own governing case, when one does
                 foreach (CheckResult c in checks)
@@ -647,6 +745,8 @@ namespace CalcFlow
                 }
             }
             foreach (CalcUnit u in j.Units) { if (u.OutPath.Length > 0) TryDelete(u.OutPath); u.OutPath = ""; }
+            // a copy that could not be saved is said; the results are kept all the same
+            if (notSaved.Count > 0) message = (message.Length > 0 ? message + "; " : "") + string.Join("; ", notSaved.Distinct().ToArray());
             WriteResults(j, cases, checks);
             Save(st, j, engine, cases, result, message, secs, records);
             Log(string.Format(CultureInfo.InvariantCulture, "{0,-8} {1} step {2} ({3}): {4} case(s){5}{6}", result.ToLowerInvariant(), j.Calc, j.Step, j.Template, cases.Count,
@@ -757,19 +857,25 @@ namespace CalcFlow
         {
             var recs = prev.Records.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
             if (recs.Any(r => !File.Exists(Path.Combine(Work, r)))) return false;
-            string recDir = Path.Combine(Path.Combine(Path.Combine(Work, "records"), SafeName(Rev)), SafeName(j.Calc));
-            ClearRecords(recDir, j.Step);
+            // (a record kept the earlier way, inside the work folder, is not carried: the step runs again and writes
+            // its filled-in copy where they are kept now)
+            if (recs.Any(r => !InFilled(r))) return false;
+            string recDir = FilledDir;
+            if (recs.Any(r => Path.Combine(recDir, Path.GetFileName(r)).Length > MaxPath)) return false;
+            try { ClearFilled(j); } catch (IOException) { return false; } catch (UnauthorizedAccessException) { return false; }
             var moved = new List<string>();
             foreach (string r in recs)
             {
                 string src = Path.Combine(Work, r), dst = Path.Combine(recDir, Path.GetFileName(r));
                 Directory.CreateDirectory(recDir);
                 File.Copy(src, dst, true);
-                if (File.Exists(src + ".calcflow.json"))
+                string from = StampPath(prev.Rev, j, src), to = StampPath(Rev, j, dst);
+                if (File.Exists(from) && to.Length <= MaxPath)
                 {
-                    string json = File.ReadAllText(src + ".calcflow.json");
+                    string json = File.ReadAllText(from);
                     json = json.TrimEnd().TrimEnd('}').TrimEnd() + ",\n  \"carriedFrom\": " + JsonText.Str(prev.Rev) + ",\n  \"carriedTo\": " + JsonText.Str(Rev) + "\n}\n";
-                    File.WriteAllText(dst + ".calcflow.json", json, new UTF8Encoding(false));
+                    Directory.CreateDirectory(Path.GetDirectoryName(to));
+                    File.WriteAllText(to, json, new UTF8Encoding(false));
                 }
                 moved.Add(Relative(dst));
             }
@@ -798,14 +904,6 @@ namespace CalcFlow
             return true;
         }
 
-        static void ClearRecords(string recDir, int step)
-        {
-            if (!Directory.Exists(recDir)) return;
-            string prefix = step.ToString(CultureInfo.InvariantCulture) + "-";
-            foreach (string f in Directory.GetFiles(recDir))
-                if (Path.GetFileName(f).StartsWith(prefix, StringComparison.Ordinal)) File.Delete(f);
-        }
-
         string Stamp(CalcJob j, ICalcEngine engine, CalcUnit u, List<CheckResult> governs, List<CaseResult> cases)
         {
             var sb = new StringBuilder();
@@ -831,10 +929,19 @@ namespace CalcFlow
             return sb.ToString();
         }
 
+        // a path as the state and the results hold it: from the work folder (..\FilledInCalcs\<rev>\<file> for a
+        // filled-in copy, which sits beside it)
         string Relative(string full)
         {
-            string w = Work.TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
-            return full.StartsWith(w, StringComparison.OrdinalIgnoreCase) ? full.Substring(w.Length) : full;
+            string f = Path.GetFullPath(full), w = WorkFull + Path.DirectorySeparatorChar;
+            if (f.StartsWith(w, StringComparison.OrdinalIgnoreCase)) return f.Substring(w.Length);
+            string parent = Path.GetDirectoryName(WorkFull);
+            if (!string.IsNullOrEmpty(parent))
+            {
+                string p = parent.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                if (f.StartsWith(p, StringComparison.OrdinalIgnoreCase)) return ".." + Path.DirectorySeparatorChar + f.Substring(p.Length);
+            }
+            return full;
         }
 
         public static string SafeName(string s)

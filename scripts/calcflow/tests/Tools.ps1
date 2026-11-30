@@ -153,6 +153,6 @@ function Get-CfWrittenWorkbooks([datetime]$Since) {
     if (-not (Test-Path -LiteralPath $root)) { return @() }
     $tools = $script:ToolsOut + [IO.Path]::DirectorySeparatorChar
     return @(Get-ChildItem -LiteralPath $root -Recurse -File -Filter '*.xlsx' |
-        Where-Object { $_.LastWriteTimeUtc -ge $Since.ToUniversalTime() -and -not $_.FullName.StartsWith($tools) -and $_.FullName -notmatch '[\\/](records|patched-[^\\/]*$|[^\\/]* \(before refresh [^\\/]*$)' } |
+        Where-Object { $_.LastWriteTimeUtc -ge $Since.ToUniversalTime() -and -not $_.FullName.StartsWith($tools) -and $_.FullName -notmatch '[\\/](records|FilledInCalcs|patched-[^\\/]*$|[^\\/]* \(before refresh [^\\/]*$)' } |
         Sort-Object FullName | ForEach-Object { $_.FullName })
 }

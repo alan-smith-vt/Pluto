@@ -391,6 +391,11 @@ Test 'calcs: the ratios of every row come back, each beam end with its own' {
     $s = $rec.Sheet('Clip')
     Assert-Equal "$($s.Get(8, 0).Value) $($s.Get(8, 1).Value) $($s.Get(11, 0).Value) $($s.Get(11, 1).Value)" 'Yes 2 No 5'
     Assert-True ($s.Get(14, 1) -eq $null -or $s.Get(14, 1).IsEmpty) 'the seventh row is empty'
+    # the filled-in copies sit beside the workbook, under the .anl's name, each named by its template and its mark;
+    # only workbooks are there (their stamps stay in the work folder)
+    $filled = Join-Path $proj 'FilledInCalcs/frame-demo'
+    Assert-Equal (@(Get-ChildItem -LiteralPath $filled | ForEach-Object { $_.Name } | Sort-Object) -join ' | ') 'T001 Brace-Batch_BR-1.xlsx | T002 Clip-Batch_CL-1.xlsx | T003 Plate_PL-1.xlsx'
+    Assert-True (Test-Path -LiteralPath (Join-Path $proj 'calcflow/records/frame-demo/CL-1/s1.calcflow.json')) 'the stamp of the clip'
 }
 
 # ---- a library of more than twenty calc sheets: a template's tab is made when a mark uses it
