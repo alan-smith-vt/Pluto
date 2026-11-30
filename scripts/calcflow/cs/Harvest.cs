@@ -253,21 +253,31 @@ namespace CalcFlow
                         if (Units.TryParse(c.Unit, out u) && f.Length == 2 && f[0] == 'M' && t.MomentUnit.Length == 0) t.MomentUnit = c.Unit;
                     }
                     res.Tables.Add(t);
+                    var mine = new List<Dictionary<string, string>>();
                     foreach (MapColumn r in block.Results)
                     {
                         var o = Row(LibrarySchema.OutputColumns);
                         o["Template"] = id; o["Sheet"] = s.Name; o["Cell"] = r.Cells;
                         int lc, lr;
-                        if (r.LabelCell.Length > 0 && Xlsx.ParseRef(r.LabelCell, out lc, out lr)) { o["GuardCell"] = r.LabelCell; o["GuardText"] = TemplateBook.TextOf(s, lr, lc).Trim(); }
-                        o["Output"] = r.Heading.Length > 0 ? r.Heading : r.Cells;
-                        o["Kind"] = DcrWords.IsMatch(r.Heading) || Regex.IsMatch(r.Heading, @"(?i)\b(IR|UC)\b") ? "dcr" : "value";
+                        // (a heading the template works out is guarded by its formula, and names nothing: the result
+                        // is called by the fixed text over it, else by its cell)
+                        if (r.LabelCell.Length > 0 && Xlsx.ParseRef(r.LabelCell, out lc, out lr)) { o["GuardCell"] = r.LabelCell; o["GuardText"] = TemplateBook.GuardOf(s, lr, lc); }
+                        o["Output"] = r.Heading.Length > 0 ? r.Heading : (r.Calculated ? "Result " + r.Cells : r.Cells);
+                        string says = r.Heading + " " + r.Shown + " " + r.Group;
+                        double num;
+                        bool number = r.Example.Trim().Length == 0 || double.TryParse(r.Example.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out num);
+                        o["Kind"] = number && (DcrWords.IsMatch(says) || Regex.IsMatch(says, @"(?i)\b(IR|UC)\b")) ? "dcr" : "value";
                         o["PerCase"] = "Y";
                         o["Example"] = r.Example;
-                        o["Found"] = "beside a table the tool writes (one a row)";
+                        o["Found"] = "beside a table the tool writes (one a row)" + (r.Calculated ? "; its heading is calculated (it read '" + r.Shown + "' as the template was saved)" : "");
                         o["PerRow"] = "Y";
                         res.Outputs.Add(o);
+                        mine.Add(o);
                         nOut++;
                     }
+                    // two results of one table under one name would be read as one check: each is told apart by its cell
+                    foreach (var twins in mine.GroupBy(x => x["Output"], StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+                        foreach (var o in twins) o["Output"] = o["Output"] + " (" + o["Cell"] + ")";
                     continue;
                 }
                 bool table = block.Rows > 1;
@@ -351,8 +361,10 @@ namespace CalcFlow
 
         static Dictionary<string, string> Output(TemplateBook b, TSheet s, TCell c, string name, string id)
         {
-            TCell nearest = LeftLabel(s, c.Row, c.Col, 8);          // the guard may be the label above (a column header)
-            TCell sameRow = LeftLabel(s, c.Row, c.Col, 8, false);   // what the row says about the cell
+            // a text the template works out is a label, never a result (unless it says OK / NG, or is named as a flag)
+            if (TemplateBook.IsCalculatedText(c) && !StatusFormula.IsMatch(c.Formula) && !(name != null && HealthWords.IsMatch(name))) return null;
+            TCell nearest = LeftLabel(s, c.Row, c.Col, 8, true, true);     // the guard may be the label above (a column header)
+            TCell sameRow = LeftLabel(s, c.Row, c.Col, 8, false, true);    // what the row says about the cell
             TCell title = RowTitle(s, c.Row, c.Col);
             string near = nearest == null ? "" : nearest.Value.Trim(), tt = title == null ? "" : title.Value.Trim();
             string row = sameRow == null ? "" : sameRow.Value.Trim();
@@ -366,9 +378,12 @@ namespace CalcFlow
             var d = Row(LibrarySchema.OutputColumns);
             d["Template"] = id; d["Sheet"] = s.Name; d["Cell"] = name ?? c.Ref;
             // the guard: the label beside or above the cell, else the row's title (a result at the end of a row of values)
-            if (nearest != null) { d["GuardCell"] = nearest.Ref; d["GuardText"] = near; }
+            // (a label the template works out is guarded by its formula, and gives the result no name: what it reads
+            // changes with the inputs. The result is then called by the row's fixed title, else by its cell.)
+            bool worked = nearest != null && nearest.IsFormula;
+            if (nearest != null) { d["GuardCell"] = nearest.Ref; d["GuardText"] = worked ? TemplateBook.FormulaGuard + nearest.Formula.Trim() : near; }
             else if (title != null) { d["GuardCell"] = title.Ref; d["GuardText"] = tt; }
-            string label = tt.Length > 0 ? tt : (near.Length > 0 && near.Length <= 40 ? near : (name ?? c.Ref));
+            string label = tt.Length > 0 ? tt : (!worked && near.Length > 0 && near.Length <= 40 ? near : (name ?? (worked ? "Result " + c.Ref : c.Ref)));
             d["Output"] = kind == "status" ? label + " (status)" : label;
             d["Kind"] = kind;
             d["Check"] = kind == "dcr" ? label : "";
@@ -402,20 +417,24 @@ namespace CalcFlow
         // the nearest text to the left in the row (stopping at a number or a formula), else the text just above
         public static TCell LeftLabel(TSheet s, int row, int col, int reach) { return LeftLabel(s, row, col, reach, true); }
 
-        public static TCell LeftLabel(TSheet s, int row, int col, int reach, bool orAbove)
+        public static TCell LeftLabel(TSheet s, int row, int col, int reach, bool orAbove) { return LeftLabel(s, row, col, reach, orAbove, false); }
+
+        // calculated: a text the template works out counts as a label too (for a result; an input's label is typed)
+        public static TCell LeftLabel(TSheet s, int row, int col, int reach, bool orAbove, bool calculated)
         {
+            Func<TCell, bool> label = x => x.IsText || (calculated && TemplateBook.IsCalculatedText(x) && !StatusFormula.IsMatch(x.Formula));
             for (int c = col - 1; c >= 0 && c >= col - reach; c--)
             {
                 TCell x = s.Get(row, c);
                 if (x == null || x.IsEmpty) continue;
-                if (x.IsText) return x;
+                if (label(x)) return x;
                 break;
             }
             for (int r = row - 1; orAbove && r >= 0 && r >= row - 2; r--)
             {
                 TCell x = s.Get(r, col);
                 if (x == null || x.IsEmpty) continue;
-                if (x.IsText) return x;
+                if (label(x)) return x;
                 break;
             }
             return null;

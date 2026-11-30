@@ -314,6 +314,10 @@ namespace CalcFlow
         public string LabelCell = "";       // the cell the heading was read from ("" none)
         public int Col, Width = 1;          // the column of its cells (0-based), and how many columns a merged cell spans
         public string Check = "";           // why the engineer should look at this one ("" nothing to look at)
+        // a result whose heading the template works out (the failure mode that governs for the section typed):
+        // Heading is then the fixed text over it ("" none), Shown what the heading read when the template was saved
+        public bool Calculated;
+        public string Shown = "";
     }
 
     public sealed class MapBlock
@@ -514,6 +518,12 @@ namespace CalcFlow
                         r.Heading = Above(sheet, ls, look, one, out group, out at);
                         r.Group = group; r.LabelCell = at;
                         r.Example = f.Value;
+                        int hc, hr;
+                        if (at.Length > 0 && Xlsx.ParseRef(at, out hc, out hr) && TemplateBook.IsCalculatedText(sheet.Get(hr, hc)))
+                        {
+                            r.Calculated = true; r.Shown = r.Heading;
+                            r.Heading = group.Length > 0 ? group : FixedAbove(sheet, ls, hr, hc);
+                        }
                         b.Results.Add(r);
                     }
                 }
@@ -591,6 +601,18 @@ namespace CalcFlow
                 row = r - 1;
             }
             return own;
+        }
+
+        // the nearest text over a cell that is typed, not worked out ("" none within three rows)
+        static string FixedAbove(TSheet sheet, LookSheet ls, int row, int col)
+        {
+            for (int step = 1; step <= 3 && row - step >= 0; step++)
+            {
+                int[] m = ls.MergeAt(row - step, col);
+                TCell c = sheet.Get(m == null ? row - step : m[0], m == null ? col : m[1]);
+                if (c != null && c.IsText) return Regex.Replace(c.Value, @"\s+", " ").Trim();
+            }
+            return "";
         }
 
         // ---- the preview workbook: what was found in every template, for the engineer to look over

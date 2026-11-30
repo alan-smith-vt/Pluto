@@ -147,7 +147,12 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   config, does not fit; legend on Start); the rules are calculated by LibreOffice in the tests, not yet seen in Excel.
   **To learn from the user's run:** the first words of that tab after a pull and Refresh config (a table of load
   rows, or no input found), and whether one copy per mark with a row per beam end is how they use that template.
-- **Next:** the same pass on the production machine with Excel; the first real project through the workbook; section
-  dimensions looked up from the shape.
+- **On the user's own templates (2026-11-30):** the user decides each change before it is made. Done: a result whose
+  label the template works out is guarded by the label's formula and named by fixed text. Waiting for their word: each
+  calc sheet of a template file as its own calc (today a file with a load table is one calc, so its tabs share
+  results and inputs); a template ID with a short name; a load block the reading missed in one template; the
+  failure-mode text and every ratio in the summary.
+- **Next:** those four, on the user's word; the same pass on the production machine with Excel; section dimensions
+  looked up from the shape.
 
-Last sessions: [[vault/handoffs/handoff-2026-11-25|handoff-2026-11-25]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-24b|handoff-2026-11-24b]] (STAAD results in the viewer), [[vault/handoffs/handoff-2026-11-24|handoff-2026-11-24]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-23|handoff-2026-11-23]] (`pipestress`).
+Last sessions: [[vault/handoffs/handoff-2026-11-30|handoff-2026-11-30]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-25|handoff-2026-11-25]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-24b|handoff-2026-11-24b]] (STAAD results in the viewer), [[vault/handoffs/handoff-2026-11-24|handoff-2026-11-24]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-23|handoff-2026-11-23]] (`pipestress`).
