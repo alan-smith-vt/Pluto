@@ -211,6 +211,8 @@ namespace CalcFlow
         static readonly string[] TemplateCols = { "Template", "ID", "Short name", "File", "Sheet", "Sha256", "Loads", "Basis", "Sign map", "Forces", "Makes a model", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit", "Input cells", "Result cells", "Notes", "Beam ends tab" };
         // what a refresh keeps of a Templates row, of a Model Config row and of a Load Cases row is everything but these
         static readonly string[] TemplateKept = { "Loads", "Basis", "Sign map", "Forces", "Makes a model", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit", "Input cells", "Result cells", "Notes" };
+        // what a saved Templates row does not carry to a calc now set up on another of its sheets: these were of that sheet
+        static readonly string[] MovedFresh = { "Loads", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit" };
         static readonly string[] ModelFixed = { "Beam ID", "Node I", "Node J", "Section", "Shape" };
         static readonly string[] CaseFixed = { "LC", "Title", "Kind" };
         public const string Blank = "(blank)";      // typed in a schedule cell: empty the template's cell
@@ -415,10 +417,34 @@ namespace CalcFlow
                             parts[k.Main] = k.Others.OrderBy(pos).ToList();
                         }
                     }
-                    // a sheet the saved workbook holds as a template stays one, whatever is found on it now
+                    // A sheet the saved workbook holds as a template stays one, whatever is found on it now. Except where
+                    // that sheet is now a part of another calc of the workbook (a calc is set up on its sheet with the
+                    // table of forces: the saved row may name another of its sheets):
+                    //   - the calc has no row of its own yet: the saved row becomes the calc's (movedTo), with its
+                    //     ID, its name and what was typed on its tab;
+                    //   - the calc has its row, and nothing was set up on the saved one (no mark uses it, its tab has
+                    //     no row): the saved row is taken off Templates.
+                    var movedTo = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);     // a calc's sheet -> the saved row it takes
                     foreach (var was in oldTemplates.Where(x => Same(V(x, "File"), V(h, "File")) && V(x, "Template").Length > 0))
-                        if (!plans.Any(p => Same(p.Key, V(was, "Sheet"))) && harvest.Layout.Any(x => V(x, "Template") == hid && Same(V(x, "Sheet"), V(was, "Sheet"))))
-                            plans.Add(new KeyValuePair<string, LoadTable>(harvest.Layout.First(x => V(x, "Template") == hid && Same(V(x, "Sheet"), V(was, "Sheet")))["Sheet"], null));
+                    {
+                        string ws = V(was, "Sheet"), wname = V(was, "Template");
+                        if (plans.Any(p => Same(p.Key, ws)) || !harvest.Layout.Any(x => V(x, "Template") == hid && Same(V(x, "Sheet"), ws))) continue;
+                        string host = parts.Where(kv => kv.Value.Any(o => Same(o, ws))).Select(kv => kv.Key).FirstOrDefault();
+                        if (host != null && !movedTo.ContainsKey(host) && !oldTemplates.Any(x => Same(V(x, "File"), V(h, "File")) && Same(V(x, "Sheet"), host) && V(x, "Template").Length > 0))
+                        {
+                            movedTo[host] = was;
+                            notes.Add("template " + wname + ": its calc is now set up on sheet " + host + " of " + V(h, "File") + " (the sheet with its table of forces); it was on sheet " + ws + ". Its tab keeps what was typed");
+                            continue;
+                        }
+                        bool setUp = inUse.Contains(wname) || (oldTabOf(wname) != null && ScheduleCarry.Read(oldTabOf(wname)).Rows.Count > 0);
+                        if (host != null && !setUp)
+                        {
+                            found.Add(wname);
+                            notes.Add("template " + wname + " (" + V(h, "File") + ", sheet " + ws + ") is taken off Templates: that sheet is filled in as a part of the calc of sheet " + host);
+                            continue;
+                        }
+                        plans.Add(new KeyValuePair<string, LoadTable>(harvest.Layout.First(x => V(x, "Template") == hid && Same(V(x, "Sheet"), ws))["Sheet"], null));
+                    }
                     var inputSheets = new HashSet<string>(plans.Select(x => x.Key).Concat(parts.Values.SelectMany(x => x)), StringComparer.OrdinalIgnoreCase);
                     var made = new List<string[]>();        // sheet, the name of its tab
                     foreach (var pl in plans)
@@ -427,6 +453,9 @@ namespace CalcFlow
                         LoadTable table = pl.Value;
                         List<string> others = parts.ContainsKey(sheet) ? parts[sheet] : new List<string>();
                         Dictionary<string, string> kept = oldTemplates.FirstOrDefault(x => Same(V(x, "File"), V(h, "File")) && Same(V(x, "Sheet"), sheet) && V(x, "Template").Length > 0 && !found.Contains(V(x, "Template")));
+                        // (a saved row that named another sheet of this calc: its load table settings were of that sheet)
+                        bool moved = kept == null && movedTo.ContainsKey(sheet);
+                        if (moved) kept = movedTo[sheet];
                         // its ID (the next number, for a template new to the workbook) and its short name: the workbook's
                         // name, with the sheet's when it has several calc tabs and both fit beside the ID (else the sheet's)
                         const int room = 26;        // of a tab's 31 characters, after "T012 "
@@ -451,7 +480,7 @@ namespace CalcFlow
                         }
                         if (kept != null)
                         {
-                            foreach (string k in TemplateKept) if (kept.ContainsKey(k)) t[k] = V(kept, k);
+                            foreach (string k in TemplateKept) if (kept.ContainsKey(k) && !(moved && MovedFresh.Contains(k))) t[k] = V(kept, k);
                             foreach (var kv in kept) if (kv.Key != "__row" && !TemplateCols.Any(c => Same(c, kv.Key))) t[kv.Key] = kv.Value ?? "";     // a column of the engineer's own
                             if (V(kept, "Sha256").Length > 0 && !Same(V(kept, "Sha256"), V(h, "Sha256")))
                                 notes.Add("template " + name + ": " + V(h, "File") + " has changed since the workbook was set up; its cells were read again");

@@ -104,6 +104,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **`Makes a model`** on Templates (Y or blank): proposed as Y for a macro workbook with a sheet named for STAAD. Such a template:
 >   - has to hold all its load rows in one copy, since the loads of its model are chosen inside the workbook from all of them: more rows than its table holds is refused by `check` (`MODEL_ROWS`), where an ordinary template runs in several fills;
 >   - needs no result with Use = Y, and its filled-in copy is kept all the same (a calc with no check keeps its first copy).
+> - **A workbook saved before** may hold the calc on another of its sheets (a template is known by its file and sheet). At Refresh config that row becomes the calc's row on the sheet with the table: same ID and name, what was typed on its tab kept, its Loads and load table settings taken fresh. Where the calc already has a row and nothing was set up on the other (no mark, no row on its tab), the other is taken off Templates. Both are said as notes.
 > - **Not built yet:** the list of models and where to save the `.std`, running STAAD, the plate's largest stress.
 
 > [!info]- A label the template works out (2026-11-30)

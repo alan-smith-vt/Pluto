@@ -881,3 +881,28 @@ Test 'a template a model is written from: all its load rows have to fit its one 
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-True (Test-Path -LiteralPath (Join-Path $pm "FilledInCalcs/frame-demo/${pt}_BP-1.xlsx")) 'a copy to write the model from, though nothing is read back'
 }
+
+Test 'a workbook saved while the plate calc was set up on another of its sheets: Refresh config moves the template to the sheet with the table of forces, with its name and what was typed' {
+    $po = Join-Path $dir 'proj-plate-old'
+    $o = Invoke-CfCli new -Out $po -Anl $fixtureAnl -Templates $plateLib
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $wo = Join-Path $po 'CalcFlow.xlsx'
+    $b = [CalcFlow.Xlsx]::Read($wo)
+    $at = { param($h, $row) (Get-Col $b 'Templates' $h 2) + $row }
+    # as it was saved: the template on the model sheet, with no table of forces; a mark with a value typed on its tab.
+    # And a second saved row, on the plate data sheet, that nothing was set up on
+    Set-Cells $wo @(@('Templates', (& $at 'Sheet' 3), 'Plate STAAD'), @('Templates', (& $at 'Loads' 3), 'Envelope'), @('Templates', (& $at 'Load table at' 3), ''), @('Templates', (& $at 'Load table columns' 3), ''),
+        @('Templates', (& $at 'Max rows' 3), ''), @('Templates', (& $at 'Force unit' 3), ''),
+        @('Templates', 'A4', 'T002 Data alone'), @('Templates', (& $at 'ID' 4), 'T002'), @('Templates', (& $at 'Short name' 4), 'Data alone'), @('Templates', (& $at 'File' 4), 'Plate Model.xlsx'), @('Templates', (& $at 'Sheet' 4), 'Plate Data'),
+        @('Connection Lib', 'A3', 'BP-9'), @('Connection Lib', 'B3', $pt), @($pt, 'A6', 'BP-9'), @($pt, ((Get-Col $b $pt 'Plate thickness (in)' 5) + '6'), 2))
+    $o = Invoke-CfCli refresh -Workbook $wo -NoWait -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Match ($o -join "`n") "\[note \] template $pt`: its calc is now set up on sheet Anchor Design of Plate Model\.xlsx \(the sheet with its table of forces\); it was on sheet Plate STAAD"
+    Assert-Match ($o -join "`n") '\[note \] template T002 Data alone \(Plate Model\.xlsx, sheet Plate Data\) is taken off Templates: that sheet is filled in as a part of the calc of sheet Anchor Design'
+    Assert-Equal ((& $tplOf $wo) -join "`n") "$pt=T001/Plate-Model/Plate Model.xlsx/Anchor Design/A5"
+    $b = [CalcFlow.Xlsx]::Read($wo)
+    Assert-Equal @($b.TableRows('tblConfigTemplates'))[0]['Loads'] 'All cases' 'the rule of a table of forces, not the one saved for the sheet without it'
+    $s = $b.Sheet($pt); $th = @(1..20 | Where-Object { $s.Text(4, $_) -eq 'Plate thickness (in)' })[0]
+    Assert-Equal "$($s.Text(5, 0))|$($s.Text(5, $th))" 'BP-9|2' 'the mark and the value typed for it'
+    Assert-Equal @($b.TableRows('tblConnectionLib'))[0]['Template'] $pt
+}
