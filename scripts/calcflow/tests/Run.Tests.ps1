@@ -75,7 +75,7 @@ Test 'a run: every case calculated from its own written loads, the largest DCR p
     }
 }
 
-Test 'records: the calculated copy of each governing case in records\<rev>\<calc>, with its stamp; the state names them' {
+Test 'records: the filled-in copy of each governing case beside the work folder, in FilledInCalcs\<rev>, named by its template and mark; its stamp in the work folder; the state names them' {
     $st = [CalcFlow.CalcStateStore]::Load((Join-Path $work 'data/calc-state.csv'))
     foreach ($j in $jobs) {
         $s = $st.Get($j.Calc, $j.Step)
@@ -83,8 +83,9 @@ Test 'records: the calculated copy of each governing case in records\<rev>\<calc
         Assert-Equal $s.InputHash $j.InputHash
         $rec = Join-Path $work $s.Records
         Assert-True (Test-Path -LiteralPath $rec) "no record $rec"
-        Assert-Match $s.Records ("^records[\\/]R01[\\/]" + [regex]::Escape($j.Calc) + "[\\/]$($j.Step)-$($j.Template)-") $s.Records
-        $json = [IO.File]::ReadAllText($rec + '.calcflow.json') | ConvertFrom-Json
+        Assert-Match $s.Records ("^\.\.[\\/]FilledInCalcs[\\/]R01[\\/]" + [regex]::Escape($j.Template) + "_") $s.Records
+        Assert-True ([IO.Path]::GetFileName($s.Records).Length -lt 80) 'a name of the template and the mark, not of every check'
+        $json = [IO.File]::ReadAllText((Join-Path $work "records/R01/$($j.Calc)/s$($j.Step).calcflow.json")) | ConvertFrom-Json
         Assert-Equal "$($json.engine) $($json.rev) $($json.inputHash)" "Scripted R01 $($j.InputHash)"
         $top = @(Read-Checks $work $j.Calc $j.Step | Where-Object { $_['Connection'] -eq '' })[0]
         Assert-Equal $json.governs[0].lc $top['LC']
@@ -131,13 +132,13 @@ Test 'a new revision with unchanged inputs carries each record forward instead o
     foreach ($j in $jobs) {
         $x = $st.Get($j.Calc, $j.Step)
         Assert-Equal "$($x.Rev) $($x.CarriedFrom)" 'R02 R01'
-        Assert-Match $x.Records '^records[\\/]R02[\\/]'
+        Assert-Match $x.Records '^\.\.[\\/]FilledInCalcs[\\/]R02[\\/]'
         Assert-True (Test-Path -LiteralPath (Join-Path $work $x.Records)) $x.Records
-        $json = [IO.File]::ReadAllText((Join-Path $work $x.Records) + '.calcflow.json') | ConvertFrom-Json
+        $json = [IO.File]::ReadAllText((Join-Path $work "records/R02/$($j.Calc)/s$($j.Step).calcflow.json")) | ConvertFrom-Json
         Assert-Equal "$($json.rev) $($json.carriedFrom) $($json.carriedTo)" 'R01 R01 R02'
-        Assert-Match @(Read-Checks $work $j.Calc $j.Step | Where-Object { $_['Connection'] -eq '' })[0]['Record'] '^records[\\/]R02[\\/]'
+        Assert-Match @(Read-Checks $work $j.Calc $j.Step | Where-Object { $_['Connection'] -eq '' })[0]['Record'] '^\.\.[\\/]FilledInCalcs[\\/]R02[\\/]'
     }
-    Assert-True (Test-Path -LiteralPath (Join-Path $work 'records/R01')) 'the R01 records stay'
+    Assert-True (@(Get-ChildItem -LiteralPath (Join-Path $work '../FilledInCalcs/R01') -Filter '*.xlsx').Count -gt 0) 'the R01 copies stay'
     Assert-Equal $r3.Due($jobs, $false, $null).Count 0
 }
 
@@ -166,16 +167,20 @@ Test 'two checks: one record when the same case governs both, one each when diff
     foreach ($step in 1, 2) {
         $k = @(Read-Checks $w2 'J1-M4A' $step | Where-Object { $_['Connection'] -eq '' })
         Assert-Equal (@($k | ForEach-Object { $_['Check'] }) -join ',') 'Weld,Base metal'
-        $files = @(Get-ChildItem -LiteralPath (Join-Path $w2 'records/R01/J1-M4A') -Filter "$step-*.xlsx" | ForEach-Object { $_.Name })
+        $files = @($k | ForEach-Object { [IO.Path]::GetFileName($_['Record'].Replace('\', '/')) } | Sort-Object -Unique)
+        foreach ($c in $k) { Assert-True (Test-Path -LiteralPath (Join-Path $w2 $c['Record'])) $c['Record'] }
         if ($step -eq 2) {
             Assert-Equal $k[0]['Row'] $k[1]['Row'] 'step 2: one case governs both'
-            Assert-Equal ($files -join ' ') '2-WG-RECT-Weld+Base metal.xlsx'
+            # one copy: the template, the mark, the beam end, the step; no check in its name
+            Assert-Equal $files.Count 1
+            Assert-Match $files[0] '^WG-RECT_.+_J1-M4A_s2\.xlsx$'
         }
         else {
             Assert-True ($k[0]['Row'] -ne $k[1]['Row']) 'step 1: different cases govern'
-            Assert-Equal (($files | Sort-Object) -join ' ') '1-WG-RECT-Base metal.xlsx 1-WG-RECT-Weld.xlsx'
+            # two copies of one calc: each says the load case that governs in it
+            Assert-Equal $files.Count 2
+            foreach ($f in $files) { Assert-Match $f '^WG-RECT_.+_J1-M4A_LC.+\.xlsx$' }
         }
-        foreach ($c in $k) { Assert-Match $c['Record'] ([regex]::Escape($c['Check'])) }
     }
 }
 
@@ -201,8 +206,8 @@ Test 'invalid cases: a solver check off its Expect, a DCR that is an error value
     Assert-Match $st.Get('G-BP', 1).Message 'Converged is FALSE, not TRUE'
     Assert-Match $st.Get('J2-M2A', 1).Message 'Governing DCR is #DIV/0!'
     Assert-Equal $st.Get('G-BP', 1).Result 'INVALID'
-    Assert-Match $st.Get('G-BP', 1).Records '1-BP-invalid\.xlsx$'
-    $json = [IO.File]::ReadAllText((Join-Path $w3 $st.Get('G-BP', 1).Records) + '.calcflow.json') | ConvertFrom-Json
+    Assert-Match $st.Get('G-BP', 1).Records '^\.\.[\\/]FilledInCalcs[\\/]R01[\\/]BP_.*_invalid\.xlsx$'
+    $json = [IO.File]::ReadAllText((Join-Path $w3 'records/R01/G-BP/s1_invalid.calcflow.json')) | ConvertFrom-Json
     Assert-Match $json.invalid 'Converged'
     $rows = @([CalcFlow.Csv]::ReadTable((Join-Path $w3 'data/results/J2-M2A__s1.csv')))
     Assert-Equal (@($rows | ForEach-Object { $_['Valid'] }) -join '') ('N' * $rows.Count)
@@ -268,4 +273,39 @@ Test "a copy with its cells written adds no schema error to its template's own (
         $strip = { param($lines, $file) @($lines | ForEach-Object { $_.Substring($_.IndexOf(': ') + 2) }) }
         Assert-Equal ((& $strip $mine $copy) -join "`n") ((& $strip $theirs $j.TemplatePath) -join "`n") $j.Template
     }
+}
+
+Test 'a filled-in copy whose path Windows would not take is not written: the run says so, by the path, and keeps the results' {
+    $wd = Join-Path (Join-Path (Join-Path (Join-Path $dir ('a' * 90)) ('b' * 90)) ('c' * 60)) 'work'
+    $r = New-Runner $wd 'R01'
+    $one = @([CalcFlow.CalcJob]::FromPlan($plan, $lib, $P.Templates) | Where-Object { $_.Key -eq 'J2-M2A|1' })
+    $script:Spec = Get-Spec $lib
+    $s = $r.Run((New-Engine $null), [CalcFlow.CalcJob[]]$one)
+    Assert-Equal "$($s.Ok) $($s.Failed)" '1 0'
+    $x = [CalcFlow.CalcStateStore]::Load((Join-Path $wd 'data/calc-state.csv')).Get('J2-M2A', 1)
+    Assert-Equal "$($x.Result)|$($x.Records)" 'OK|'
+    Assert-Match $x.Message "^the filled-in copy was not saved: its path has \d+ characters, more than Windows takes \(259\): .*FilledInCalcs.*\. Shorten the template's Short name, the mark or the path of the project folder"
+    Assert-True (Test-Path -LiteralPath (Join-Path $wd 'data/results/J2-M2A__s1.csv')) 'the results are kept'
+    Assert-Equal $r.Due([CalcFlow.CalcJob]::FromPlan($plan, $lib, $P.Templates), $false, [string[]]@('J2-M2A')).Count 0 'and the step is not run again and again'
+}
+
+Test 'a calc whose record was kept the earlier way, inside the work folder, runs once more: its filled-in copy then sits in FilledInCalcs' {
+    $path = Join-Path $work 'data/calc-state.csv'
+    $st = [CalcFlow.CalcStateStore]::Load($path)
+    $x = $st.Get('J2-M2A', 1)
+    $old = "records/$($x.Rev)/J2-M2A/1-WG-I-Governing DCR.xlsx"
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent (Join-Path $work $old)) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $work $x.Records) -Destination (Join-Path $work $old)
+    $x.Records = $old
+    $st.Save($path)
+    $r = New-Runner $work $x.Rev
+    $all = [CalcFlow.CalcJob]::FromPlan($plan, $lib, $P.Templates)
+    $due = @($r.Due($all, $false, $null))
+    Assert-Equal (@($due | ForEach-Object { "$($_.Key): $($_.Due)" }) -join ' | ') 'J2-M2A|1: its filled-in copy goes to FilledInCalcs'
+    $script:Spec = Get-Spec $lib
+    [void]$r.Run((New-Engine $null), [CalcFlow.CalcJob[]]$due)
+    $y = [CalcFlow.CalcStateStore]::Load($path).Get('J2-M2A', 1)
+    Assert-Match $y.Records '^\.\.[\\/]FilledInCalcs[\\/]'
+    Assert-True (Test-Path -LiteralPath (Join-Path $work $old)) 'the file kept the earlier way is left where it is'
+    Assert-Equal $r.Due([CalcFlow.CalcJob]::FromPlan($plan, $lib, $P.Templates), $false, $null).Count 0
 }

@@ -56,10 +56,14 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 summary -
 > - A group gets the same per connection, from that connection's own demand rows (an envelope row with no connection counts for every connection).
 > - A **status** output that is not OK-like (OK, PASS, Y, YES, TRUE, ADEQUATE, ACCEPTABLE, SATISFACTORY) marks its check **NG**. This is a default, not one of the copied engineering rules: confirm it against the real templates.
 >
-> **Records** (`records\<rev>\<calc>\<step>-<template>-<checks>.xlsx`):
+> **Records**, the filled-in calcs (`<project>\FilledInCalcs\<rev>\<template>_<mark>.xlsx`, beside the work folder; since 2026-11-30):
 > - Each record is the calculated copy the governing case was read from, so it shows exactly what was read.
-> - There is one per check; checks with the same governing case share a file (`1-WG-RECT-Weld+Base metal.xlsx`).
-> - Beside each is `<record>.calcflow.json`, holding:
+> - There is one per check; checks with the same governing case share a file.
+> - **Name:** the template (its ID and short name) and the mark: `T012 Short name_M-1.xlsx`. Where each beam end of a mark has its own copy (a template of one load case at a time) the beam end is added (`..._M-1_J12-M34A.xlsx`); where a calc keeps more than one copy, each says the load case that governs in it (`..._LC101.xlsx`); a step after the first adds `_s2`; an invalid step's copy ends in `_invalid`.
+> - **Why the name changed:** it used to hold every check that shared the copy (`1-WG-RECT-Weld+Base metal.xlsx`) under `records\<rev>\<calc>\`; with several ratio columns that went past the 260 characters Windows takes for a path, and the run stopped at saving the record. The engineer asked for the template and the mark, in a folder of the project.
+> - **A copy that cannot be saved** (a path still too long, a copy open in Excel) is said in the step's message, with the path and what to shorten; the results are kept all the same.
+> - **A record kept the earlier way,** inside the work folder, makes its step due once more ("its filled-in copy goes to FilledInCalcs"); the old file is left where it is.
+> - Its stamp stays in the work folder, `records\<rev>\<calc>\s<step>....calcflow.json`, holding:
 >   - the calc, type, step, connections, template and its SHA-256;
 >   - the engine and its version;
 >   - the rev, package and input hash;
@@ -74,7 +78,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 summary -
 > | `data\results\<calc>__s<step>.csv` | every case: Row, LC, Connection, Calculated, Valid, Why, and each output's value |
 > | `data\results\<calc>__s<step>.checks.csv` | per check and connection: Max DCR, Status (NG), LC, Row, valid / invalid cases, Record |
 > | `data\calc-state.csv` | per (calc, step): Template, Rev, Engine, Engine Version, Input Hash, Template Sha256, Last Run, Result (OK / INVALID / FAILED), Cases, Invalid, Failed, Seconds, Records, Carried From, Message |
-> | `records\<rev>\...` | above |
+> | `..\FilledInCalcs\<rev>\...` and `records\<rev>\<calc>\*.calcflow.json` | above |
 > | `reports\Connection_Summary_<date>.xlsx` | below (written after every run) |
 
 > [!info]- The engines

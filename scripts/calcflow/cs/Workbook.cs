@@ -126,7 +126,7 @@ namespace CalcFlow
                 new object[] { "Model Config: a connection at each beam end", "One row per beam. Choose a mark in Connection I and Connection J where a calc is needed, and correct Frames into (the member that end connects to). Then run Refresh config (below) when a template has no tab yet (a library of more than 20 templates gets a tab for the ones in use), or takes values per beam end: its tab of beam ends is listed from this tab." },
                 new object[] { "Load Cases: which cases count", "Use = Y on the load cases the calcs take." },
                 new object[] { go(CheckLauncher, "Check"), "Reads this workbook and the model and lists what is missing or does not fit, tab by tab. Nothing is calculated." },
-                new object[] { go(RunLauncher, "Run calcs"), "Checks, then fills a copy of each template per connection, calculates it, reads the results back and writes the connection summary (reports folder)." }
+                new object[] { go(RunLauncher, "Run calcs"), "Checks, then fills a copy of each template per connection, calculates it, reads the results back and writes the connection summary (calcflow\\reports). The filled-in copies are kept beside this workbook, in " + CalcRunner.FilledFolder + "\\<the .anl's name>, named by the template and the mark." }
             };
             for (int i = 0; i < steps.Count; i++)
             {

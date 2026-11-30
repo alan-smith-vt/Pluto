@@ -151,8 +151,10 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   a result whose label the template works out is guarded by the label's formula, named by fixed text, and what the
   label reads comes back as the governing mode; each calc sheet of a template file is its own template; a template
   has an ID and a short name (`T012 Short name` is its tab); a sheet named with a space at its end is found.
-  **To learn from the user's run:** Refresh config on their workbook (templates numbered, tabs renamed), and whether
-  the load table of the template they filled in by hand is now found.
+  The filled-in copies now go to `FilledInCalcs\<anl name>\` beside the workbook, named by the template and the
+  mark (the record's old name, with every check in it, went past Windows' path limit on the user's machine).
+  The user's run after the pull worked; an output headed by a typed number has no label, left so at their word.
+  **To learn from the user's run:** Run calcs with the new folder and names, in Excel.
 - **Next:** what that run shows; the same pass on the production machine with Excel; a way to link a related calc
   sheet by hand; section dimensions looked up from the shape.
 

@@ -47,7 +47,7 @@ Test "a group's connections each carry the DCRs of their own demand rows; the ch
         Assert-Equal $x.GoverningCheck 'Base plate'
         Assert-Near ([double]$x.CheckValues['Base plate']) $mine 1e-12
         Assert-Equal "$($x.Engine) $($x.Rev)" 'Scripted 1 R01'
-        Assert-Match $x.Records 'records[\\/]R01[\\/]G-BP[\\/]1-BP-Base plate\.xlsx'
+        Assert-Match $x.Records 'FilledInCalcs[\\/]R01[\\/]BP_.*G-BP\.xlsx'
     }
     Assert-True ((Get-Conn 'J1-M1A').Max -ne (Get-Conn 'J4-M3B').Max) 'the two bases differ'
     Assert-Equal ($sum.CheckNames -join ',') 'Base plate,Weld'
