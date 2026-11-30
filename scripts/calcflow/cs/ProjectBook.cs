@@ -159,6 +159,10 @@ namespace CalcFlow
         public const int SourceRow = 1, UnitRow = 2, ValueRow = 3, HeaderRow = 4, FirstMarkRow = 5;     // of a schedule tab, 0-based
 
         public const string Typed = "Typed here", Own = "Template's own value";
+        // the result that reads back what a calculated label says in a calc (the failure mode that governs for the
+        // section typed): named by the label's cell, "Mode at Sheet!C5"
+        public const string ModePrefix = "Mode at ";
+        public static string ModeOutput(string sheet, string cell) { return ModePrefix + (sheet ?? "").Trim() + "!" + (cell ?? "").Trim(); }
         // a column of a table the tool writes (a template's load table), on the template's tab: its Kind on Template
         // Cells, and what its Source can be -> the field "Load table columns" calls it
         public const string LoadKind = "load column", PerEnd = "Typed per beam end";
@@ -204,7 +208,7 @@ namespace CalcFlow
         };
         static readonly string[] ModelCols = { "Beam ID", "Node I", "Node J", "Section", "Shape", "Connection I", "Connection J", "Frames into I", "Frames into J", "Comment" };
         static readonly string[] LibCols = { "Connection", "Template", "Description" };
-        static readonly string[] TemplateCols = { "Template", "File", "Sheet", "Sha256", "Loads", "Basis", "Sign map", "Forces", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit", "Input cells", "Result cells", "Notes", "Beam ends tab" };
+        static readonly string[] TemplateCols = { "Template", "ID", "Short name", "File", "Sheet", "Sha256", "Loads", "Basis", "Sign map", "Forces", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit", "Input cells", "Result cells", "Notes", "Beam ends tab" };
         // what a refresh keeps of a Templates row, of a Model Config row and of a Load Cases row is everything but these
         static readonly string[] TemplateKept = { "Loads", "Basis", "Sign map", "Forces", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit", "Input cells", "Result cells", "Notes" };
         static readonly string[] ModelFixed = { "Beam ID", "Node I", "Node J", "Section", "Shape" };
@@ -232,8 +236,8 @@ namespace CalcFlow
             new[] { "Fx", "load:Fx" }, new[] { "Fy", "load:Fy" }, new[] { "Fz", "load:Fz" }, new[] { "Mx", "load:Mx" }, new[] { "My", "load:My" }, new[] { "Mz", "load:Mz" },
             new[] { "Section", "pkg:this.Section" }, new[] { "Connection", "reg:Connection" }, new[] { "Mark", "reg:Type" }, new[] { "-", "" }
         };
-        static readonly string[] CellCols = { "Template", "Column", "Sheet", "Cell", "Label cell", "Label", "Unit", "Kind", "List", "Template value" };
-        static readonly string[] OutputCols = { "Template", "Use", "Check", "Kind", "Expect", "Per row", "Result", "Sheet", "Cell", "Label cell", "Label" };
+        static readonly string[] CellCols = { "Template", "Column", "Sheet", "Cell", "Label cell", "Label", "Unit", "Kind", "List", "Template value", "File" };
+        static readonly string[] OutputCols = { "Template", "Use", "Check", "Kind", "Expect", "Per row", "Result", "Sheet", "Cell", "Label cell", "Label", "File" };
         static readonly string[] CaseCols = { "LC", "Title", "Kind", "Use", "Basis" };
         static readonly string[] SheetCols = { "File", "Sheet", "Inputs", "Results", "On tab", "Says" };
         static readonly string[] Reserved = { "Start", ModelConfig, ConnectionLib, TemplatesTab, SheetsTab, CellsTab, OutputsTab, SignMaps, LoadCases };
@@ -294,6 +298,10 @@ namespace CalcFlow
         // what fills a column to start with, where the template's author said so by a heading ("template\ncolumn" ->
         // Node, Beam number, Fx ...): read by Schedule while one workbook's tabs are built
         [ThreadStatic] static Dictionary<string, string> _sources;
+        // the tabs of the saved workbook that the last Sheets wrote under another name (a template renamed, and its
+        // tab of beam ends): they are not tabs that went missing
+        [ThreadStatic] static HashSet<string> _renamed;
+        public static bool WasRenamed(string tab) { return _renamed != null && _renamed.Contains(tab); }
 
         // pkg and harvest may each be null (no .anl yet, no templates yet): their tabs are written empty
         public static List<XOutSheet> Sheets(AnalysisPackage pkg, HarvestResult harvest) { return Sheets(pkg, harvest, null, "", null); }
@@ -316,7 +324,36 @@ namespace CalcFlow
             _sources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             List<Dictionary<string, string>> oldTemplates = OldTab(old, TemplatesTab), oldCells = OldTab(old, CellsTab), oldLib = OldTab(old, ConnectionLib),
                 oldModel = OldTab(old, ModelConfig), oldOuts = OldTab(old, OutputsTab), oldMaps = OldTab(old, SignMaps), oldCases = OldTab(old, LoadCases);
-            foreach (var t in oldTemplates) if (V(t, "Template").Length > 0) names.Add(V(t, "Template"));
+            // Each template has an ID that never changes (T001, T002 ...) and a short name of the engineer's. Its tab, and
+            // every place that names the template, is called by both: "T012 Short name". A saved workbook is brought
+            // to that here, before anything is looked up by name: a template with no ID yet takes the next number and
+            // keeps the name it had as its short name; one whose short name was edited takes its new name; and the
+            // rows of Connection Lib, Outputs and Template Cells that name it follow. origOf: the tab a template has
+            // in the saved workbook.
+            var origOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            _renamed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int nextId = 1, numberedNow = 0;
+            foreach (var t in oldTemplates) { Match m = Regex.Match(V(t, "ID"), @"^T(\d+)$"); if (m.Success) nextId = Math.Max(nextId, int.Parse(m.Groups[1].Value, Inv) + 1); }
+            var idsSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var t in oldTemplates)
+            {
+                string was = V(t, "Template");
+                if (was.Length == 0) continue;
+                string id = V(t, "ID");
+                bool had = Regex.IsMatch(id, @"^T\d+$") && idsSeen.Add(id);
+                if (!had) { id = "T" + nextId.ToString("000", Inv); nextId++; idsSeen.Add(id); numberedNow++; }
+                string shortName = t.ContainsKey("Short name") ? V(t, "Short name") : was;
+                string now = TabName((id + " " + shortName).Trim(), names);
+                t["ID"] = id; t["Short name"] = shortName; t["Template"] = now;
+                origOf[now] = was;
+                if (Same(now, was)) continue;
+                _renamed.Add(was);
+                foreach (var list in new[] { oldLib, oldOuts, oldCells })
+                    foreach (var r in list) if (Same(V(r, "Template"), was)) r["Template"] = now;
+                if (had) notes.Add("template " + was + " is now " + now + " (its short name on Templates): its tab and the rows that name it are renamed");
+            }
+            if (numberedNow > 0) notes.Add(numberedNow + " template(s) were given an ID (T001 ...): each tab is now named by its ID and its short name, which starts as the name it had, and Connection Lib and Outputs name it so. Edit a Short name on Templates and run Refresh config to rename one");
+            Func<string, XSheet> oldTabOf = n => old == null ? null : old.Sheet(origOf.ContainsKey(n) ? origOf[n] : n);
             var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);        // the old templates found again
             var books = new Dictionary<string, TemplateBook>(StringComparer.OrdinalIgnoreCase);
             // which templates get a tab: all of a small library; of a large one those a mark uses, or whose tab has rows
@@ -337,32 +374,30 @@ namespace CalcFlow
                         LoadTable lt = LoadTable.Find(harvest, hid, sh);
                         if (lt != null) tables.Add(lt);
                     }
-                    // The calc tabs. A workbook with a load table is one calc per table. Else the workbook's calcs are
-                    // found from which sheet reads which (Calcs): one tab per calc, named for its sheet with the most
-                    // inputs, carrying the inputs of its other sheets too, so that a mark's one row reaches every
-                    // input of its calc. A calc with only a constant or two and no result found gets no tab, unless
-                    // it is all the workbook has.
+                    // The calc tabs. The workbook's calcs are found from which sheet reads which (Calcs): one tab per
+                    // calc, named for its sheet with a load table, else the one with the most inputs, carrying the
+                    // inputs of its other sheets too, so that a mark's one row reaches every input of its calc. Two
+                    // sheets that do not read one another are two calcs, each with its own tab, inputs and results,
+                    // also when each has a load table (a workbook with a load table used to be taken as one calc: its
+                    // tabs then held one another's inputs and results). A calc with only a constant or two, no load
+                    // table and no result found gets no tab, unless it is all the workbook has.
                     var plans = new List<KeyValuePair<string, LoadTable>>();       // sheet, its load table (null: none)
                     var parts = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);      // a tab's sheet -> the calc's other input sheets
                     var count = all.ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
                     List<string> order = harvest.SheetsOf(hid);
                     Func<string, int> pos = x => { int k = order.FindIndex(o => Same(o, x)); return k < 0 ? int.MaxValue : k; };
-                    if (tables.Count > 0)
-                        foreach (LoadTable lt in tables)
-                        {
-                            plans.Add(new KeyValuePair<string, LoadTable>(lt.Sheet, lt));
-                            parts[lt.Sheet] = count.Keys.Where(x => !Same(x, lt.Sheet)).OrderBy(pos).ToList();
-                        }
-                    else
                     {
-                        List<CalcSheets> calcs = Calcs(harvest, hid, count.Keys.OrderBy(pos).ToList(), x => count[x]);
-                        Func<CalcSheets, int> total = k => count[k.Main] + k.Others.Sum(x => count[x]);
+                        Func<string, int> inputsOf = x => count.ContainsKey(x) ? count[x] : 0;
+                        Func<string, LoadTable> tableOn = x => tables.FirstOrDefault(tb => Same(tb.Sheet, x));
+                        var calcSheets = count.Keys.Concat(tables.Select(x => x.Sheet)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(pos).ToList();
+                        List<CalcSheets> calcs = Calcs(harvest, hid, calcSheets, x => (tableOn(x) != null ? 100000 : 0) + inputsOf(x));
+                        Func<CalcSheets, int> total = k => inputsOf(k.Main) + k.Others.Sum(inputsOf);
                         Func<CalcSheets, bool> result = k => harvest.Outputs.Any(o => V(o, "Template") == hid && k.Own.Any(x => Same(x, V(o, "Sheet"))));
-                        var big = calcs.Where(k => total(k) >= MinInputs || result(k)).ToList();
+                        var big = calcs.Where(k => tableOn(k.Main) != null || total(k) >= MinInputs || result(k)).ToList();
                         if (big.Count == 0 && calcs.Count > 0) big.Add(calcs.OrderByDescending(total).First());
                         foreach (CalcSheets k in big.OrderBy(k => pos(k.Main)))
                         {
-                            plans.Add(new KeyValuePair<string, LoadTable>(k.Main, null));
+                            plans.Add(new KeyValuePair<string, LoadTable>(k.Main, tableOn(k.Main)));
                             parts[k.Main] = k.Others.OrderBy(pos).ToList();
                         }
                     }
@@ -378,17 +413,21 @@ namespace CalcFlow
                         LoadTable table = pl.Value;
                         List<string> others = parts.ContainsKey(sheet) ? parts[sheet] : new List<string>();
                         Dictionary<string, string> kept = oldTemplates.FirstOrDefault(x => Same(V(x, "File"), V(h, "File")) && Same(V(x, "Sheet"), sheet) && V(x, "Template").Length > 0 && !found.Contains(V(x, "Template")));
-                        // the workbook's name, with the sheet's when it has several calc tabs and both fit
-                        string wanted = plans.Count == 1 ? hid : (hid.Length + sheet.Length + 1 <= 31 ? hid + " " + sheet : sheet);
-                        string name;
-                        if (kept != null) { name = V(kept, "Template"); found.Add(name); }
+                        // its ID (the next number, for a template new to the workbook) and its short name: the workbook's
+                        // name, with the sheet's when it has several calc tabs and both fit beside the ID (else the sheet's)
+                        const int room = 26;        // of a tab's 31 characters, after "T012 "
+                        string name, tid, shortName;
+                        if (kept != null) { name = V(kept, "Template"); tid = V(kept, "ID"); shortName = V(kept, "Short name"); found.Add(name); }
                         else
                         {
-                            name = TabName(wanted, names);
+                            tid = "T" + nextId.ToString("000", Inv); nextId++;
+                            shortName = plans.Count == 1 ? hid : (hid.Length + sheet.Length + 1 <= room ? hid + " " + sheet : sheet);
+                            if (shortName.Length > room) shortName = shortName.Substring(0, room).Trim();
+                            name = TabName(tid + " " + shortName, names);
                             found.Add(name);
                             if (old != null) notes.Add("new template: " + name + " (" + V(h, "File") + ", sheet " + sheet + "): its tab is added");
                         }
-                        var t = Row("Template", name, "File", V(h, "File"), "Sheet", sheet, "Sha256", V(h, "Sha256"), "Loads", table == null ? "Envelope" : "All cases", "Basis", "", "Sign map", "IDENTITY", "Forces", EndForces);
+                        var t = Row("Template", name, "ID", tid, "Short name", shortName, "File", V(h, "File"), "Sheet", sheet, "Sha256", V(h, "Sha256"), "Loads", table == null ? "Envelope" : "All cases", "Basis", "", "Sign map", "IDENTITY", "Forces", EndForces);
                         if (table != null)
                         {
                             t["Load table at"] = table.At; t["Load table columns"] = string.Join(", ", table.Fields.ToArray());
@@ -403,12 +442,11 @@ namespace CalcFlow
                         }
                         templates.Add(t);
                         made.Add(new[] { sheet, name });
-                        if (!every && !inUse.Contains(name) && !(old != null && old.Sheet(name) != null && ScheduleCarry.Read(old.Sheet(name)).Rows.Count > 0))
+                        if (!every && !inUse.Contains(name) && !(oldTabOf(name) != null && ScheduleCarry.Read(oldTabOf(name)).Rows.Count > 0))
                         {
                             waiting.Add(name);
                             continue;
                         }
-                        bool oneCalc = table != null;
 
                         // the inputs: the cells the engineer gave on the Templates tab, else what harvest found on the
                         // tab's own sheet, then on the calc's other sheets
@@ -448,7 +486,7 @@ namespace CalcFlow
                         // The columns of a table the tool writes (the template's load table) come after the ones typed:
                         // each with its heading in the template and, in the Source row, what fills it. The tab is where
                         // that is said from here on; "Load table columns" and the two units on Templates repeat it.
-                        ScheduleCarry carry = kept == null || old == null ? null : ScheduleCarry.Read(old.Sheet(name));
+                        ScheduleCarry carry = kept == null || old == null ? null : ScheduleCarry.Read(oldTabOf(name));
                         int tc0, tr0;
                         if (table != null && table.Columns.Count > 0 && Same(V(t, "Load table at"), table.At) && Xlsx.ParseRef(table.At, out tc0, out tr0))
                         {
@@ -493,9 +531,18 @@ namespace CalcFlow
                         schedules.Add(Schedule(name, V(h, "File"), sheet, cols, schedules.Count + 1, V(t, "Load table at").Length > 0, carry, notes));
 
                         // the results: the rows the saved workbook holds, then the cells the engineer gave, else what
-                        // harvest found: of this sheet, and of the workbook's sheets that take no input (solver flags);
-                        // of the whole workbook when it is one calc
+                        // harvest found: of this calc's sheets, and of the workbook's sheets that take no input (solver
+                        // flags)
                         var before = oldOuts.Where(x => kept != null && Same(V(x, "Template"), name)).Select(Strip).ToList();
+                        // (a row saved while a workbook with a load table was one calc: the result of another calc
+                        // sheet is on that sheet's own tab, and is taken off this one)
+                        if (V(t, "Result cells").Length == 0)
+                        {
+                            var foreign = before.Where(x => plans.Any(p => !Same(p.Key, sheet) && Same(p.Key, V(x, "Sheet"))) && !others.Any(o => Same(o, V(x, "Sheet")))).ToList();
+                            foreach (var grp in foreign.GroupBy(x => V(x, "Sheet"), StringComparer.OrdinalIgnoreCase))
+                                notes.Add("Outputs: " + grp.Count() + " result(s) of sheet " + grp.Key + " were listed under " + name + " and are taken off it: that sheet is a calc of its own, with its own tab");
+                            before = before.Except(foreign).ToList();
+                        }
                         outputs.AddRange(before);
                         List<Dictionary<string, string>> results = null;
                         if (V(t, "Result cells").Length > 0)
@@ -504,7 +551,7 @@ namespace CalcFlow
                             if (results == null) notes.Add("template " + name + ": its 'Result cells' are not used (" + why + "); the results found in the template are kept");
                         }
                         bool chosen = results != null;
-                        List<Dictionary<string, string>> found1 = results ?? harvest.Outputs.Where(x => V(x, "Template") == hid && (oneCalc || V(x, "Sheet") == sheet || others.Any(o => Same(o, V(x, "Sheet"))) || !inputSheets.Contains(V(x, "Sheet")))).ToList();
+                        List<Dictionary<string, string>> found1 = results ?? harvest.Outputs.Where(x => V(x, "Template") == hid && (V(x, "Sheet") == sheet || others.Any(o => Same(o, V(x, "Sheet"))) || !inputSheets.Contains(V(x, "Sheet")))).ToList();
                         // the one result that reads as the governing DCR starts with Use = Y. When several read that way
                         // it is not the tool's to choose: none is marked, and check asks for one
                         Func<Dictionary<string, string>, string> resultName = o => V(o, "Output").Length > 0 ? V(o, "Output") : V(o, "Cell");
@@ -577,7 +624,7 @@ namespace CalcFlow
                 var cols = oldCells.Where(x => Same(V(x, "Template"), name)).Select(Strip).ToList();
                 cells.AddRange(cols);
                 outputs.AddRange(oldOuts.Where(x => Same(V(x, "Template"), name)).Select(Strip));
-                schedules.Add(Schedule(name, V(was, "File"), V(was, "Sheet"), cols, schedules.Count + 1, V(was, "Load table at").Length > 0, ScheduleCarry.Read(old.Sheet(name)), notes));
+                schedules.Add(Schedule(name, V(was, "File"), V(was, "Sheet"), cols, schedules.Count + 1, V(was, "Load table at").Length > 0, ScheduleCarry.Read(oldTabOf(name)), notes));
                 if (harvest != null) notes.Add("template " + name + ": " + V(was, "File") + ", sheet " + V(was, "Sheet") + ", was not found in the templates folder; its tab is kept as it was");
             }
             // a result row that names no template of the workbook is the engineer's: kept
@@ -643,12 +690,15 @@ namespace CalcFlow
                 List<string> typed = TypedFields(V(t, "Load table columns"));
                 string tname = V(t, "Template");
                 if (typed.Count == 0 || !schedules.Any(x => Same(x.Name, tname))) { t["Beam ends tab"] = ""; continue; }
-                XSheet was = old == null || V(t, "Beam ends tab").Length == 0 ? null : old.Sheet(V(t, "Beam ends tab"));
-                string tab = was != null ? was.Name : TabName((tname.Length > 26 ? tname.Substring(0, 26).Trim() : tname) + " ends", names);
-                names.Add(tab);
+                // (the tab of beam ends is named after the template, and follows it when the template is renamed: what
+                // was typed is read from the tab as the saved workbook names it)
+                Dictionary<string, string> saved = oldTemplates.FirstOrDefault(x => Same(V(x, "Template"), tname));
+                string tab = TabName((tname.Length > 26 ? tname.Substring(0, 26).Trim() : tname) + " ends", names);
+                XSheet was = old == null ? null : (saved != null && V(saved, "Beam ends tab").Length > 0 ? old.Sheet(V(saved, "Beam ends tab")) : null) ?? old.Sheet(tab);
                 t["Beam ends tab"] = tab;
+                if (was != null && !Same(was.Name, tab)) _renamed.Add(was.Name);
                 var kept = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
-                foreach (var r in OldTab(old, tab)) kept[V(r, "Beam") + "|" + V(r, "End")] = r;
+                foreach (var r in OldTab(old, was == null ? tab : was.Name)) kept[V(r, "Beam") + "|" + V(r, "End")] = r;
                 var marks = new HashSet<string>(oldLib.Where(x => Same(V(x, "Template"), tname)).Select(x => V(x, "Connection")).Where(x => x.Length > 0), StringComparer.OrdinalIgnoreCase);
                 var erows = new List<Dictionary<string, string>>();
                 foreach (var b in beams)
@@ -694,14 +744,15 @@ namespace CalcFlow
             // ---- Templates
             XOutSheet tt = WorkbookTables.Sheet(TemplatesTab, "tblConfigTemplates", TemplateCols, templates,
                 "One row per calc template (a tab of a template workbook), each with a schedule tab of the same name (in a library of more than 20, the tab is made when a mark on Connection Lib uses the template: add the mark, then run Refresh config). Loads: Envelope (the largest and smallest of each force with what acts with it) or All cases. Basis: LRFD or ASD when the template takes only one. Sign map: a row of Sign Maps (IDENTITY = the member end's forces as they are). Forces: Member end forces (of the beam end the mark sits at), or Support reaction (the reaction at that beam end's joint, in the same axes: for an anchorage where more than the column lands on the base; the joint must be a support, with its reactions printed for the cases in use). Load table at: the first cell of the template's table of load rows (blank = none); its columns in order (Beam, Node, LC, LC title, Fx to Mz, Section, Connection, Mark, or - for a column to leave alone); how many rows it holds; the units it takes. Where the template's tab shows the table's columns (teal headings), what fills a column and its unit are changed on that tab, in its Source and Unit rows: 'Load table columns' and the two units here are then written by the tool. Input cells / Result cells: only when the columns found for the template are not the ones you want: list its input cells and result cells yourself (B4, B6:B9, Sheet2!C3; 'table B5:C12' for a block typed as one table; 'Anchors = table B5:C12' to name the column; start with the word also to add the cells to the ones found instead of replacing them), then run Refresh config.",
-                c => c == "Template" ? ColumnKind.Key : (c == "File" || c == "Sheet" || c == "Sha256") ? ColumnKind.Reference : ColumnKind.Input);
+                c => c == "Template" ? ColumnKind.Key : (c == "ID" || c == "File" || c == "Sheet" || c == "Sha256") ? ColumnKind.Reference : ColumnKind.Input);
             tt.Width(Array.IndexOf(TemplateCols, "Load table columns"), 48);
             tt.Width(Array.IndexOf(TemplateCols, "Input cells"), 40); tt.Width(Array.IndexOf(TemplateCols, "Result cells"), 30);
             WorkbookTables.Numbers(tt, Array.IndexOf(TemplateCols, "Max rows"), "0");
             WorkbookTables.Text(tt, Array.IndexOf(TemplateCols, "Input cells")); WorkbookTables.Text(tt, Array.IndexOf(TemplateCols, "Result cells"));
             int tn = 2 + Math.Max(templates.Count, 1);
-            Validate(tt, "E3:E" + tn, "\"Envelope,All cases," + LargestRow + "\"", true);
-            Validate(tt, "F3:F" + tn, "\"LRFD,ASD\"", true);
+            string lcol = Xlsx.ColName(Array.IndexOf(TemplateCols, "Loads")), bcol = Xlsx.ColName(Array.IndexOf(TemplateCols, "Basis"));
+            Validate(tt, lcol + "3:" + lcol + tn, "\"Envelope,All cases," + LargestRow + "\"", true);
+            Validate(tt, bcol + "3:" + bcol + tn, "\"LRFD,ASD\"", true);
             string fc = Xlsx.ColName(Array.IndexOf(TemplateCols, "Forces"));
             Validate(tt, fc + "3:" + fc + tn, "\"" + EndForces + "," + SupportReaction + "\"", true);
             tt.Width(Array.IndexOf(TemplateCols, "Forces"), 20);
@@ -735,6 +786,10 @@ namespace CalcFlow
             sheets.AddRange(schedules);
 
             // ---- Template Cells, Outputs, Sign Maps, Load Cases
+            // (each row says its template's file too: a tab's name is an ID and a short name)
+            var fileOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var t in templates) fileOf[V(t, "Template")] = V(t, "File");
+            foreach (var r in cells.Concat(outputs)) { string f; r["File"] = fileOf.TryGetValue(V(r, "Template"), out f) ? f : ""; }
             XOutSheet tc = WorkbookTables.Sheet(CellsTab, "tblTemplateCells", CellCols, cells,
                 "Where each schedule column goes in its template, as harvest found it or as the Templates tab gives it. For reference: the tool reads this tab, so leave it as it is.",
                 c => (c == "Template" || c == "Column") ? ColumnKind.Key : ColumnKind.Reference);
@@ -1270,6 +1325,7 @@ namespace CalcFlow
             var tableMarks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);     // marks whose template takes a load table: one calc each
             // a template whose load table has columns typed per beam end: its tab of beam ends, and those columns
             var typedOf = new Dictionary<string, KeyValuePair<string, List<string>>>(StringComparer.OrdinalIgnoreCase);
+            var modes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);      // the calculated labels already read back
             // what a mark's row holds for the columns of its template's table that are typed once per mark: mark -> register column -> value
             var markValues = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
             var rows = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
@@ -1435,6 +1491,10 @@ namespace CalcFlow
                     rows["tblOutputs"].Add(Row("Template", name, "Sheet", V(o, "Sheet"), "Cell", V(o, "Cell"), "GuardCell", V(o, "Label cell"), "GuardText", V(o, "Label"),
                         "Output", V(o, "Result"), "Kind", kind, "Check", V(o, "Check").Length > 0 ? V(o, "Check") : V(o, "Result"), "Expect", V(o, "Expect"),
                         "PerCase", V(o, "Per row").StartsWith("Y", StringComparison.OrdinalIgnoreCase) ? "Y" : "N"));
+                    // what a calculated label reads in each calc is read back beside its result (once a label)
+                    if (TemplateBook.IsFormulaGuard(V(o, "Label")) && V(o, "Label cell").Length > 0 && modes.Add(name + "\n" + V(o, "Sheet") + "\n" + V(o, "Label cell")))
+                        rows["tblOutputs"].Add(Row("Template", name, "Sheet", V(o, "Sheet"), "Cell", V(o, "Label cell"), "GuardCell", V(o, "Label cell"), "GuardText", V(o, "Label"),
+                            "Output", ModeOutput(V(o, "Sheet"), V(o, "Label cell")), "Kind", "value", "Check", "", "Expect", "", "PerCase", "N"));
                 }
                 if (used == 0 && mine.Count > 0) res.Error(OutputsTab, "template " + name + " has no result with Use = Y: nothing would be read back");
             }

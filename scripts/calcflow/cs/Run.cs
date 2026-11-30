@@ -332,6 +332,7 @@ namespace CalcFlow
         public string Check = "", Connection = "";     // Connection "" = the whole calc
         public double Max = double.NaN;
         public string LC = "", Status = "";             // Status: OK-like text, NG, or "" when the check has no status output
+        public string Mode = "";                        // what the governing result's calculated label read in that calc ("" none)
         public int Row, Valid, Invalid;
         public string Record = "";                      // relative to the work folder
     }
@@ -693,7 +694,7 @@ namespace CalcFlow
                             if (rd.Out.Kind == "dcr")
                             {
                                 double d = Csv.ParseNum(cr.Values[k]);
-                                if (double.IsNaN(c.Max) || d > c.Max) { c.Max = d; c.LC = cr.Case.LC; c.Row = cr.Case.Row; }
+                                if (double.IsNaN(c.Max) || d > c.Max) { c.Max = d; c.LC = cr.Case.LC; c.Row = cr.Case.Row; c.Mode = ModeOf(j, cr, rd); }
                             }
                             else if (rd.Out.Kind == "status")
                             {
@@ -714,6 +715,17 @@ namespace CalcFlow
 
         public static string CheckName(OutputRead rd) { return rd.Out.Check.Length > 0 ? rd.Out.Check : rd.Label; }
 
+        // what the calculated label of a result read in a case: the value of the result that reads the label back
+        // (ProjectBook.ModeOutput), "" when the label is typed
+        static string ModeOf(CalcJob j, CaseResult cr, OutputRead rd)
+        {
+            if (rd.Out.GuardCell.Length == 0) return "";
+            string want = ProjectBook.ModeOutput(rd.Out.Sheet, rd.Out.GuardCell);
+            for (int m = 0; m < j.Reads.Count; m++)
+                if (string.Equals(j.Reads[m].Label, want, StringComparison.OrdinalIgnoreCase)) return (cr.Values[m] ?? "").Trim();
+            return "";
+        }
+
         void WriteResults(CalcJob j, List<CaseResult> cases, List<CheckResult> checks)
         {
             string stem = Path.Combine(ResultsDir, SafeName(j.Calc) + "__s" + j.Step.ToString(CultureInfo.InvariantCulture));
@@ -725,8 +737,8 @@ namespace CalcFlow
                 row.AddRange(c.Values.Select(v => (object)(v ?? "")));
                 return row.ToArray();
             }));
-            Csv.Write(stem + ".checks.csv", new[] { "Calc", "Step", "Template", "Check", "Connection", "Max DCR", "Status", "LC", "Row", "Valid Cases", "Invalid Cases", "Record" },
-                checks.Select(c => new object[] { j.Calc, j.Step, j.Template, c.Check, c.Connection, double.IsNaN(c.Max) ? "" : Csv.Num(c.Max), c.Status, c.LC, c.Row == 0 ? "" : c.Row.ToString(CultureInfo.InvariantCulture), c.Valid, c.Invalid, c.Record }));
+            Csv.Write(stem + ".checks.csv", new[] { "Calc", "Step", "Template", "Check", "Connection", "Max DCR", "Status", "LC", "Row", "Valid Cases", "Invalid Cases", "Record", "Mode" },
+                checks.Select(c => new object[] { j.Calc, j.Step, j.Template, c.Check, c.Connection, double.IsNaN(c.Max) ? "" : Csv.Num(c.Max), c.Status, c.LC, c.Row == 0 ? "" : c.Row.ToString(CultureInfo.InvariantCulture), c.Valid, c.Invalid, c.Record, c.Mode }));
         }
 
         void Save(CalcStateStore st, CalcJob j, ICalcEngine engine, List<CaseResult> cases, string result, string message, double secs, List<string> records)

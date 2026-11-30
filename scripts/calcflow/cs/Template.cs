@@ -378,6 +378,8 @@ namespace CalcFlow
         public TSheet Sheet(string name)
         {
             foreach (TSheet s in Sheets) if (string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)) return s;
+            // a tab named with a space at its end is still that tab: the tables of names hold it without
+            foreach (TSheet s in Sheets) if (string.Equals(s.Name.Trim(), (name ?? "").Trim(), StringComparison.OrdinalIgnoreCase)) return s;
             return null;
         }
 

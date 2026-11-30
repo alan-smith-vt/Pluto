@@ -10,14 +10,14 @@ $proj = Join-Path $dir 'proj'
 $o = Invoke-CfCli new -Out $proj -Anl $fixture -Templates $templates
 $newExit = $LASTEXITCODE
 $wbPath = Join-Path $proj 'CalcFlow.xlsx'
-$weld = 'Rect. Fillet Weld Group'
-$plate = 'Base_Plate_Anchorage'      # the workbook's one calc: its Calc sheet, with the inputs of the sheets Calc works with
+$weld = 'T003 Rect. Fillet Weld Group'
+$plate = 'T001 Base_Plate_Anchorage'      # the workbook's one calc: its Calc sheet, with the inputs of the sheets Calc works with
 
 Test 'new with an .anl and templates: Model Config per beam with frames-into guesses, a schedule tab per calc tab, launchers' {
     Assert-Equal $newExit 0 ($o -join "`n")
     $b = [CalcFlow.Xlsx]::Read($wbPath)
     $tabs = @($b.Sheets | ForEach-Object { $_.Name })
-    foreach ($t in 'Start', 'Model Config', 'Connection Lib', 'Templates', $weld, 'I Fillet Weld Group', $plate, 'Template Cells', 'Outputs', 'Sign Maps', 'Load Cases') { Assert-True ($tabs -contains $t) "no tab $t" }
+    foreach ($t in 'Start', 'Model Config', 'Connection Lib', 'Templates', $weld, 'T007 I Fillet Weld Group', $plate, 'Template Cells', 'Outputs', 'Sign Maps', 'Load Cases') { Assert-True ($tabs -contains $t) "no tab $t" }
     Assert-True (@($tabs | Where-Object { $_ -like 'Base_Plate_Anchorage ?*' }).Count -eq 0) 'the sheets of the base plate workbook read one another: one calc, one tab'
     $mc = @($b.TableRows('tblModelConfig'))
     Assert-Equal $mc.Count 7
@@ -39,12 +39,12 @@ Test 'new with an .anl and templates: Model Config per beam with frames-into gue
 Test 'results: one governing DCR is chosen per template, a row title does not name the helper cells along its row, a result at the end of a row is guarded by the row title' {
     $b = [CalcFlow.Xlsx]::Read($wbPath)
     $outs = @($b.TableRows('tblConfigOutputs'))
-    foreach ($t in $weld, 'Circ. Fillet Weld Group', 'I Fillet Weld Group', $plate) {
+    foreach ($t in $weld, 'T004 Circ. Fillet Weld Group', 'T007 I Fillet Weld Group', $plate) {
         $y = @($outs | Where-Object { $_['Template'] -eq $t -and $_['Use'] -eq 'Y' })
         Assert-Equal "$($y.Count) $($y[0]['Result'])" '1 Governing DCR' $t
     }
     # the circular tab's sweep table shares rows 42 to 44 with the results: its cells are not results
-    $circ = @($outs | Where-Object { $_['Template'] -eq 'Circ. Fillet Weld Group' } | ForEach-Object { $_['Cell'] })
+    $circ = @($outs | Where-Object { $_['Template'] -eq 'T004 Circ. Fillet Weld Group' } | ForEach-Object { $_['Cell'] })
     Assert-Equal (@($circ | Where-Object { $_ -match '^(O|P|S|T|U|V|W|X|Y|Z|AA|AB|AC)4[2-4]$' }).Count) 0 ($circ -join ' ')
     Assert-True ($circ -contains 'F44') 'the governing DCR itself'
     # "DCR bearing fp / fpmax" holds the letters max, not the word
@@ -88,8 +88,8 @@ Test 'a note beside every cell to fill says what it is and what is expected: on 
     Assert-Match $ci.Prompt '^Pick the connection at end I: a mark from the Connection Lib tab'
     Assert-Match (& $note 'Model Config' 'G3:G*').Prompt 'at end J'
     Assert-Match (& $note 'Model Config' 'A2').Prompt "^The member's number in the STAAD model\. Written by the tool"
-    Assert-Match (& $note 'Templates' 'H3:H*').Prompt '^Member end forces: .* Support reaction: '
-    Assert-Match (& $note 'Templates' 'N3:N*').Prompt 'Start with the word also'
+    Assert-Match (& $note 'Templates' 'J3:J*').Prompt '^Member end forces: .* Support reaction: '
+    Assert-Match (& $note 'Templates' 'P3:P*').Prompt 'Start with the word also'
     Assert-Match (& $note 'Outputs' 'D3:D*').Prompt '^dcr: a ratio'
     Assert-Match (& $note 'Sign Maps' 'I3:I*').Prompt '^on_member: '
     Assert-Equal (& $note 'Sign Maps' 'I3:I*').List '"on_member,on_connection"'
@@ -205,10 +205,10 @@ Test 'calcs: check, then LibreOffice fills and calculates each mark; two marks o
     Assert-True ([double]$a['Max DCR'] -gt 0 -and [double]$c['Max DCR'] -gt 0) 'both welds have a DCR'
     # the record of WELD-A holds its own leg; the other cells are the template's
     $rec = [CalcFlow.TemplateBook]::Open((Join-Path $work $a['Record']))
-    Assert-Equal $rec.Sheet($weld).Get(5, 1).Value '0.25'
-    Assert-Equal $rec.Sheet($weld).Get(4, 5).Value '70'
+    Assert-Equal $rec.Sheet('Rect. Fillet Weld Group').Get(5, 1).Value '0.25'
+    Assert-Equal $rec.Sheet('Rect. Fillet Weld Group').Get(4, 5).Value '70'
     $recB = [CalcFlow.TemplateBook]::Open((Join-Path $work $c['Record']))
-    Assert-Equal $recB.Sheet($weld).Get(5, 1).Value '0.5'
+    Assert-Equal $recB.Sheet('Rect. Fillet Weld Group').Get(5, 1).Value '0.5'
     $bp = @([CalcFlow.Csv]::ReadTable((Join-Path $work 'data/results/J1-M1A__s1.csv')))
     Assert-True (@($bp | Where-Object { $_['Valid'] -ne 'Y' }).Count -eq 0) 'the base plate converged in every case'
     Assert-True (@(Get-ChildItem -LiteralPath (Join-Path $work 'reports') -Filter 'Connection_Summary_*.xlsx').Count -ge 1) 'the summary'
@@ -230,7 +230,7 @@ $rowsXml += '</sheetData>'
 New-MiniXlsx (Join-Path $tdir2 'Beam Shear Batch.xlsx') $rowsXml ''
 $proj2 = Join-Path $dir 'proj2'
 $o2 = Invoke-CfCli new -Out $proj2 -Anl $fixture -Templates $tdir2
-$batch = 'Beam-Shear-Batch'
+$batch = 'T001 Beam-Shear-Batch'
 
 Test "a load table is found in a template: its first cell, its columns in order, its rows and its units" {
     Assert-Equal $LASTEXITCODE 0 ($o2 -join "`n")
@@ -321,7 +321,7 @@ $proj3 = Join-Path $dir 'proj3'
 $o3 = Invoke-CfCli new -Out $proj3 -Anl $fixture -Templates $tdir3
 $new3 = $LASTEXITCODE
 $wb3 = Join-Path $proj3 'CalcFlow.xlsx'
-$awk = 'Awkward-Labels'
+$awk = 'T001 Awkward-Labels'
 
 Test "awkward template labels become headings Excel takes: cut at 255 characters, one line, and told apart where Excel would see one name" {
     Assert-Equal $new3 0 ($o3 -join "`n")
@@ -390,17 +390,17 @@ $wb4 = Join-Path $proj4 'CalcFlow.xlsx'
 Test "a workbook's sheets become calcs by which sheet reads which: a tab per calc with the inputs of every sheet it reads, a shared sheet on each" {
     Assert-Equal $new4 0 ($o4 -join "`n")
     $b = [CalcFlow.Xlsx]::Read($wb4)
-    Assert-Equal (@($b.TableRows('tblConfigTemplates') | ForEach-Object { "$($_['Template'])=$($_['Sheet'])" }) -join ' | ') 'Split-Calc Calc=Calc | Split-Calc Other=Other | Split-Calc Small=Small'
+    Assert-Equal (@($b.TableRows('tblConfigTemplates') | ForEach-Object { "$($_['Template'])=$($_['Sheet'])" }) -join ' | ') 'T001 Split-Calc Calc=Calc | T002 Split-Calc Other=Other | T003 Split-Calc Small=Small'
     $heads = { param($tab) $s = $b.Sheet($tab); $n = 1; $h = @(); while ($s.Text(4, $n)) { $h += $s.Text(4, $n); $n++ }; $h -join '|' }
     # Calc reads Input and Shared: its tab has its own two inputs, then theirs under the sheet's name
-    Assert-Equal (& $heads 'Split-Calc Calc') 'Factor|Limit|Input: Width (in)|Input: Depth (in)|Input: Thick (in)|Input: Fy (ksi)|Input: Bolts|Input: Edge (in)|Shared: Es (ksi)'
-    Assert-Equal (& $heads 'Split-Calc Other') 'a (in)|b (in)|c (in)|t (in)|n|Shared: Es (ksi)' 'Other reads Shared too, and nothing of Calc'
-    Assert-Equal (& $heads 'Split-Calc Small') 'P (kip)|Cap (kip)' 'two inputs and a DCR: a small calc of its own'
-    $cell = @($b.TableRows('tblTemplateCells') | Where-Object { $_['Template'] -eq 'Split-Calc Calc' -and $_['Column'] -eq 'Input: Width (in)' })[0]
+    Assert-Equal (& $heads 'T001 Split-Calc Calc') 'Factor|Limit|Input: Width (in)|Input: Depth (in)|Input: Thick (in)|Input: Fy (ksi)|Input: Bolts|Input: Edge (in)|Shared: Es (ksi)'
+    Assert-Equal (& $heads 'T002 Split-Calc Other') 'a (in)|b (in)|c (in)|t (in)|n|Shared: Es (ksi)' 'Other reads Shared too, and nothing of Calc'
+    Assert-Equal (& $heads 'T003 Split-Calc Small') 'P (kip)|Cap (kip)' 'two inputs and a DCR: a small calc of its own'
+    $cell = @($b.TableRows('tblTemplateCells') | Where-Object { $_['Template'] -eq 'T001 Split-Calc Calc' -and $_['Column'] -eq 'Input: Width (in)' })[0]
     Assert-Equal "$($cell['Sheet'])!$($cell['Cell'])" 'Input!B2'
     # the Template Sheets tab: every sheet, and where its inputs went
     $rows = @{}; foreach ($r in $b.TableRows('tblTemplateSheets')) { $rows[$r['Sheet']] = $r }
-    Assert-Equal (@('Input', 'Calc', 'Other', 'Shared', 'Small', 'Tiny', 'Info' | ForEach-Object { "$_=$($rows[$_]['Inputs']):$($rows[$_]['On tab'])" }) -join ' | ') 'Input=6:Split-Calc Calc | Calc=2:Split-Calc Calc | Other=5:Split-Calc Other | Shared=1:Split-Calc Calc, Split-Calc Other | Small=2:Split-Calc Small | Tiny=1: | Info=0:'
+    Assert-Equal (@('Input', 'Calc', 'Other', 'Shared', 'Small', 'Tiny', 'Info' | ForEach-Object { "$_=$($rows[$_]['Inputs']):$($rows[$_]['On tab'])" }) -join ' | ') 'Input=6:T001 Split-Calc Calc | Calc=2:T001 Split-Calc Calc | Other=5:T002 Split-Calc Other | Shared=1:T001 Split-Calc Calc, T002 Split-Calc Other | Small=2:T003 Split-Calc Small | Tiny=1: | Info=0:'
     Assert-Match $rows['Calc']['Says'] 'A calc tab of its own, which also holds the inputs of the sheets it works with: Input, Shared\.'
     Assert-Match $rows['Shared']['Says'] "Part of that calc: its inputs are columns of the tab, headed 'Shared: \.\.\.'"
     Assert-Match $rows['Tiny']['Says'] 'Its inputs are on no tab: .* add a row on Templates with this File and Sheet'
@@ -411,7 +411,7 @@ Test "a workbook's sheets become calcs by which sheet reads which: a tab per cal
 Test 'a value typed for an input of another sheet of the calc reaches that sheet' {
     $filled4 = Join-Path $proj4 'CalcFlow-filled.xlsx'
     $b = [CalcFlow.Xlsx]::Read($wb4)
-    $tab = 'Split-Calc Calc'
+    $tab = 'T001 Split-Calc Calc'
     $orow = @(2..40 | Where-Object { $b.Sheet('Outputs').Text($_, 0) -eq $tab })[0] + 1
     Save-Cells $wb4 $filled4 @(
         @('Connection Lib', 'A3', 'SC-1'), @('Connection Lib', 'B3', $tab),

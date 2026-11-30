@@ -212,7 +212,14 @@ namespace CalcFlow
                     res.Layout.Add(d);
                 }
             }
-            foreach (TSheet s in b.Sheets) res.Sheets.Add(new[] { id, s.Name, string.Join("|", b.SheetsRead(s.Name).ToArray()) });
+            // Sheet names are held without the spaces a tab's name may end or start with: a cell of the engineer's
+            // workbook would not keep them, and a name that differs by a space is taken for another sheet (a load table
+            // on such a sheet used to be lost). A sheet is found again by either name (TemplateBook.Sheet).
+            foreach (TSheet s in b.Sheets) res.Sheets.Add(new[] { id, s.Name.Trim(), string.Join("|", b.SheetsRead(s.Name).Select(x => x.Trim()).ToArray()) });
+            foreach (var list in new[] { res.Inputs, res.Outputs, res.Layout })
+                for (int k = list.Count - 1; k >= 0 && list[k]["Template"] == id; k--)
+                    if (list[k]["Sheet"] != list[k]["Sheet"].Trim()) list[k]["Sheet"] = list[k]["Sheet"].Trim();
+            foreach (LoadTable lt in res.Tables.Where(x => x.Template == id)) lt.Sheet = lt.Sheet.Trim();
             var tr = Row(LibrarySchema.TemplateColumns);
             tr["Template"] = id; tr["File"] = file; tr["Sha256"] = b.Sha256;
             tr["Shape"] = b.Tables.Count > 0 ? "case_table" : "single_case";

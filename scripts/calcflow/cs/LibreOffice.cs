@@ -57,7 +57,13 @@ namespace CalcFlow
                 foreach (CellWrite w in writes)
                 {
                     string part;
-                    if (!sheetParts.TryGetValue(w.Sheet, out part)) throw new Exception(Path.GetFileName(src) + " has no sheet '" + w.Sheet + "'");
+                    if (!sheetParts.TryGetValue(w.Sheet, out part))
+                    {
+                        // (a tab named with a space at its end is still that tab)
+                        string key = sheetParts.Keys.FirstOrDefault(k => string.Equals(k.Trim(), (w.Sheet ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
+                        if (key == null) throw new Exception(Path.GetFileName(src) + " has no sheet '" + w.Sheet + "'");
+                        part = sheetParts[key];
+                    }
                     List<CellWrite> l;
                     if (!bySheet.TryGetValue(part, out l)) { l = new List<CellWrite>(); bySheet[part] = l; }
                     l.Add(w);

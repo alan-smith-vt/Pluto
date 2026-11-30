@@ -111,7 +111,9 @@ namespace CalcFlow
                 "Template", "Pick the calc template this mark uses: a row of the Templates tab. Then give the mark its row on the tab of that name.",
                 "Description", "What the connection is, in your own words. For the reader: the calcs do not use it.") },
             { "tblConfigTemplates", D(
-                "Template", "The template's name, which is also the name of its tab." + Tool,
+                "Template", "The template's name, which is also the name of its tab: its ID and its short name." + Tool,
+                "ID", "The template's number in this workbook. It never changes, so a template can be renamed." + Tool,
+                "Short name", "A name of your own for this template, shown after its ID. Edit it, then run Refresh config: the tab and every row that names the template are renamed. An ID and name take 31 characters at most.",
                 "File", "The template workbook, under the Templates folder set on the Start tab." + Tool,
                 "Sheet", "The sheet of that workbook this calc is named for. The tab may hold inputs of its other sheets too: see the Template Sheets tab." + Tool,
                 "Sha256", "The file's fingerprint when it was learned. Check says when the file has changed since." + Tool,
