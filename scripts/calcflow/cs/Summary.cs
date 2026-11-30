@@ -30,7 +30,7 @@ namespace CalcFlow
     public sealed class ConnectionStatus
     {
         public RegConnection Conn;
-        public string Calc = "", Status = "", Why = "", GoverningCheck = "", GoverningCase = "", Records = "", Engine = "", Rev = "", LastRun = "";
+        public string Calc = "", Status = "", Why = "", GoverningCheck = "", GoverningMode = "", GoverningCase = "", Records = "", Engine = "", Rev = "", LastRun = "";
         public int GoverningStep;
         public double Max = double.NaN;
         public readonly Dictionary<string, string> CheckValues = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -148,7 +148,7 @@ namespace CalcFlow
                             bool ng = PlanSet.V(k, "Status") == "NG";
                             if (!double.IsNaN(d) && (double.IsNaN(cs.Max) || d > cs.Max))
                             {
-                                cs.Max = d; cs.GoverningCheck = name; cs.GoverningCase = PlanSet.V(k, "LC"); cs.GoverningStep = ss.Step;
+                                cs.Max = d; cs.GoverningCheck = name; cs.GoverningMode = PlanSet.V(k, "Mode"); cs.GoverningCase = PlanSet.V(k, "LC"); cs.GoverningStep = ss.Step;
                             }
                             string prev;
                             double pd = cs.CheckValues.TryGetValue(name, out prev) ? Csv.ParseNum(prev) : double.NaN;
@@ -207,7 +207,7 @@ namespace CalcFlow
             string lim = Csv.Num(r.Limit);
 
             // Connections
-            var cols = new List<string> { "Connection", "Joint", "Member", "End", "Type", "Calc", "Group", "Disposition", "Status", "Max DCR", "Governing Check", "Governing Case", "Step" };
+            var cols = new List<string> { "Connection", "Joint", "Member", "End", "Type", "Calc", "Group", "Disposition", "Status", "Max DCR", "Governing Check", "Governing Mode", "Governing Case", "Step" };
             cols.AddRange(r.CheckNames);
             cols.AddRange(new[] { "Why", "Records", "Engine", "Rev", "Last Run" });
             var rows = new List<Dictionary<string, string>>();
@@ -216,7 +216,7 @@ namespace CalcFlow
                 var d = Row();
                 d["Connection"] = c.Conn.Connection; d["Joint"] = Int(c.Conn.Node); d["Member"] = Int(c.Conn.Member); d["End"] = c.Conn.End;
                 d["Type"] = c.Conn.Type; d["Calc"] = c.Calc; d["Group"] = c.Conn.Group; d["Disposition"] = c.Conn.Disposition; d["Status"] = c.Status;
-                d["Max DCR"] = double.IsNaN(c.Max) ? "" : Csv.Num(c.Max); d["Governing Check"] = c.GoverningCheck; d["Governing Case"] = c.GoverningCase;
+                d["Max DCR"] = double.IsNaN(c.Max) ? "" : Csv.Num(c.Max); d["Governing Check"] = c.GoverningCheck; d["Governing Mode"] = c.GoverningMode; d["Governing Case"] = c.GoverningCase;
                 d["Step"] = c.GoverningStep > 0 ? Int(c.GoverningStep) : "";
                 foreach (string n in r.CheckNames) { string v; d[n] = c.CheckValues.TryGetValue(n, out v) ? v : ""; }
                 d["Why"] = c.Why; d["Records"] = c.Records; d["Engine"] = c.Engine; d["Rev"] = c.Rev; d["Last Run"] = c.LastRun;
@@ -257,7 +257,7 @@ namespace CalcFlow
             sheets.Add(js);
 
             // Calcs
-            var ccols = new[] { "Calc", "Step", "Template", "Status", "Cases", "Invalid", "Failed", "Max DCR", "Governing Check", "Governing Case", "Why", "Record", "Engine", "Rev", "Last Run" };
+            var ccols = new[] { "Calc", "Step", "Template", "Status", "Cases", "Invalid", "Failed", "Max DCR", "Governing Check", "Governing Mode", "Governing Case", "Why", "Record", "Engine", "Rev", "Last Run" };
             var crows = new List<Dictionary<string, string>>();
             foreach (StepStatus ss in r.Steps)
             {
@@ -273,7 +273,7 @@ namespace CalcFlow
                     d["Engine"] = ss.State.Engine + (ss.State.EngineVersion.Length > 0 ? " " + ss.State.EngineVersion : ""); d["Rev"] = ss.State.Rev; d["Last Run"] = ss.State.LastRun;
                     d["Record"] = ss.State.Records.Replace("|", " | ");
                 }
-                if (top != null) { d["Max DCR"] = PlanSet.V(top, "Max DCR"); d["Governing Check"] = PlanSet.V(top, "Check"); d["Governing Case"] = PlanSet.V(top, "LC"); }
+                if (top != null) { d["Max DCR"] = PlanSet.V(top, "Max DCR"); d["Governing Check"] = PlanSet.V(top, "Check"); d["Governing Mode"] = PlanSet.V(top, "Mode"); d["Governing Case"] = PlanSet.V(top, "LC"); }
                 d["Why"] = ss.Why;
                 crows.Add(d);
             }

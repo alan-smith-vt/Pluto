@@ -11,8 +11,8 @@ $proj = Join-Path $dir 'proj'
 $o = Invoke-CfCli new -Out $proj -Anl $fixture -Templates $tdir
 $newExit = $LASTEXITCODE
 $wbPath = Join-Path $proj 'CalcFlow.xlsx'
-$weld = 'Rect. Fillet Weld Group'
-$plate = 'Base_Plate_Anchorage'      # the workbook's one calc: its Calc sheet, with the inputs of the sheets Calc works with
+$weld = 'T003 Rect. Fillet Weld Group'
+$plate = 'T001 Base_Plate_Anchorage'      # the workbook's one calc: its Calc sheet, with the inputs of the sheets Calc works with
 
 # cells written into the workbook itself, as Excel saves it
 function Save-InPlace([string]$Path, [object[]]$Cells) {
@@ -53,8 +53,8 @@ Test 'the Start tab checks the force units as they are typed: Fix with a count, 
     $b = [CalcFlow.TemplateBook]::Open($wbPath)
     $s = $b.Sheet('Start')
     $row = @(0..80 | Where-Object { $c = $s.Get($_, 1); $c -and $c.Value -eq $weld })[0]
-    Assert-Match $s.Get($row, 3).Formula "^SUMPRODUCT\(ISNUMBER\(MATCH\('Rect\. Fillet Weld Group'!\`$B\`$2:\`$XFD\`$2,"
-    Assert-Match $s.Get($row, 1).Formula "^HYPERLINK\(""#'Rect\. Fillet Weld Group'!A1"""
+    Assert-Match $s.Get($row, 3).Formula "^SUMPRODUCT\(ISNUMBER\(MATCH\('T003 Rect\. Fillet Weld Group'!\`$B\`$2:\`$XFD\`$2,"
+    Assert-Match $s.Get($row, 1).Formula "^HYPERLINK\(""#'T003 Rect\. Fillet Weld Group'!A1"""
     $lo = Get-Recalculated $wbPath
     if (-not $lo) { Write-Host '        (no LibreOffice here: the formulas are not calculated)' -ForegroundColor DarkGray; return }
     $u = Get-UnitCheck $lo
@@ -91,7 +91,7 @@ for ($r = 2; $r -lt $out.Rows.Count; $r++) {
 }
 $cells.Add(@('Model Config', 'F4', 'WELD-A')); $cells.Add(@('Model Config', 'G4', 'WELD-B')); $cells.Add(@('Model Config', 'F3', 'BP-A')); $cells.Add(@('Model Config', 'J4', 'check the weld access'))
 $trow = @(2..40 | Where-Object { $b.Sheet('Templates').Text($_, 0) -eq $weld })[0] + 1
-$cells.Add(@('Templates', "F$trow", 'LRFD'))
+$cells.Add(@('Templates', ((Get-Col $b 'Templates' 'Basis' 2) + $trow), 'LRFD'))
 $lrow = @(2..40 | Where-Object { $b.Sheet('Load Cases').Text($_, 0) -eq '3' })[0] + 1
 $cells.Add(@('Load Cases', "D$lrow", 'N'))
 $st = $b.Sheet('Start')
@@ -109,7 +109,7 @@ Test 'with the units typed the Start tab says OK; check is quiet about changes w
     $lo = Get-Recalculated $wbPath
     if (-not $lo) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
     $u = Get-UnitCheck $lo
-    Assert-Equal "$($u[$weld]) $($u[$plate]) $($u['I Fillet Weld Group'])" 'OK|0 OK|0 Not used|6'
+    Assert-Equal "$($u[$weld]) $($u[$plate]) $($u['T007 I Fillet Weld Group'])" 'OK|0 OK|0 Not used|6'
 }
 
 # ---- a template is added to the folder; a beam is missing from Model Config, another is no longer in the model
@@ -141,14 +141,14 @@ Test 'refresh: the new template gets its tab, the model its beams, and everythin
     Assert-Equal $refExit 0 ($ref -join "`n")
     $kept = @(Get-ChildItem -LiteralPath $proj -Filter 'CalcFlow (before refresh *).xlsx')
     Assert-Equal $kept.Count 1 'the workbook as it was is kept'
-    Assert-True (@($ref | Where-Object { $_ -like '*new template: Beam-Shear-Batch (Beam Shear Batch.xlsx, sheet Calc)*' }).Count -eq 1) ($ref -join "`n")
+    Assert-True (@($ref | Where-Object { $_ -like '*new template: T008 Beam-Shear-Batch (Beam Shear Batch.xlsx, sheet Calc)*' }).Count -eq 1) ($ref -join "`n")
     Assert-True (@($ref | Where-Object { $_ -like '*1 beam(s) of the model are new on Model Config: 7' }).Count -eq 1) ($ref -join "`n")
     Assert-True (@($ref | Where-Object { $_ -like '*beam 99 is no longer in the model: its row is dropped (it had WELD-A at end I)' }).Count -eq 1) ($ref -join "`n")
     $b = [CalcFlow.Xlsx]::Read($wbPath, 300)
     $tabs = @($b.Sheets | ForEach-Object { $_.Name })
-    Assert-True ($tabs -contains 'Beam-Shear-Batch') 'the new tab'
+    Assert-True ($tabs -contains 'T008 Beam-Shear-Batch') 'the new tab'
     $t = @($b.TableRows('tblConfigTemplates'))
-    $nt = @($t | Where-Object { $_['Template'] -eq 'Beam-Shear-Batch' })[0]
+    $nt = @($t | Where-Object { $_['Template'] -eq 'T008 Beam-Shear-Batch' })[0]
     Assert-Equal "$($nt['Load table at'])|$($nt['Max rows'])|$($nt['Force unit'])" 'A2|10|kip'
     Assert-Equal @($t | Where-Object { $_['Template'] -eq $weld })[0]['Basis'] 'LRFD' 'a Templates setting'
     Assert-Equal (@($b.TableRows('tblConnectionLib') | ForEach-Object { "$($_['Connection'])=$($_['Template'])" }) -join ' ') "WELD-A=$weld WELD-B=$weld BP-A=$plate"
@@ -221,7 +221,7 @@ New-MiniXlsx (Join-Path $t5 'Anchor Plate.xlsx') $x ''
 $p5 = Join-Path $dir 'proj5'
 [void](Invoke-CfCli new -Out $p5 -Anl $fixture -Templates $t5)
 $w5 = Join-Path $p5 'CalcFlow.xlsx'
-$ap = 'Anchor-Plate'
+$ap = 'T001 Anchor-Plate'
 
 Test "a template's Input cells and Result cells given by hand become its columns at a refresh; a block is one table column" {
     $b = [CalcFlow.Xlsx]::Read($w5)
