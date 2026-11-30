@@ -561,3 +561,87 @@ Test 'a library whose input colour is not yellow: given once, kept on the Start 
     Assert-Equal $LASTEXITCODE 2 ($o -join "`n")
     Assert-Match ($o -join "`n") "Input fill: 'blue' is not a fill colour: give it as six hex digits"
 }
+
+# ---- a label the template works out (which failure mode governs for the section typed): made-up calcs, one with a
+# single result beside such a label, one with such labels as the headings over the ratio columns of a table
+$labLib = Join-Path $dir 'label-library'
+New-Item -ItemType Directory -Force -Path $labLib | Out-Null
+# $Wide: whether the template was saved reading its "wide" texts; $Other: another formula in one heading
+function New-LabelTemplates([bool]$Wide, [bool]$Other) {
+    $w = 4; if ($Wide) { $w = 8 }
+    $pick = { param($a, $b) if ($Wide) { $a } else { $b } }
+    $one = New-Object CalcFlow.XOutSheet 'Calc'
+    Put $one 'A2' 'Width (in)'; Put $one 'B2' $w $yellow
+    Put $one 'A3' 'Fx (kip)'; Put $one 'B3' 1 $yellow
+    Put $one 'A5' (New-Object CalcFlow.XFormula 'IF(B2>5,"Wide mode ratio","Narrow mode ratio")', (& $pick 'Wide mode ratio' 'Narrow mode ratio'))
+    Put $one 'B5' (New-Object CalcFlow.XFormula 'ABS(B3)/(B2*10)', '0')
+    [CalcFlow.XlsxWriter]::Write((Join-Path $labLib 'Mode Calc.xlsx'), [CalcFlow.XOutSheet[]]@($one), $null)
+    $t = New-Object CalcFlow.XOutSheet 'Modes'
+    Put $t 'G1' 'Width (in)'; Put $t 'H1' $w $yellow
+    Put $t 'A5' 'Member #'; Put $t 'B5' 'Axial (kip)'
+    Merge $t 'C4:D4' 'Interaction ratios'
+    $first = 'IF($H$1>5,"Wide mode","Narrow mode")'; if ($Other) { $first = 'IF($H$1>6,"Wide mode","Narrow mode")' }
+    Put $t 'C5' (New-Object CalcFlow.XFormula $first, (& $pick 'Wide mode' 'Narrow mode'))
+    Put $t 'D5' (New-Object CalcFlow.XFormula 'IF($H$1>5,"Long mode","Short mode")', (& $pick 'Long mode' 'Short mode'))
+    Put $t 'E5' (New-Object CalcFlow.XFormula 'IF($H$1>5,"Stress A (ksi)","Stress B (ksi)")', (& $pick 'Stress A (ksi)' 'Stress B (ksi)'))
+    Fill $t 'A6' 'B8' $yellow
+    Put $t 'A6' 6 $yellow; Put $t 'B6' 8 $yellow
+    foreach ($r in 6..8) {
+        Put $t "C$r" (New-Object CalcFlow.XFormula "IF(A$r=`"`",`"`",ABS(B$r)/(`$H`$1*10))", '')
+        Put $t "D$r" (New-Object CalcFlow.XFormula "IF(A$r=`"`",`"`",ABS(B$r)/(`$H`$1*20))", '')
+        Put $t "E$r" (New-Object CalcFlow.XFormula "IF(A$r=`"`",`"`",ABS(B$r)/`$H`$1)", '')
+    }
+    [CalcFlow.XlsxWriter]::Write((Join-Path $labLib 'Mode Table.xlsx'), [CalcFlow.XOutSheet[]]@($t), $null)
+}
+New-LabelTemplates $false $false
+$projLab = Join-Path $dir 'proj-labels'
+$oLab = Invoke-CfCli new -Out $projLab -Anl $fixtureAnl -Templates $labLib
+$labExit = $LASTEXITCODE
+$wbLab = Join-Path $projLab 'CalcFlow.xlsx'
+$outsOf = { param($file) @([CalcFlow.Xlsx]::Read($file).TableRows('tblConfigOutputs') | ForEach-Object { "$($_['Template']): $($_['Result']) [$($_['Kind']), use=$($_['Use']), check=$($_['Check'])] $($_['Cell']) <- $($_['Label cell']) $($_['Label'])" }) }
+
+Test 'a label the template works out: the result beside it is found and the label is not taken for one; it is called by fixed text or its cell, and guarded by the label''s formula' {
+    Assert-Equal $labExit 0 ($oLab -join "`n")
+    Assert-Equal ((& $outsOf $wbLab) -join "`n") (@(
+        'Mode-Calc: Result B5 [dcr, use=, check=] B5 <- A5 formula: IF(B2>5,"Wide mode ratio","Narrow mode ratio")',
+        'Mode-Table: Interaction ratios (C6) [dcr, use=Y, check=Interaction ratios (C6)] C6 <- C5 formula: IF($H$1>5,"Wide mode","Narrow mode")',
+        'Mode-Table: Interaction ratios (D6) [dcr, use=Y, check=Interaction ratios (D6)] D6 <- D5 formula: IF($H$1>5,"Long mode","Short mode")',
+        'Mode-Table: Result E6 [value, use=, check=] E6 <- E5 formula: IF($H$1>5,"Stress A (ksi)","Stress B (ksi)")') -join "`n")
+    Assert-Equal ([CalcFlow.XlsxCheck]::Tables($wbLab) + [CalcFlow.XlsxCheck]::Validations($wbLab) + [CalcFlow.XlsxCheck]::FormatRules($wbLab)).Count 0
+}
+
+Test 'such a label holds when the template is saved again reading another text, and fails when its formula changes' {
+    Set-Cells $wbLab @(@('Connection Lib', 'A3', 'MT-1'), @('Connection Lib', 'B3', 'Mode-Table'), @('Model Config', 'F4', 'MT-1'), @('Mode-Table', 'A6', 'MT-1'))
+    $o = Invoke-CfCli check -Workbook $wbLab
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    # the same template, saved while it showed the other failure modes: every heading reads otherwise now
+    New-LabelTemplates $true $false
+    $o = Invoke-CfCli refresh -Workbook $wbLab -NoWait -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Match ((& $outsOf $wbLab) -join "`n") 'Mode-Table: Interaction ratios \(C6\) \[dcr, use=Y, check=Interaction ratios \(C6\)\] C6 <- C5 formula: IF\(\$H\$1>5,"Wide mode","Narrow mode"\)'
+    $o = Invoke-CfCli check -Workbook $wbLab
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like '*GUARD*' }).Count -eq 0) ($o -join "`n")
+    # the heading's formula is another: the layout is no longer the one the workbook was set up on
+    New-LabelTemplates $true $true
+    $o = Invoke-CfCli refresh -Workbook $wbLab -NoWait -NoOpen
+    $o = Invoke-CfCli check -Workbook $wbLab
+    Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
+    Assert-Match ($o -join "`n") 'GUARD_MOVED.*output Modes!C6: its label Modes!C5 is calculated and now holds the formula =IF\(\$H\$1>6,"Wide mode","Narrow mode"\), the library expects =IF\(\$H\$1>5,"Wide mode","Narrow mode"\)'
+}
+
+Test 'a result saved under the text its label happened to read: Refresh config checks it by the formula from then on and calls it by the fixed text' {
+    New-LabelTemplates $false $false
+    $pOld = Join-Path $dir 'proj-labels-old'
+    $o = Invoke-CfCli new -Out $pOld -Anl $fixtureAnl -Templates $labLib
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $wOld = Join-Path $pOld 'CalcFlow.xlsx'
+    $b = [CalcFlow.Xlsx]::Read($wOld)
+    $os = $b.Sheet('Outputs'); $row = @(2..12 | Where-Object { $os.Text($_, 0) -eq 'Mode-Table' -and $os.Text($_, 8) -eq 'C6' })[0] + 1
+    # as a workbook made before this was: the label is its text, and the result and its check are named by it
+    Set-Cells $wOld @(@('Outputs', ((Get-Col $b 'Outputs' 'Label' 2) + $row), 'Narrow mode'), @('Outputs', ((Get-Col $b 'Outputs' 'Result' 2) + $row), 'Narrow mode'), @('Outputs', ((Get-Col $b 'Outputs' 'Check' 2) + $row), 'Narrow mode'))
+    $o = Invoke-CfCli refresh -Workbook $wOld -NoWait -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Match ($o -join "`n") "\[note \] Outputs: Mode-Table, 'Narrow mode': its label in the template is calculated, so it is checked by its formula from now on, and the result is called 'Interaction ratios \(C6\)'"
+    Assert-Match ((& $outsOf $wOld) -join "`n") 'Mode-Table: Interaction ratios \(C6\) \[dcr, use=Y, check=Interaction ratios \(C6\)\] C6 <- C5 formula: IF\(\$H\$1>5,"Wide mode","Narrow mode"\)'
+}

@@ -513,7 +513,24 @@ namespace CalcFlow
                         foreach (var o in found1)
                         {
                             Dictionary<string, string> same = before.FirstOrDefault(x => Same(V(x, "Sheet"), V(o, "Sheet")) && Same(V(x, "Cell"), V(o, "Cell")));
-                            if (same != null) { if (chosen && V(same, "Use").Length == 0) same["Use"] = "Y"; continue; }
+                            if (same != null)
+                            {
+                                if (chosen && V(same, "Use").Length == 0) same["Use"] = "Y";
+                                // a label found to be calculated since the row was saved: checked by its formula from
+                                // now on, and the result no longer called by what the label happened to read
+                                if (TemplateBook.IsFormulaGuard(V(o, "GuardText")) && !TemplateBook.IsFormulaGuard(V(same, "Label")) && Same(V(same, "Label cell"), V(o, "GuardCell")))
+                                {
+                                    string was = V(same, "Result"), now = resultName(o);
+                                    same["Label"] = V(o, "GuardText");
+                                    if (!Same(was, now))
+                                    {
+                                        if (Same(V(same, "Check"), was)) same["Check"] = now;
+                                        same["Result"] = now;
+                                    }
+                                    notes.Add("Outputs: " + name + ", '" + was + "': its label in the template is calculated, so it is checked by its formula from now on" + (Same(was, now) ? "" : ", and the result is called '" + now + "' (rename it in Check as you like)"));
+                                }
+                                continue;
+                            }
                             string result = resultName(o);
                             bool governs = chosen || (governing.Count == 1 && ReferenceEquals(governing[0], o));
                             // beside a table the tool writes, each ratio column is a check of its own, one value a row

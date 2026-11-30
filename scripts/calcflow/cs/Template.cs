@@ -425,6 +425,37 @@ namespace CalcFlow
             return c == null ? "" : c.Value.Trim();
         }
 
+        // A label that is worked out by a formula reads differently from one set of inputs to the next (the failure
+        // mode that governs for a section), so it is guarded by its formula, which only a change of the template
+        // changes: "formula: IF(B2>5,...)". The words before it keep Excel from taking the guard for a formula.
+        public const string FormulaGuard = "formula: ";
+        public static bool IsFormulaGuard(string guard) { return guard != null && guard.StartsWith(FormulaGuard, StringComparison.Ordinal); }
+
+        // a cell that shows a text its formula works out
+        // (a number a formula hands over as a text, as some writers store it, is still a number)
+        public static bool IsCalculatedText(TCell c)
+        {
+            double d;
+            return c != null && c.IsFormula && c.Value.Trim().Length > 0 && !c.IsNumber && c.Type != "b" && c.Type != "e"
+                && !double.TryParse(c.Value.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out d);
+        }
+
+        // what guards a label cell: its formula when it has one, else its text
+        public static string GuardOf(TSheet s, int row, int col)
+        {
+            TCell c = s == null ? null : s.Get(row, col);
+            return c == null ? "" : c.IsFormula ? FormulaGuard + c.Formula.Trim() : c.Value.Trim();
+        }
+
+        // does the cell still hold what the guard says: the formula of a formula guard, else the text
+        public static bool GuardHolds(TSheet s, int row, int col, string guard)
+        {
+            if (!IsFormulaGuard(guard)) return SameText(TextOf(s, row, col), guard);
+            TCell c = s == null ? null : s.Get(row, col);
+            Func<string, string> bare = f => Regex.Replace(f ?? "", @"\s+", "");
+            return c != null && c.IsFormula && string.Equals(bare(c.Formula), bare(guard.Substring(FormulaGuard.Length)), StringComparison.OrdinalIgnoreCase);
+        }
+
         // guard texts compare trimmed, whitespace runs as one, ignoring case
         public static bool SameText(string a, string b)
         {

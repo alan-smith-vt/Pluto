@@ -453,9 +453,13 @@ namespace CalcFlow
                 TSheet gs; int gr, gc;
                 if (!b.Locate(s.Name, guardCell, out gs, out gr, out gc, out err)) { P("Error", tpl.Id, "GUARD", what + ": guard " + guardCell + ": " + err); return 1; }
                 string text = TemplateBook.TextOf(gs, gr, gc);
-                if (!TemplateBook.SameText(text, guardText))
+                if (!TemplateBook.GuardHolds(gs, gr, gc, guardText))
                 {
-                    P("Error", tpl.Id, "GUARD_MOVED", what + ": " + gs.Name + "!" + guardCell + " reads '" + text + "', the library expects '" + guardText + "' (the template's layout changed?)");
+                    TCell g = gs.Get(gr, gc);
+                    if (TemplateBook.IsFormulaGuard(guardText))
+                        P("Error", tpl.Id, "GUARD_MOVED", what + ": its label " + gs.Name + "!" + guardCell + " is calculated and " + (g != null && g.IsFormula ? "now holds the formula =" + g.Formula : "holds no formula now") +
+                            ", the library expects =" + guardText.Substring(TemplateBook.FormulaGuard.Length) + " (the template's layout changed?)");
+                    else P("Error", tpl.Id, "GUARD_MOVED", what + ": " + gs.Name + "!" + guardCell + " reads '" + text + "', the library expects '" + guardText + "' (the template's layout changed?)");
                     return 1;
                 }
                 return 0;
