@@ -534,7 +534,7 @@ Test 'the colours of what is still needed: no rule fires in a finished project, 
         'Model Config!F3:G2000 AND(F3<>"",COUNTIF(INDIRECT("''Connection Lib''!$A$3:$A$2000"),F3)=0)',
         'Outputs!B3:B2000 AND($A3<>"",COUNTIFS($A$3:$A$2000,$A3,$B$3:$B$2000,"Y*")=0,COUNTIF(INDIRECT("''Connection Lib''!$B$3:$B$2000"),$A3)>0)',
         'T003 Plate!K6:N2000 AND($A6<>"",K$2<>"Typed here")',
-        'Templates!M3:M2000 AND($K3<>"",M3="")') | Sort-Object) -join "`n")
+        'Templates!N3:N2000 AND($L3<>"",N3="")') | Sort-Object) -join "`n")
     # (the row of CL-1 on its template's tab turns red with it: CL-1 is no longer a mark of that template)
     $orphan = 'T002 Clip-Batch!A6:A2000 AND($A6<>"",COUNTIFS(INDIRECT("''Connection Lib''!$A$3:$A$2000"),$A6,INDIRECT("''Connection Lib''!$B$3:$B$2000"),"T002 Clip-Batch")=0)'
     Assert-Equal ((& $asks 'no-mark.xlsx') -join "`n") ((@(
@@ -786,4 +786,98 @@ Test 'what a calculated label reads in a calc comes back with the ratio: in the 
     $sum = [CalcFlow.Xlsx]::Read(@(Get-ChildItem -LiteralPath (Join-Path $work 'reports') -Filter 'Connection_Summary_*.xlsx')[0].FullName)
     $conn = @($sum.TableRows('tblSummaryConnections') | Where-Object { $_['Type'] -eq 'MT-1' })[0]
     Assert-Equal "$($conn['Governing Check'])|$($conn['Governing Mode'])" 'Interaction ratios (C6)|Wide mode'
+}
+
+# ---- a base plate workbook of three sheets, as such templates are laid out: the plate's data, the anchor checks
+# under a table of the model's forces, and a sheet that sets up a plate model from the two (a macro of the real thing
+# writes a STAAD file from it). Every name and number is made up.
+$plateLib = Join-Path $dir 'plate-library'
+New-Item -ItemType Directory -Force -Path $plateLib | Out-Null
+$pd = New-Object CalcFlow.XOutSheet 'Plate Data'
+Put $pd 'A2' 'Plate width (in)'; Put $pd 'B2' 14 $yellow
+Put $pd 'A3' 'Plate depth (in)'; Put $pd 'B3' 14 $yellow
+Put $pd 'A4' 'Anchor capacity (kip)'; Put $pd 'B4' 20 $yellow
+$ad = New-Object CalcFlow.XOutSheet 'Anchor Design'
+$k = 0; foreach ($h in 'Node #', 'L/C', 'FX (kip)', 'FY (kip)', 'FZ (kip)', 'Anchor ratio') { Put $ad ([CalcFlow.Xlsx]::ColName($k) + '4') $h; $k++ }
+Fill $ad 'A5' 'E10' $yellow
+Put $ad 'A5' 3 $yellow; Put $ad 'B5' 1 $yellow; Put $ad 'C5' 5 $yellow
+foreach ($r in 5..10) { Put $ad "F$r" (New-Object CalcFlow.XFormula "IF(A$r=`"`",`"`",ABS(C$r)/'Plate Data'!`$B`$4)", '') }
+$ps = New-Object CalcFlow.XOutSheet 'Plate STAAD'
+Put $ps 'A2' 'Plate thickness (in)'; Put $ps 'B2' 0.75 $yellow
+Put $ps 'A3' 'Loads for the plate'; Put $ps 'B3' 'Largest ratio' $yellow
+$pick = New-Object CalcFlow.XValidation; $pick.Sqref = 'B3'; $pick.List = '"Largest ratio,Envelope"'; $pick.Strict = $true
+$ps.Validations.Add($pick)
+Put $ps 'A5' 'Largest anchor ratio'; Put $ps 'B5' (New-Object CalcFlow.XFormula "MAX('Anchor Design'!F5:F10)", '0')
+Put $ps 'A6' 'Width in the model'; Put $ps 'B6' (New-Object CalcFlow.XFormula "'Plate Data'!B2", '14')
+$plateBook = Join-Path $plateLib 'Plate Model.xlsx'
+[CalcFlow.XlsxWriter]::Write($plateBook, [CalcFlow.XOutSheet[]]@($pd, $ad, $ps), $null)
+$projPlate = Join-Path $dir 'proj-plate'
+$oPlate = Invoke-CfCli new -Out $projPlate -Anl $fixtureAnl -Templates $plateLib
+$plateExit = $LASTEXITCODE
+$wbPlate = Join-Path $projPlate 'CalcFlow.xlsx'
+$pt = 'T001 Plate-Model'
+
+Test 'a base plate workbook of three sheets is one calc: its tab is the sheet with the table of forces, with the inputs of the plate data and of the model sheet beside it' {
+    Assert-Equal $plateExit 0 ($oPlate -join "`n")
+    Assert-Equal ((& $tplOf $wbPlate) -join "`n") "$pt=T001/Plate-Model/Plate Model.xlsx/Anchor Design/A5"
+    $b = [CalcFlow.Xlsx]::Read($wbPlate)
+    $t = @($b.TableRows('tblConfigTemplates'))[0]
+    Assert-Equal "$($t['Load table columns'])|$($t['Max rows'])|$($t['Makes a model'])" 'Node, LC, Fx, Fy, Fz|6|' 'not a macro workbook: not taken to make a model'
+    Assert-Equal (@((& $headsOf $b $pt) -split ' \| ' | ForEach-Object { ($_ -split '<')[0] }) -join ' | ') 'Plate width (in) | Plate depth (in) | Anchor capacity (kip) | Plate thickness (in) | Loads for the plate | Node # | L/C | FX (kip) | FY (kip) | FZ (kip)'
+    $sheets = @{}; foreach ($r in $b.TableRows('tblTemplateSheets')) { $sheets[$r['Sheet']] = $r['On tab'] }
+    Assert-Equal "$($sheets['Plate Data'])|$($sheets['Anchor Design'])|$($sheets['Plate STAAD'])" "$pt|$pt|$pt"
+    Assert-Equal (@($b.TableRows('tblConfigOutputs') | ForEach-Object { "$($_['Result'])@$($_['Sheet'])!$($_['Cell']) use=$($_['Use'])" }) -join ' | ') 'Anchor ratio@Anchor Design!F5 use=Y | Largest anchor ratio@Plate STAAD!B5 use='
+    # the same workbook as a macro workbook, with its sheet named for STAAD: taken to make a model
+    $ml = Join-Path $dir 'plate-macro-library'
+    New-Item -ItemType Directory -Force -Path $ml | Out-Null
+    Copy-Item -LiteralPath $plateBook -Destination (Join-Path $ml 'Plate Model.xlsm')
+    $pmac = Join-Path $dir 'proj-plate-macro'
+    $o = Invoke-CfCli new -Out $pmac -Anl $fixtureAnl -Templates $ml
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal @([CalcFlow.Xlsx]::Read((Join-Path $pmac 'CalcFlow.xlsx')).TableRows('tblConfigTemplates'))[0]['Makes a model'] 'Y'
+}
+
+Test 'the plate workbook is filled in and calculated like any calc: the model sheet''s choices are written, the anchor ratios come back, the filled-in copy is kept' {
+    if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
+    $b = [CalcFlow.Xlsx]::Read($wbPlate)
+    Set-Cells $wbPlate @(@('Connection Lib', 'A3', 'BP-1'), @('Connection Lib', 'B3', $pt), @('Model Config', 'F4', 'BP-1'), @($pt, 'A6', 'BP-1'),
+        @($pt, ((Get-Col $b $pt 'Plate thickness (in)' 5) + '6'), 1), @($pt, ((Get-Col $b $pt 'Loads for the plate' 5) + '6'), 'Envelope'))
+    $o = Invoke-CfCli calcs -Workbook $wbPlate -Engine libreoffice
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $work = Join-Path $projPlate 'calcflow'
+    $chk = @([CalcFlow.Csv]::ReadTable((Join-Path $work 'data/results/BP-1__s1.checks.csv')))
+    Assert-Equal $chk[0]['Check'] 'Anchor ratio'
+    Assert-True ([double]$chk[0]['Max DCR'] -gt 0) 'the anchor ratio of the governing row'
+    $copy = Join-Path $projPlate "FilledInCalcs/frame-demo/${pt}_BP-1.xlsx"
+    Assert-True (Test-Path -LiteralPath $copy) 'the filled-in copy, which a model would be written from'
+    $rec = [CalcFlow.TemplateBook]::Open($copy)
+    Assert-Equal "$($rec.Sheet('Plate STAAD').Get(1, 1).Value)|$($rec.Sheet('Plate STAAD').Get(2, 1).Value)" '1|Envelope'
+    Assert-Near ([double]$rec.Sheet('Plate STAAD').Get(4, 1).Value) ([double]$chk[0]['Max DCR']) 1e-9 'the model sheet reads the largest anchor ratio of the rows written'
+}
+
+Test 'a template a model is written from: all its load rows have to fit its one copy, and it needs no result to read back' {
+    $pm = Join-Path $dir 'proj-plate-model'
+    Copy-Item -LiteralPath $projPlate -Destination $pm -Recurse
+    $wm = Join-Path $pm 'CalcFlow.xlsx'
+    $b = [CalcFlow.Xlsx]::Read($wm)
+    $mk = Get-Col $b 'Templates' 'Makes a model' 2; $mx = Get-Col $b 'Templates' 'Max rows' 2
+    # more rows than the table holds: an ordinary template runs in several fills, this one is refused
+    Set-Cells $wm @(, @('Templates', "${mx}3", 2))
+    $o = Invoke-CfCli check -Workbook $wm
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Match ($o -join "`n") 'CHUNKS'
+    Set-Cells $wm @(, @('Templates', "${mk}3", 'Y'))
+    $o = Invoke-CfCli check -Workbook $wm
+    Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
+    Assert-Match ($o -join "`n") 'MODEL_ROWS.*makes a model, so all its load rows have to be in one copy: \d+ rows, and its table holds 2'
+    # with no result in use it is still filled in, and its copy kept
+    Set-Cells $wm @(@('Templates', "${mx}3", 6), @('Outputs', 'B3', ''), @('Outputs', 'B4', ''))
+    $o = Invoke-CfCli check -Workbook $wm
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like '*has no result with Use = Y*' }).Count -eq 0) ($o -join "`n")
+    if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: the run is skipped)' -ForegroundColor DarkGray; return }
+    Remove-Item -LiteralPath (Join-Path $pm 'FilledInCalcs') -Recurse -Force -ErrorAction SilentlyContinue
+    $o = Invoke-CfCli calcs -Workbook $wm -Engine libreoffice
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-True (Test-Path -LiteralPath (Join-Path $pm "FilledInCalcs/frame-demo/${pt}_BP-1.xlsx")) 'a copy to write the model from, though nothing is read back'
 }

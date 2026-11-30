@@ -208,9 +208,9 @@ namespace CalcFlow
         };
         static readonly string[] ModelCols = { "Beam ID", "Node I", "Node J", "Section", "Shape", "Connection I", "Connection J", "Frames into I", "Frames into J", "Comment" };
         static readonly string[] LibCols = { "Connection", "Template", "Description" };
-        static readonly string[] TemplateCols = { "Template", "ID", "Short name", "File", "Sheet", "Sha256", "Loads", "Basis", "Sign map", "Forces", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit", "Input cells", "Result cells", "Notes", "Beam ends tab" };
+        static readonly string[] TemplateCols = { "Template", "ID", "Short name", "File", "Sheet", "Sha256", "Loads", "Basis", "Sign map", "Forces", "Makes a model", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit", "Input cells", "Result cells", "Notes", "Beam ends tab" };
         // what a refresh keeps of a Templates row, of a Model Config row and of a Load Cases row is everything but these
-        static readonly string[] TemplateKept = { "Loads", "Basis", "Sign map", "Forces", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit", "Input cells", "Result cells", "Notes" };
+        static readonly string[] TemplateKept = { "Loads", "Basis", "Sign map", "Forces", "Makes a model", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit", "Input cells", "Result cells", "Notes" };
         static readonly string[] ModelFixed = { "Beam ID", "Node I", "Node J", "Section", "Shape" };
         static readonly string[] CaseFixed = { "LC", "Title", "Kind" };
         public const string Blank = "(blank)";      // typed in a schedule cell: empty the template's cell
@@ -268,7 +268,12 @@ namespace CalcFlow
         // far). Sheets that read one another are one calc: a base plate's main sheet and its anchorage sheet. A sheet
         // that is only read is a part of every calc that reads it (a sheet of shared values under six weld shapes)
         // and no calc itself. So a calc is a set of sheets that no other input sheet reads, with all it reads.
-        static List<CalcSheets> Calcs(HarvestResult harvest, string template, List<string> inputSheets, Func<string, int> count)
+        static List<CalcSheets> Calcs(HarvestResult harvest, string template, List<string> inputSheets, Func<string, int> count) { return Calcs(harvest, template, inputSheets, count, null); }
+
+        // table: which sheets hold a load table. The Templates row of a calc says where its load table is, on the
+        // calc's own sheet: so where the table sits on a sheet the calc only reads (a sheet of anchor checks under a
+        // sheet that builds a model from them), and no other calc reads that sheet, it is made the calc's main sheet.
+        static List<CalcSheets> Calcs(HarvestResult harvest, string template, List<string> inputSheets, Func<string, int> count, Func<string, bool> table)
         {
             var reads = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
             foreach (string s in inputSheets)
@@ -290,6 +295,15 @@ namespace CalcFlow
                 k.Others = set.Where(x => !Same(x, k.Main)).Concat(inputSheets.Where(x => !set.Contains(x) && set.Any(y => reads[y].Contains(x)))).ToList();
                 calcs.Add(k);
             }
+            if (table != null)
+                foreach (CalcSheets k in calcs)
+                {
+                    if (table(k.Main)) continue;
+                    var held = k.Others.Where(x => table(x) && calcs.Count(o => Same(o.Main, x) || o.Others.Any(y => Same(y, x))) == 1).ToList();
+                    if (held.Count != 1) continue;
+                    k.Others = new[] { k.Main }.Concat(k.Others.Where(x => !Same(x, held[0]))).ToList();
+                    k.Main = held[0];
+                }
             return calcs;
         }
 
@@ -390,7 +404,7 @@ namespace CalcFlow
                         Func<string, int> inputsOf = x => count.ContainsKey(x) ? count[x] : 0;
                         Func<string, LoadTable> tableOn = x => tables.FirstOrDefault(tb => Same(tb.Sheet, x));
                         var calcSheets = count.Keys.Concat(tables.Select(x => x.Sheet)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(pos).ToList();
-                        List<CalcSheets> calcs = Calcs(harvest, hid, calcSheets, x => (tableOn(x) != null ? 100000 : 0) + inputsOf(x));
+                        List<CalcSheets> calcs = Calcs(harvest, hid, calcSheets, x => (tableOn(x) != null ? 100000 : 0) + inputsOf(x), x => tableOn(x) != null);
                         Func<CalcSheets, int> total = k => inputsOf(k.Main) + k.Others.Sum(inputsOf);
                         Func<CalcSheets, bool> result = k => harvest.Outputs.Any(o => V(o, "Template") == hid && k.Own.Any(x => Same(x, V(o, "Sheet"))));
                         var big = calcs.Where(k => tableOn(k.Main) != null || total(k) >= MinInputs || result(k)).ToList();
@@ -428,6 +442,8 @@ namespace CalcFlow
                             if (old != null) notes.Add("new template: " + name + " (" + V(h, "File") + ", sheet " + sheet + "): its tab is added");
                         }
                         var t = Row("Template", name, "ID", tid, "Short name", shortName, "File", V(h, "File"), "Sheet", sheet, "Sha256", V(h, "Sha256"), "Loads", table == null ? "Envelope" : "All cases", "Basis", "", "Sign map", "IDENTITY", "Forces", EndForces);
+                        // a macro workbook with a sheet named for STAAD is taken to write a STAAD model from its filled-in copy
+                        t["Makes a model"] = Regex.IsMatch(V(h, "File"), @"\.xl[st]m$", RegexOptions.IgnoreCase) && order.Any(x => x.IndexOf("STAAD", StringComparison.OrdinalIgnoreCase) >= 0) ? "Y" : "";
                         if (table != null)
                         {
                             t["Load table at"] = table.At; t["Load table columns"] = string.Join(", ", table.Fields.ToArray());
@@ -753,6 +769,8 @@ namespace CalcFlow
             string lcol = Xlsx.ColName(Array.IndexOf(TemplateCols, "Loads")), bcol = Xlsx.ColName(Array.IndexOf(TemplateCols, "Basis"));
             Validate(tt, lcol + "3:" + lcol + tn, "\"Envelope,All cases," + LargestRow + "\"", true);
             Validate(tt, bcol + "3:" + bcol + tn, "\"LRFD,ASD\"", true);
+            string mcol = Xlsx.ColName(Array.IndexOf(TemplateCols, "Makes a model"));
+            Validate(tt, mcol + "3:" + mcol + tn, "\"Y\"", false);
             string fc = Xlsx.ColName(Array.IndexOf(TemplateCols, "Forces"));
             Validate(tt, fc + "3:" + fc + tn, "\"" + EndForces + "," + SupportReaction + "\"", true);
             tt.Width(Array.IndexOf(TemplateCols, "Forces"), 20);
@@ -1389,7 +1407,8 @@ namespace CalcFlow
                     if (LoadTable.IsMarkTyped(tabFields[k])) perMark.Add(new KeyValuePair<int, string>(tabAt[k], tabCols[k]));
                 List<string> perEnd = TypedFields(tabFields != null ? string.Join(", ", tabFields) : V(t, "Load table columns"));
                 if (perEnd.Count > 0) typedOf[name] = new KeyValuePair<string, List<string>>(V(t, "Beam ends tab"), perEnd);
-                var trow = Row("Template", name, "File", V(t, "File"), "Sha256", V(t, "Sha256"), "Shape", "single_case", "Basis", V(t, "Basis"));
+                bool makesModel = V(t, "Makes a model").StartsWith("Y", StringComparison.OrdinalIgnoreCase);
+                var trow = Row("Template", name, "File", V(t, "File"), "Sha256", V(t, "Sha256"), "Shape", "single_case", "Basis", V(t, "Basis"), "Model", makesModel ? "Y" : "");
                 rows["tblTemplates"].Add(trow);
                 res.Templates++;
                 if (V(t, "Load table at").Length > 0)
@@ -1496,7 +1515,7 @@ namespace CalcFlow
                         rows["tblOutputs"].Add(Row("Template", name, "Sheet", V(o, "Sheet"), "Cell", V(o, "Label cell"), "GuardCell", V(o, "Label cell"), "GuardText", V(o, "Label"),
                             "Output", ModeOutput(V(o, "Sheet"), V(o, "Label cell")), "Kind", "value", "Check", "", "Expect", "", "PerCase", "N"));
                 }
-                if (used == 0 && mine.Count > 0) res.Error(OutputsTab, "template " + name + " has no result with Use = Y: nothing would be read back");
+                if (used == 0 && mine.Count > 0 && !makesModel) res.Error(OutputsTab, "template " + name + " has no result with Use = Y: nothing would be read back");
             }
 
             // ---- Model Config -> the register: every member end of the model, the ones with a connection carrying its mark

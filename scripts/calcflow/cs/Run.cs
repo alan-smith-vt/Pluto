@@ -728,6 +728,14 @@ namespace CalcFlow
                     recordOf[u] = Relative(rec);
                     records.Add(Relative(rec));
                 }
+                // a calc with no check read back (a template filled in only for the model its macro writes) keeps its
+                // first copy all the same
+                CalcUnit only = groups.Count == 0 && invalid == 0 ? j.Units.FirstOrDefault(x => x.OutPath.Length > 0 && File.Exists(x.OutPath)) : null;
+                if (only != null)
+                {
+                    string rec = WriteFilled(j, only.OutPath, baseName, Stamp(j, engine, only, new List<CheckResult>(), cases), out why);
+                    if (rec == null) notSaved.Add(why); else { recordOf[only] = Relative(rec); records.Add(Relative(rec)); }
+                }
                 // an invalid step keeps its first invalid case, to be opened and seen
                 CaseResult bad = cases.FirstOrDefault(c => c.Ran && !c.Valid);
                 if (bad != null && !recordOf.ContainsKey(bad.Unit) && bad.Unit.OutPath.Length > 0 && File.Exists(bad.Unit.OutPath))

@@ -121,6 +121,7 @@ namespace CalcFlow
                 "Basis", "LRFD or ASD when the template takes only one: it then gets only the load cases of that Basis on the Load Cases tab. Blank = every case in use.",
                 "Sign map", "Which member-end force each force of the template is: the name of a row of the Sign Maps tab. IDENTITY = the member end's forces as they are.",
                 "Forces", "Member end forces: of the beam end the mark sits at. Support reaction: the reaction at that beam end's joint, for an anchorage where more than the column lands on the base.",
+                "Makes a model", "Y for a template whose macro writes a model (a STAAD plate model) from its filled-in copy: all its load rows are then kept in one copy, and it needs no result to read back. Blank for an ordinary calc.",
                 "Load table at", "Only for a template that takes a table of load rows: the table's first cell, such as A2. Blank = the template takes one load case at a time.",
                 "Load table columns", "The load table's columns in order: Beam, Node, LC, Fx to Mz, Section, - to leave one alone, [name] typed per beam end, {name} typed per mark. Where the template's tab shows the table's columns, change its Source row: this cell is then written by the tool.",
                 "Max rows", "How many rows the load table holds. More rows than this are calculated in several fills of the template.",

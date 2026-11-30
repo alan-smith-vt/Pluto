@@ -1,0 +1,48 @@
+---
+title: A base plate template that writes a STAAD plate model stays in the one workbook; its steps after the calc are manual or automatic
+status: current
+created: 2026-11-30
+---
+
+*↑ [[vault/Pluto Home|Home]] › [[vault/decisions/Decisions map|Decisions map]]*
+
+## Decision
+
+Decided by the engineer on 2026-11-30, from options put to them (one workbook with a list of models; a second workbook; a folder per model):
+
+- **One workbook.** Everything stays in `CalcFlow.xlsx`; the plate models are listed on a tab of it.
+- **One model per mark.**
+- **The model files** go in `FilledInCalcs\<anl name>\STD Models\`, beside the filled-in calcs.
+- **Each step after the calc is Manual or Automatic**, chosen on the Start tab. Writing the `.std` can only be manual: the template's macro asks where to save, and the templates are not to be changed. Running STAAD gets both choices.
+- **After STAAD:** the largest plate stress is reported in the summary. What it is compared with is not settled, so no pass or fail yet.
+
+## What such a template is
+
+As the engineer described one (none is in this repo):
+- a sheet of **plate data**: geometry, properties, attachment locations, typed;
+- a sheet of **anchor checks** under a table of the **global** frame model's support reactions, with typed concrete inputs (edge distances, eccentricities, breakout widths);
+- a sheet that **sets up the plate model**: plate thickness and two choices from lists (which loads go into the model: those of the anchor's largest ratio, or the enveloped ones; the attachment type). A macro writes a STAAD `.std` of the plate as shell elements from it.
+
+So the anchor checks are an ordinary calc on the frame model's reactions, the macro has to run on the filled-in, calculated copy, and the plate model takes its loads from the workbook, not from CalcFlow.
+
+## The process
+
+1. Frame `.anl`, marks, Model Config and Load Cases, as before.
+2. Run calcs fills each plate template per mark, calculates it, reads the anchor ratios back and keeps the filled-in copy.
+3. The `.std` is written from that copy (manual).
+4. STAAD runs on each `.std` (Manual or Automatic).
+5. The next run reads each plate model's `.anl` and reports its largest plate stress.
+
+A run never redoes what is up to date: it stops where a manual step is waiting, says which files, and carries on next time.
+
+## Four increments, each tried by the engineer before the next
+
+1. **The plate template as an ordinary calc** (built 2026-11-30): see [[vault/calcflow/calcflow-workbook|calcflow-workbook]].
+2. **The list of models and the "Write .std" step:** a Models tab (links, the name to save under); status in the summary the run writes (a workbook tab cannot hold it, being rewritten only by Refresh config); "out of date" judged against the time the calc last ran, since running the macro means opening the copy.
+3. **Run STAAD:** two Start settings, passed to `run` as parameters; a stage with a deadline. The command that makes STAAD analyse a file without its window has to be found on the production machine.
+4. **The largest plate stress:** a small parser of the element stress table on branch `pipestress`. It needs a real layout first (a made-up plate model run once by the engineer), and the engineer's word on which stress.
+
+## Why not the alternatives
+
+- **A second workbook** keeps the frame workbook untouched but splits marks and templates over two files.
+- **A folder per model** reuses the most code but gives a folder per mark, and the workbook assumes beams.
