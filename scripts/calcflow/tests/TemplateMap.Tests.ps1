@@ -654,7 +654,7 @@ foreach ($file in 'Detail A - Size One.xlsx', 'Detail A - Size Two.xlsx') {
     $sheets = @()
     foreach ($n in 'Variant Can Turn ', 'Variant Cannot Turn') {
         $s = New-Object CalcFlow.XOutSheet $n
-        Put $s 'R16' 'LWB'; Put $s 'S16' 12 $yellow
+        Put $s 'R16' 'Lever (in)'; Put $s 'S16' 12 $yellow
         $k = 0; foreach ($h in 'Beam #', 'Node #', 'Fx (kip)', 'Fy (kip)', 'Fz (kip)', 'Mx (kip-in)', 'My (kip-in)', 'Mz (kip-in)') { Put $s ([CalcFlow.Xlsx]::ColName($k) + '30') $h; $k++ }
         Put $s 'I30' 'Ratio'
         Fill $s 'A31' 'H35' $yellow
@@ -669,7 +669,7 @@ $oTwin = Invoke-CfCli new -Out $projTwin -Anl $fixtureAnl -Templates $twinLib
 $twinExit = $LASTEXITCODE
 $wbTwin = Join-Path $projTwin 'CalcFlow.xlsx'
 $tplOf = { param($file) @([CalcFlow.Xlsx]::Read($file).TableRows('tblConfigTemplates') | ForEach-Object { "$($_['Template'])=$($_['ID'])/$($_['Short name'])/$($_['File'])/$($_['Sheet'])/$($_['Load table at'])" }) }
-$loadHeads = 'LWB<Typed here | Beam #<Beam number | Node #<Node | Fx (kip)<Fx | Fy (kip)<Fy | Fz (kip)<Fz | Mx (kip-in)<Mx | My (kip-in)<My | Mz (kip-in)<Mz'
+$loadHeads = 'Lever (in)<Typed here | Beam #<Beam number | Node #<Node | Fx (kip)<Fx | Fy (kip)<Fy | Fz (kip)<Fz | Mx (kip-in)<Mx | My (kip-in)<My | Mz (kip-in)<Mz'
 
 Test 'each calc sheet of a template file is a template of its own: an ID and a short name, its own inputs, load table and results; a sheet named with a space at its end is found' {
     Assert-Equal $twinExit 0 ($oTwin -join "`n")
