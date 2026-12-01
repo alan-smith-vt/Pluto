@@ -192,8 +192,11 @@ namespace CalcFlow
 
                 // the calcs: a Group shares one calc
                 var active = _reg.Connections.Where(c => c.Type.Length > 0 && !string.Equals(c.Disposition, "Excluded", StringComparison.OrdinalIgnoreCase) && _pkg.Ends.ContainsKey(c.Key)).ToList();
-                foreach (var g in active.GroupBy(c => c.Group.Length > 0 ? "G\u0001" + c.Group : "C\u0001" + c.Connection))
+                var groups = active.GroupBy(c => c.Group.Length > 0 ? "G\u0001" + c.Group : "C\u0001" + c.Connection).ToList();
+                Progress.Begin("plan", "Planning the calcs", groups.Count);
+                foreach (var g in groups)
                 {
+                    Progress.Next("plan", g.First().Group.Length > 0 ? g.First().Group : g.First().Connection);
                     var calc = new PlanCalc();
                     calc.Connections.AddRange(g);
                     RegConnection first = calc.Connections[0];
@@ -209,6 +212,7 @@ namespace CalcFlow
                     foreach (LibStep s in t.Steps) Step(calc, t, s);
                     if (_calc.Status == "Ready" && t.Steps.Any(s => _blocked.Contains(s.Template))) _calc.Status = "Blocked";
                 }
+                Progress.End("plan");
                 _calc = null;
             }
 

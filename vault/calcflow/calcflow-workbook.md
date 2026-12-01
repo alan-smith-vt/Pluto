@@ -187,6 +187,19 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **`calcs -Workbook`** (the Run calcs link) is check, then `run` and `summary` on that plan ([[vault/calcflow/calcflow-calc-stage|calcflow-calc-stage]]).
 > - **Not yet:** section dimensions looked up from the shape (typed for now); a check that the model's member forces were printed for every case in use.
 
+> [!info]- A bar for each long step (2026-12-01)
+> Refresh config and Run calcs said nothing while they worked through a library of templates. Each long step now has a bar in the look of the `.anl` reader's: a title, then one line written again in place, and the time it took.
+> ```
+> Reading the templates
+> [##########------------------------------] 34/133 (25.6%) ETA:0:42  <the file being read>
+> ```
+> - **The steps:** `new` and Refresh config: Reading the templates, Setting up the tabs, Writing the workbook. Check and Run calcs: Checking the template files, Reading the workbook's tabs, Planning the calcs; then Running the calcs.
+> - **Running the calcs** counts the workbooks read back. While Excel calculates a batch the bar follows it a workbook at a time (the stage's heartbeat already says which one it is on); LibreOffice calculates a batch in one call, so there the bar moves a batch at a time.
+> - **The line of each calc stays**, printed above the bar.
+> - **Only on a console.** Where the output goes to a file or another program, nothing of a bar is printed and every line is as before. `CALCFLOW_PROGRESS=0` turns the bars off, `1` on whatever the output is.
+> - **How:** `cs/Progress.cs`. A bar has a key, so a loop that several commands share (the workbook writer) moves only the bar begun for it. It is its own class because the reader's `ProgressBar` is in the Pluto lib, which these commands do not load.
+> - **Not seen yet:** the bars in Windows' console, and in the run step, which is a child process of Run calcs: it draws only if it has the console.
+
 > [!info]- post-process and Model_Data.xlsx
 > `post-process -Workbook <CalcFlow.xlsx> [-Anl <file>] [-NoOpen]`:
 > 1. The `.anl` is `-Anl`, else the workbook's `Anl file` setting, else the file dialog.

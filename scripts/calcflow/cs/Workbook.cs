@@ -47,12 +47,15 @@ namespace CalcFlow
             string wb = Path.Combine(dir, FileName);
             if (File.Exists(wb)) throw new Exception(wb + " exists: the workbook is yours once written and is never overwritten.");
             List<XOutSheet> tabs = ProjectBook.Sheets(pkg, harvest);
+            Progress.End("tabs");
             var settings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             settings[TemplatesSetting] = templatesDir ?? "";
             settings[FillSetting] = string.Join(", ", Harvest.InputFills.ToArray());
             var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs)) };
             sheets.AddRange(tabs);
+            Progress.Begin("write", "Writing the workbook", sheets.Count);
             XlsxWriter.Write(wb, sheets, null);
+            Progress.End("write");
             var files = new List<string> { wb };
             files.AddRange(WriteLaunchers(dir, script));
             return files.ToArray();
@@ -72,13 +75,16 @@ namespace CalcFlow
             XWorkbook old = Xlsx.Read(workbook, 2048);
             Dictionary<string, string> settings = Settings(workbook);
             List<XOutSheet> tabs = ProjectBook.Sheets(pkg, harvest, old, templatesDir ?? "", res.Notes);
+            Progress.End("tabs");
             var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs)) };
             sheets.AddRange(tabs);
             var mine = new HashSet<string>(sheets.Select(s => s.Name), StringComparer.OrdinalIgnoreCase);
             foreach (XSheet s in old.Sheets)
                 if (!mine.Contains(s.Name) && !ProjectBook.WasRenamed(s.Name)) res.Notes.Add("tab '" + s.Name + "' is not one of CalcFlow's: it is not in the refreshed workbook (it is in the copy kept beside it)");
             string dir = Path.GetDirectoryName(workbook), tmp = Path.Combine(dir, "~refresh-" + Path.GetFileName(workbook));
+            Progress.Begin("write", "Writing the workbook", sheets.Count);
             XlsxWriter.Write(tmp, sheets, null);
+            Progress.End("write");
             res.Backup = Path.Combine(dir, Path.GetFileNameWithoutExtension(workbook) + " (before refresh " + DateTime.Now.ToString("yyyy-MM-dd HHmmss", System.Globalization.CultureInfo.InvariantCulture) + ").xlsx");
             File.Move(workbook, res.Backup);
             File.Move(tmp, workbook);

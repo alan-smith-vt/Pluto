@@ -30,7 +30,8 @@ function Invoke-CfStage {
         [Parameter(Mandatory)][string]$Name,          # stage script in scripts\calcflow\stages, without .ps1
         [Parameter(Mandatory)][hashtable]$Plan,
         [Parameter(Mandatory)][string]$WorkDir,
-        [int]$TimeoutSeconds = 600
+        [int]$TimeoutSeconds = 600,
+        [scriptblock]$OnStep          # called with the stage's step each time it changes (a progress bar follows it)
     )
     if (-not (Test-CfWindows)) { throw "The '$Name' stage drives Excel and needs Windows." }
     if (-not (Test-Path -LiteralPath $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
@@ -49,7 +50,7 @@ function Invoke-CfStage {
     $p = [System.Diagnostics.Process]::Start($psi)
     $null = $p.Handle
     $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds).Ticks
-    $step = 'starting'; $killPid = 0; $killed = $false
+    $step = 'starting'; $killPid = 0; $killed = $false; $said = ''
     while (-not $p.WaitForExit(2000)) {
         if (Test-Path -LiteralPath $Plan.Heartbeat) {
             try {
@@ -58,8 +59,11 @@ function Invoke-CfStage {
             }
             catch { }
         }
+        if ($OnStep -and $step -ne $said) { $said = $step; try { & $OnStep $step } catch { } }
         if ([DateTime]::UtcNow.Ticks -gt $deadline) {
+            if ('CalcFlow.Progress' -as [type]) { [CalcFlow.Progress]::Hide() }
             Write-Host ("        no response while {0}: stopping it" -f $step) -ForegroundColor Red
+            if ('CalcFlow.Progress' -as [type]) { [CalcFlow.Progress]::Unhide() }
             if ($killPid -gt 0) { Stop-Process -Id $killPid -Force -ErrorAction SilentlyContinue }
             $killed = $true
             if (-not $p.WaitForExit(30000)) { try { $p.Kill() } catch { } }

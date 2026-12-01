@@ -97,6 +97,9 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Import-CalcFlow.ps1')
 . (Join-Path $PSScriptRoot 'Stage.ps1')
 Import-CalcFlowEngine
+# a bar for each long step, drawn only on a console (cs\Progress.cs); an error closes the bar's line before it is said
+[CalcFlow.Progress]::Auto()
+trap { try { [CalcFlow.Progress]::Close() } catch { }; break }
 
 function Get-CfFull([string]$Path) { return $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path) }
 
@@ -166,14 +169,22 @@ function New-CfEngine([string]$WorkDir) {
     $script:StageDir = $runDir
     $recalc = [Action[System.Collections.Generic.IList[string], string]] {
         param($files, $outDir)
-        $r = Invoke-CfStage -Name 'Recalc-Workbooks' -Plan @{ Files = @($files); OutDir = $outDir; Visible = [bool]$Visible; SecondsPerFile = 300 } -WorkDir $script:StageDir -TimeoutSeconds 900
+        # (the stage says which workbook it is on: the bar of the run follows it inside the batch)
+        $onStep = {
+            param($st)
+            if ($st -match '^calculating .+ \((\d+) of (\d+)\)$') { [CalcFlow.Progress]::Peek('run', [int]$Matches[1] - 1, ('Excel: calculating {0} of {1}' -f $Matches[1], $Matches[2])) }
+            elseif ($st) { [CalcFlow.Progress]::Note('run', "Excel: $st") }
+        }
+        $r = Invoke-CfStage -Name 'Recalc-Workbooks' -Plan @{ Files = @($files); OutDir = $outDir; Visible = [bool]$Visible; SecondsPerFile = 300 } -WorkDir $script:StageDir -TimeoutSeconds 900 -OnStep $onStep
         if ($r.Killed) { throw "Excel stopped answering while $($r.Step); it was stopped" }
         if (-not $r.Result -or -not $r.Result.Ok) {
             $msg = "exit code $($r.ExitCode)"
             if ($r.Result -and $r.Result.Message) { $msg = $r.Result.Message }
             throw "Excel could not calculate the batch: $msg"
         }
+        [CalcFlow.Progress]::Hide()
         foreach ($f in @($r.Result.Failed)) { if ($f) { Write-Host ("  [error] Excel: {0}: {1}" -f $f.File, $f.Message) -ForegroundColor Red } }
+        [CalcFlow.Progress]::Unhide()
     }
     return New-Object CalcFlow.DelegateEngine -ArgumentList @('Excel', $ver, 50, $recalc)
 }
@@ -647,7 +658,8 @@ switch ($Verb) {
         $jobs = [CalcFlow.CalcJob]::FromPlan($P.Set, $P.Library, $tdir)
         $runner = New-Object CalcFlow.CalcRunner -ArgumentList @($P.Work, $P.Rev, $P.Set.Source('package'))
         $runner.KeepRunFolder = [bool]$KeepRun
-        $runner.Log = [Action[string]] { param($m) Write-Host "  $m" }
+        # (a line printed while the bar of the run is up goes above it)
+        $runner.Log = [Action[string]] { param($m) [CalcFlow.Progress]::Hide(); Write-Host "  $m"; [CalcFlow.Progress]::Unhide() }
         $calcs = New-Object 'System.Collections.Generic.List[string]'
         foreach ($c in @($Calc)) { if ($c) { $calcs.Add($c) } }
         $due = $runner.Due($jobs, [bool]$All, $calcs)

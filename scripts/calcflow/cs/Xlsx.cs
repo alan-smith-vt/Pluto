@@ -947,6 +947,7 @@ namespace CalcFlow
                     for (int i = 0; i < sheets.Count; i++)
                     {
                         XOutSheet s = sheets[i];
+                        Progress.Next("write", s.Name);
                         var mine = new List<byte[]>();
                         foreach (XOutTable tb in s.Tables)
                         {
