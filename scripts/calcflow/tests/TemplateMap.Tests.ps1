@@ -884,6 +884,59 @@ Test 'a template a model is written from: all its load rows have to fit its one 
     Assert-True (Test-Path -LiteralPath (Join-Path $pm "FilledInCalcs/frame-demo/${pt}_BP-1.xlsx")) 'a copy to write the model from, though nothing is read back'
 }
 
+Test 'the models a project''s calcs write: Run calcs says which wait and the summary lists them, as a made-up .std and its results are put in the folder; the workbook has a Models tab' {
+    if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
+    $pm = Join-Path $dir 'proj-plate-model'
+    $wm = Join-Path $pm 'CalcFlow.xlsx'
+    $models = Join-Path $pm 'FilledInCalcs/frame-demo/STD Models'
+    $row = { @([CalcFlow.Xlsx]::Read(@(Get-ChildItem -LiteralPath (Join-Path $pm 'calcflow/reports') -Filter 'Connection_Summary_*.xlsx' | Sort-Object LastWriteTime)[-1].FullName).TableRows('tblSummaryModels'))[0] }
+    $said = { param($o, $like) @($o | Where-Object { $_ -like $like }).Count }
+    # nothing is due, and the model still waits: said on every run
+    $o = Invoke-CfCli calcs -Workbook $wm -Engine libreoffice
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-True (Test-Path -LiteralPath $models) 'the folder the models are saved in is made by the run'
+    Assert-Equal (& $said $o 'models   1 model(s) are written from these calcs: 1 waiting, 0 with nothing left to do. They are saved in *STD Models') 1 ($o -join "`n")
+    Assert-Equal (& $said $o "  BP-1: Open ${pt}_BP-1.xlsx, run its macro, and save the model as ${pt}_BP-1.std in STD Models") 1 ($o -join "`n")
+    $r = & $row
+    Assert-Equal "$($r['Connection'])|$($r['Calc'])|$($r['Template'])|$($r['Filled-in copy'])|$($r['Model file'])|$($r['.std'])|$($r['.anl'])" "BP-1|BP-1|$pt|${pt}_BP-1.xlsx|${pt}_BP-1.std|Missing|"
+    # the model is written (a made-up file stands for the macro's): STAAD is next
+    Set-Content -LiteralPath (Join-Path $models "${pt}_BP-1.std") -Value 'STAAD SPACE'
+    $o = Invoke-CfCli calcs -Workbook $wm -Engine libreoffice
+    Assert-Equal (& $said $o "  BP-1: Run ${pt}_BP-1.std in STAAD *") 1 ($o -join "`n")
+    $r = & $row
+    Assert-Equal "$($r['.std'])|$($r['.anl'])" 'Up to date|Missing'
+    # its results beside it, named as STAAD names them: nothing waits
+    Set-Content -LiteralPath (Join-Path $models "${pt}_BP-1.ANL") -Value 'results'
+    $o = Invoke-CfCli calcs -Workbook $wm -Engine libreoffice
+    Assert-Equal (& $said $o 'models   1 model(s) are written from these calcs: 0 waiting, 1 with nothing left to do*') 1 ($o -join "`n")
+    $r = & $row
+    Assert-Equal "$($r['.std'])|$($r['.anl'])|$($r['Next step'])" 'Up to date|Up to date|'
+    # the calc runs again (an input of the mark changed): the model is older than the copy it is written from
+    $b = [CalcFlow.Xlsx]::Read($wm)
+    Set-Cells $wm @(, @($pt, ((Get-Col $b $pt 'Plate thickness (in)' 5) + '6'), 1.25))
+    $o = Invoke-CfCli calcs -Workbook $wm -Engine libreoffice
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o "  BP-1: The calc ran again after the model was written: open ${pt}_BP-1.xlsx, run its macro, and save over ${pt}_BP-1.std") 1 ($o -join "`n")
+    $r = & $row
+    Assert-Equal "$($r['.std'])|$($r['.anl'])" 'Out of date|Out of date'
+    # the workbook: Refresh config lists the mark's model on a Models tab, beside Connection Lib
+    $o = Invoke-CfCli refresh -Workbook $wm
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $b = [CalcFlow.Xlsx]::Read($wm)
+    $tabs = @($b.Sheets | ForEach-Object { $_.Name })
+    Assert-Equal ($tabs[([Array]::IndexOf($tabs, 'Connection Lib') + 1)]) 'Models'
+    $m = @($b.TableRows('tblModels'))
+    Assert-Equal $m.Count 1
+    Assert-Equal "$($m[0]['Connection'])|$($m[0]['Template'])|$($m[0]['Filled-in copy'])|$($m[0]['Save the model as'])|$($m[0]['Folder'])|$($m[0]['Note'])" "BP-1|$pt|${pt}_BP-1.xlsx|${pt}_BP-1.std|STD Models|"
+    Assert-Equal $m[0]['Full path to paste'] "FilledInCalcs\frame-demo\STD Models\${pt}_BP-1.std" 'as it reads before Excel works out where the workbook is'
+    $ms = [CalcFlow.TemplateBook]::Open($wm).Sheet('Models')
+    Assert-Equal $ms.Get(2, 2).Formula "HYPERLINK(`"FilledInCalcs\frame-demo\${pt}_BP-1.xlsx`",`"${pt}_BP-1.xlsx`")"
+    Assert-Match $ms.Get(2, 4).Formula '^IFERROR\(LEFT\(CELL\("filename",\$A\$1\),FIND\("\[",CELL\("filename",\$A\$1\)\)-1\)&"FilledInCalcs\\frame-demo\\STD Models\\'
+    Assert-Equal $ms.Get(2, 5).Formula 'HYPERLINK("FilledInCalcs\frame-demo\STD Models","STD Models")'
+    # a project whose templates make no model has no such tab
+    Assert-True ($null -eq [CalcFlow.Xlsx]::Read($wbPlate).Sheet('Models')) 'no Models tab where no template makes a model'
+}
+
 Test 'a workbook saved while the plate calc was set up on another of its sheets: Refresh config moves the template to the sheet with the table of forces, with its name and what was typed' {
     $po = Join-Path $dir 'proj-plate-old'
     $o = Invoke-CfCli new -Out $po -Anl $fixtureAnl -Templates $plateLib
@@ -1071,4 +1124,25 @@ Test 'a column whose heading is read differently now keeps what was typed: it is
     $ci = 0; $ri = 0; [void][CalcFlow.Xlsx]::ParseRef("${col}1", [ref]$ci, [ref]$ri)
     Assert-Equal "$($b.Sheet($bt).Text(5, $ci))|$($b.Sheet($bt).Text(1, $ci))" "Channel|Template's own value" 'the mark''s value and the Source chosen under the old heading'
     Assert-True (@($o | Where-Object { $_ -like '*no longer an input*' }).Count -eq 0) ($o -join "`n")
+}
+
+Test 'a heading set right by hand, to what the template says for its cell, is the same column: nothing is said to be deleted or changed' {
+    $p = Join-Path $dir 'proj-seen-byhand'
+    Copy-Item -LiteralPath $projSeen -Destination $p -Recurse
+    $w = Join-Path $p 'CalcFlow.xlsx'
+    $b = [CalcFlow.Xlsx]::Read($w)
+    # the workbook as it was saved while the label was read from the hidden column (Template Cells), with the tab's
+    # heading since typed over by the engineer
+    $col = Get-Col $b $bt 'Bracket type' 5
+    $cs = $b.Sheet('Template Cells'); $cc = Get-Col $b 'Template Cells' 'Column' 2; $row = 0
+    for ($r = 2; $r -lt 40; $r++) { if ($cs.Text($r, 0) -eq $bt -and $cs.Text($r, 1) -eq 'Bracket type') { $row = $r + 1 } }
+    Set-Cells $w @(@('Template Cells', "$cc$row", 'Offset (mm)'), @('Connection Lib', 'A3', 'BK-1'), @('Connection Lib', 'B3', $bt), @($bt, 'A6', 'BK-1'), @($bt, "${col}6", 'Channel'))
+    $o = Invoke-CfCli refresh -Workbook $w
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like '*deleted*' -or $_ -like '*did not write*' -or $_ -like '*no longer an input*' }).Count -eq 0) ($o -join "`n")
+    $b = [CalcFlow.Xlsx]::Read($w)
+    Assert-Equal (& $headsOf $b $bt) $seenHeads
+    $ci = 0; $ri = 0; [void][CalcFlow.Xlsx]::ParseRef("$(Get-Col $b $bt 'Bracket type' 5)1", [ref]$ci, [ref]$ri)
+    Assert-Equal $b.Sheet($bt).Text(5, $ci) 'Channel'
+    Assert-Equal @($b.TableRows('tblConfigTemplates'))[0]['Left out cells'] ''
 }

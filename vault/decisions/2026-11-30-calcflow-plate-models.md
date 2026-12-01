@@ -38,7 +38,7 @@ A run never redoes what is up to date: it stops where a manual step is waiting, 
 ## Four increments, each tried by the engineer before the next
 
 1. **The plate template as an ordinary calc** (built 2026-11-30): see [[vault/calcflow/calcflow-workbook|calcflow-workbook]].
-2. **The list of models and the "Write .std" step:** a Models tab (links, the name to save under); status in the summary the run writes (a workbook tab cannot hold it, being rewritten only by Refresh config); "out of date" judged against the time the calc last ran, since running the macro means opening the copy.
+2. **The list of models and the "Write .std" step** (built 2026-12-01): a Models tab in the workbook (the filled-in copy, the name to save under, its full path to paste); the state of each model's files in the summary and in what the run says, since a workbook tab is rewritten only by Refresh config; "out of date" judged against the time the calc last ran; the `.std` and `.anl` carried with the copy to a new revision. See [[vault/calcflow/calcflow-workbook|calcflow-workbook]].
 3. **Run STAAD:** two Start settings, passed to `run` as parameters; a stage with a deadline. The command that makes STAAD analyse a file without its window has to be found on the production machine.
 4. **The largest plate stress:** a small parser of the element stress table on branch `pipestress`. It needs a real layout first (a made-up plate model run once by the engineer), and the engineer's word on which stress.
 

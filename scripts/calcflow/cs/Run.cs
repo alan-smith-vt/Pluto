@@ -894,6 +894,8 @@ namespace CalcFlow
                     File.WriteAllText(to, json, new UTF8Encoding(false));
                 }
                 moved.Add(Relative(dst));
+                // (a copy a model was written from takes its model and the model's results along)
+                Models.Carry(Work, prev.Rev, Rev, Path.GetFileNameWithoutExtension(dst));
             }
             // the checks files name the records: point them at this revision's copies
             string checks = Path.Combine(ResultsDir, SafeName(j.Calc) + "__s" + j.Step.ToString(CultureInfo.InvariantCulture) + ".checks.csv");

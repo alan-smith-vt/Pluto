@@ -98,14 +98,22 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **One calc per calc sheet.** A file's calcs come from which sheet reads which, also when a sheet has a load table: two sheets that do not read one another are two templates, each with its own inputs, load table and results. (A file with a load table used to be one calc: each of its tabs listed the results of every sheet, all in use, and carried the other sheets' typed inputs.) A saved workbook's result rows that belong to another calc sheet are taken off at the next Refresh config, with a note. Linking a related sheet by hand is not built.
 > - **A sheet named with a space at its end.** Sheet names are held without such spaces and a sheet is found by either name. Before, a load table on such a sheet was read and then lost (Load table at blank, the table's columns not on the tab).
 
-> [!info]- A base plate workbook that writes a STAAD model (2026-11-30, the first of four increments)
-> The decisions and the whole process are in [[vault/decisions/2026-11-30-calcflow-plate-models|2026-11-30-calcflow-plate-models]]. Built so far: such a workbook runs as an ordinary calc.
+> [!info]- A base plate workbook that writes a STAAD model (two of four increments built)
+> The decisions and the whole process are in [[vault/decisions/2026-11-30-calcflow-plate-models|2026-11-30-calcflow-plate-models]]. Built so far: such a workbook runs as an ordinary calc (2026-11-30), and the project lists its models and says what waits for each (2026-12-01).
 > - **Its tab is the sheet with the table of forces.** A calc's load table is said on the Templates row, at a cell of the row's own sheet. Where the table sits on a sheet that another sheet of the calc reads (the anchor checks, read by the sheet that sets up the model), that sheet is made the calc's main sheet, and the inputs of the others are carried on its tab. Only where no other calc reads the table's sheet.
 > - **`Makes a model`** on Templates (Y or blank): proposed as Y for a macro workbook with a sheet named for STAAD. Such a template:
 >   - has to hold all its load rows in one copy, since the loads of its model are chosen inside the workbook from all of them: more rows than its table holds is refused by `check` (`MODEL_ROWS`), where an ordinary template runs in several fills;
 >   - needs no result with Use = Y, and its filled-in copy is kept all the same (a calc with no check keeps its first copy).
 > - **A workbook saved before** may hold the calc on another of its sheets (a template is known by its file and sheet). At Refresh config that row becomes the calc's row on the sheet with the table: same ID and name, what was typed on its tab kept, its Loads and load table settings taken fresh. Where the calc already has a row and nothing was set up on the other (no mark, no row on its tab), the other is taken off Templates. Both are said as notes.
-> - **Not built yet:** the list of models and where to save the `.std`, running STAAD, the plate's largest stress.
+> - **Where a model goes:** `FilledInCalcs\<anl name>\STD Models\<template>_<mark>.std`, the name of the mark's filled-in copy. STAAD writes the model's results beside it (`.anl`). The run makes the folder. Writing the `.std` stays by hand: the template's macro asks where to save.
+> - **The `Models` tab** of the workbook, beside Connection Lib, is there when a template makes a model: a row per mark, with a link to its filled-in copy, the name to save the model under, that name's full path (worked out from where the workbook is, to paste into the macro's save box) and a link to the folder. Written by Refresh config; a mark added since shows at the next one. Nothing on it is read back.
+> - **What waits is said by every run**, also when no calc is due, and listed on the `Models` tab of the summary (`cs/Models.cs`):
+>   - the `.std`: Missing, Out of date (the calc ran again after the model was written; judged against the time of the calc's last run, not the copy's file time, which opening the copy would change) or Up to date;
+>   - the `.anl`: Missing, Out of date (the model was written again after its analysis) or Up to date;
+>   - the next step in words: write the model from the copy, or run it in STAAD.
+> - **A new revision of the frame model** with the mark's inputs unchanged carries the `.std` and `.anl` with the filled-in copy, each with the time it had.
+> - **A template that makes a model but has no table of load rows** gives a calc, and a model, for each beam end: the summary lists each, and the workbook's tab says so on the mark's row.
+> - **Not built yet:** running STAAD from the tool, the plate's largest stress.
 
 > [!info]- What the first plate templates showed (2026-12-01)
 > Four things the engineer's own templates brought out, each changed on their word.
@@ -118,7 +126,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 >   - Not offered: an array's formula; a formula along the rows of a table the tool writes (a result of the row); any of them on a sheet with more than 20 (a table of formulas in the input fill).
 >   - The copy stays sound where the cell is the first of a formula filled down: the cells that pointed at it are given the formula in full.
 > - **A column deleted from a template's tab stays deleted.** A template's line of instructions with a shaded sample cell is read as an input: nothing in the file tells it from one. Delete its column on the tab; Refresh config then lists its cell in `Left out cells` on Templates and does not bring it back. Clearing the cell from that list does.
->   - Only where every heading on the tab is one the tool wrote: a heading that was changed is not a deleted column, and the note says so.
+>   - Only where every heading on the tab is one the tool wrote: a heading that was changed is not a deleted column, and the note says so. (A heading set right by hand, to what the template says for that cell, is the same column: nothing is said.)
 >   - Not for a column of the template's table (its place in the table is fixed; `Template's own value` leaves it alone), nor on a tab of beam ends.
 
 > [!info]- A label the template works out (2026-11-30)

@@ -125,8 +125,19 @@ Test 'a new revision with unchanged inputs carries each record forward instead o
     $d = $r3.Due($jobs, $false, $null)
     Assert-Equal (@($d | ForEach-Object { $_.Due } | Select-Object -Unique) -join '|') 'new revision R02 (carried from R01)'
     $calls = $eng.Calls
+    # a model written from the first calc's copy, and its results (made-up files): they go with the copy
+    $st0 = [CalcFlow.CalcStateStore]::Load((Join-Path $work 'data/calc-state.csv'))
+    $copy = [IO.Path]::GetFileNameWithoutExtension((($st0.Get($jobs[0].Calc, $jobs[0].Step).Records -split '\|')[0] -replace '\\', '/'))
+    $m1 = [CalcFlow.Models]::Dir($work, 'R01'); $m2 = [CalcFlow.Models]::Dir($work, 'R02')
+    New-Item -ItemType Directory -Force -Path $m1 | Out-Null
+    Set-Content -LiteralPath (Join-Path $m1 "$copy.std") -Value 'STAAD SPACE'; Set-Content -LiteralPath (Join-Path $m1 "$copy.ANL") -Value 'results'
+    $when = [DateTime]::UtcNow.AddDays(-3)
+    [IO.File]::SetLastWriteTimeUtc((Join-Path $m1 "$copy.std"), $when)
     $s = $r3.Run($eng, $d)
     Assert-Equal "$($s.Carried) $($s.Evaluations)" '5 0'
+    Assert-True ((Test-Path -LiteralPath (Join-Path $m2 "$copy.std")) -and (Test-Path -LiteralPath (Join-Path $m2 "$copy.ANL"))) 'the model and its results are carried with the copy'
+    Assert-True ([Math]::Abs(([IO.File]::GetLastWriteTimeUtc((Join-Path $m2 "$copy.std")) - $when).TotalSeconds) -lt 2) 'with the time the model was written'
+    Assert-Equal (Split-Path -Leaf $m2) 'STD Models'
     Assert-Equal $eng.Calls $calls 'the engine was not called'
     $st = [CalcFlow.CalcStateStore]::Load((Join-Path $work 'data/calc-state.csv'))
     foreach ($j in $jobs) {
