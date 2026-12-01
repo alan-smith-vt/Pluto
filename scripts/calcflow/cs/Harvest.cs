@@ -78,8 +78,10 @@ namespace CalcFlow
             // a template's id is its file name; where file names repeat (nested folders), its path below the folder
             var byName = list.GroupBy(p => IdOf(p), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
             var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            Progress.Begin("harvest", "Reading the templates", list.Count);
             foreach (string p in list)
             {
+                Progress.Next("harvest", Path.GetFileName(p));
                 TemplateBook b;
                 try { b = TemplateBook.Open(p); }
                 catch (Exception ex) { res.Problems.Add(Path.GetFileName(p) + ": " + ex.Message); continue; }
@@ -89,6 +91,7 @@ namespace CalcFlow
                 for (int n = 2; !ids.Add(id); n++) id = first + "-" + n.ToString(CultureInfo.InvariantCulture);
                 One(b, id, rel, res);
             }
+            Progress.End("harvest");
             return res;
         }
 

@@ -377,10 +377,12 @@ namespace CalcFlow
             var inUse = new HashSet<string>(oldLib.Select(x => V(x, "Template")).Where(x => x.Length > 0), StringComparer.OrdinalIgnoreCase);
             var waiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+            if (harvest != null) Progress.Begin("tabs", "Setting up the tabs", harvest.Templates.Count);
             if (harvest != null)
                 foreach (var h in harvest.Templates)
                 {
                     string hid = V(h, "Template");
+                    Progress.Next("tabs", V(h, "File"));
                     var ins = harvest.Inputs.Where(x => V(x, "Template") == hid && !(V(x, "Kind") == "table" && V(x, "PerCase") == "Y")).ToList();
                     var all = ins.GroupBy(x => V(x, "Sheet")).ToList();
                     // a sheet with a load table (a header row of beam / node / case / force names over rows to fill)
@@ -1345,8 +1347,11 @@ namespace CalcFlow
             if (files != null && !string.IsNullOrEmpty(templatesDir))
             {
                 var there = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (string f in files)
+                List<string> all = files.ToList();
+                Progress.Begin("check", "Checking the template files", all.Count);
+                foreach (string f in all)
                 {
+                    Progress.Next("check", Path.GetFileName(f));
                     if (!Harvest.Readable.Contains(Path.GetExtension(f).ToLowerInvariant())) continue;
                     string rel = Harvest.Relative(f, templatesDir);
                     there.Add(rel);
@@ -1360,6 +1365,7 @@ namespace CalcFlow
                 foreach (string rel in templates.Select(t => V(t, "File")).Where(f => f.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
                     if (!there.Contains(rel)) notes.Add("template " + rel + " is on the Templates tab but not in the templates folder");
             }
+            Progress.End("check");
             if (pkg != null)
             {
                 var have = new HashSet<string>(OldTab(wb, ModelConfig).Select(b => V(b, "Beam ID")));
@@ -1472,9 +1478,11 @@ namespace CalcFlow
             res.Marks = markTemplate.Count;
 
             // ---- templates and their schedules
+            Progress.Begin("expand", "Reading the workbook's tabs", templates.Count);
             foreach (var t in templates)
             {
                 string name = V(t, "Template");
+                Progress.Next("expand", name);
                 if (name.Length == 0) continue;
                 var mine = markTemplate.Where(kv => Same(kv.Value, name)).Select(kv => kv.Key).ToList();
                 XSheet s = wb.Sheet(name);
@@ -1621,6 +1629,8 @@ namespace CalcFlow
                 }
                 if (used == 0 && mine.Count > 0 && !makesModel) res.Error(OutputsTab, "template " + name + " has no result with Use = Y: nothing would be read back");
             }
+
+            Progress.End("expand");
 
             // ---- Model Config -> the register: every member end of the model, the ones with a connection carrying its mark
             var marked = new Dictionary<string, string[]>(StringComparer.Ordinal);     // "member|A" -> mark, frames into, comment

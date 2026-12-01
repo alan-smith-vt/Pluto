@@ -567,10 +567,14 @@ namespace CalcFlow
                 }
             }
             int batchSize = Math.Max(1, engine.BatchSize), b = 0;
+            // the bar counts the workbooks read back; while a batch is being calculated, the engine says how far it is
+            // (Progress.Peek, from the Excel stage's heartbeat)
+            Progress.Begin("run", "Running the calcs", pending.Count);
             for (int k = 0; k < pending.Count; k += batchSize)
             {
                 b++;
                 List<CalcUnit> batch = pending.Skip(k).Take(batchSize).ToList();
+                Progress.Note("run", "filling in " + batch.Count.ToString(CultureInfo.InvariantCulture) + " workbook(s)");
                 string outDir = Path.Combine(runDir, "out" + b.ToString(CultureInfo.InvariantCulture));
                 var files = new List<string>();
                 foreach (CalcUnit u in batch)
@@ -582,13 +586,16 @@ namespace CalcFlow
                 }
                 string batchError = "";
                 Log(string.Format(CultureInfo.InvariantCulture, "batch {0}: {1} workbook(s) by {2}", b, batch.Count, engine.Name));
+                Progress.Note("run", engine.Name + ": calculating " + batch.Count.ToString(CultureInfo.InvariantCulture) + " workbook(s)");
                 try { engine.Recalculate(files, outDir); }
                 catch (Exception ex) { batchError = ex.Message; sum.Messages.Add("batch " + b + ": " + ex.Message); }
                 sum.Evaluations += batch.Count;
                 foreach (CalcUnit u in batch)
                 {
                     string outFile = Path.Combine(outDir, u.File);
+                    Progress.Note("run", "reading " + u.Job.Calc);
                     results[u.Job].AddRange(Read(u, outFile, batchError));
+                    Progress.Step("run");
                     left[u.Job]--;
                     if (left[u.Job] == 0)
                     {
@@ -601,6 +608,7 @@ namespace CalcFlow
                 }
                 foreach (string f in files) TryDelete(f);
             }
+            Progress.End("run");
             if (!KeepRunFolder) TryDeleteDir(runDir);
             sum.Seconds = clock.Elapsed.TotalSeconds;
             return sum;
