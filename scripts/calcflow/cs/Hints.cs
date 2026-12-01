@@ -135,6 +135,12 @@ namespace CalcFlow
             { "tblTemplateSheets", D(
                 "*", "What became of this sheet of a template workbook: the inputs and results found on it, and the tab that holds its inputs." + Tool,
                 "Says", "What the tool made of this sheet, and what to do when it needs an input that was not picked up." + Tool) },
+            { "tblModels", D(
+                "*", "A STAAD model written from a mark's filled-in copy: where its file goes." + Tool,
+                "Filled-in copy", "The mark's filled-in copy, made by Run calcs: open it and run its macro to write the model." + Tool,
+                "Save the model as", "The name to save the model under. Run calcs looks for this name in the folder STD Models." + Tool,
+                "Full path to paste", "The model's full path, worked out from where this workbook is: copy it into the file name box of the macro's save window." + Tool,
+                "Folder", "The folder the models are saved in, beside the filled-in copies. Run calcs makes it." + Tool) },
             { "tblTemplateCells", D(
                 "*", "Where each column of a template's tab goes in the template workbook. The tool writes this tab and reads it back: leave it as it is. To change the cells, use Input cells on the Templates tab.") },
             { "tblConfigOutputs", D(

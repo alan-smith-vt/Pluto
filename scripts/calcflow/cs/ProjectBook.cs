@@ -155,7 +155,7 @@ namespace CalcFlow
     {
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         public const string ModelConfig = "Model Config", ConnectionLib = "Connection Lib", TemplatesTab = "Templates", CellsTab = "Template Cells",
-            OutputsTab = "Outputs", SignMaps = "Sign Maps", LoadCases = "Load Cases", SheetsTab = "Template Sheets";
+            OutputsTab = "Outputs", SignMaps = "Sign Maps", LoadCases = "Load Cases", SheetsTab = "Template Sheets", ModelsTab = "Models";
         public const int SourceRow = 1, UnitRow = 2, ValueRow = 3, HeaderRow = 4, FirstMarkRow = 5;     // of a schedule tab, 0-based
 
         public const string Typed = "Typed here", Own = "Template's own value";
@@ -242,7 +242,8 @@ namespace CalcFlow
         static readonly string[] OutputCols = { "Template", "Use", "Check", "Kind", "Expect", "Per row", "Result", "Sheet", "Cell", "Label cell", "Label", "File" };
         static readonly string[] CaseCols = { "LC", "Title", "Kind", "Use", "Basis" };
         static readonly string[] SheetCols = { "File", "Sheet", "Inputs", "Results", "On tab", "Says" };
-        static readonly string[] Reserved = { "Start", ModelConfig, ConnectionLib, TemplatesTab, SheetsTab, CellsTab, OutputsTab, SignMaps, LoadCases };
+        static readonly string[] Reserved = { "Start", ModelConfig, ConnectionLib, TemplatesTab, SheetsTab, CellsTab, OutputsTab, SignMaps, LoadCases, ModelsTab };
+        static readonly string[] ModelsCols = { "Connection", "Template", "Filled-in copy", "Save the model as", "Full path to paste", "Folder", "Note" };
 
         // what the Template Sheets tab of a written workbook counts, in one line ("" when it lists nothing)
         public static string SheetsLine(string workbook)
@@ -512,6 +513,16 @@ namespace CalcFlow
                         {
                             var gone = wasOn.Where(x => V(x, "Kind") != LoadKind && !carry.Heads.Contains(V(x, "Column"), Xlsx.Headings)).ToList();
                             var strange = carry.Heads.Where(hd => !wasOn.Any(x => Xlsx.Headings.Equals(V(x, "Column"), hd))).ToList();
+                            // (a heading the engineer set right by hand, to what the template says for that cell, is
+                            // the same column: neither deleted nor a heading of their own)
+                            foreach (var g in gone.ToList())
+                            {
+                                var found0 = ins.FirstOrDefault(x => Same(V(x, "Sheet"), V(g, "Sheet")) && Same(V(x, "Cell"), V(g, "Cell")));
+                                string says = found0 == null ? "" : Xlsx.TableHeading(V(found0, "Name").Length > 0 ? V(found0, "Name") : Regex.Replace(V(found0, "GuardText"), @"\s+", " ").Trim());
+                                string mineNow = says.Length == 0 ? null : strange.FirstOrDefault(hd => Xlsx.Headings.Equals(hd, says));
+                                if (mineNow == null) continue;
+                                gone.Remove(g); strange.Remove(mineNow);
+                            }
                             if (gone.Count > 0 && strange.Count == 0)
                             {
                                 var add = gone.Select(x => (Same(V(x, "Sheet"), sheet) ? "" : V(x, "Sheet") + "!") + (V(x, "Cell").IndexOf(':') >= 0 ? "table " : "") + V(x, "Cell")).ToList();
@@ -876,6 +887,60 @@ namespace CalcFlow
             }
             Needs.Templates(tt, tcAt, tcCols, Array.IndexOf(TemplateCols, "Max rows"), tcFu, tcMu, saidHere);
             sheets.Add(tt);
+
+            // ---- Models: the STAAD models that are written from filled-in copies, a row per mark whose template
+            // makes a model. The tab is only there when a template does. It says where each model is saved, under
+            // the name of its filled-in copy (Models.cs); the state of the files is in the summary, which every run
+            // writes. Nothing on the tab is read back.
+            var makers = templates.Where(x => V(x, "Makes a model").StartsWith("Y", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (makers.Count > 0)
+            {
+                // the revision is the model's name: the package's folder, named for the .anl
+                string rev = pkg == null ? "" : Path.GetFileName((pkg.Folder ?? "").TrimEnd('\\', '/'));
+                if (rev.Length == 0 && pkg != null) rev = Path.GetFileNameWithoutExtension(pkg.Source ?? "");
+                string under = CalcRunner.FilledFolder + "\\" + CalcRunner.SafeName(rev) + "\\";
+                var mrows = new List<Dictionary<string, string>>();
+                var paths = new List<string[]>();       // per row: the copy and the model, from the workbook's folder ("" none)
+                foreach (var m in oldLib)
+                {
+                    string mark = V(m, "Connection");
+                    var maker = makers.FirstOrDefault(x => Same(V(x, "Template"), V(m, "Template")));
+                    if (mark.Length == 0 || maker == null) continue;
+                    var row = Row("Connection", mark, "Template", V(maker, "Template"));
+                    if (rev.Length == 0) { row["Note"] = "No model is read yet (Post-process .ANL): the names are given once it is"; paths.Add(new[] { "", "" }); }
+                    else if (V(maker, "Load table at").Length == 0)
+                    {
+                        row["Note"] = "This template has no table of load rows: it gives a calc, and a model, for each beam end that calls the mark. The summary's Models tab lists each";
+                        row["Folder"] = Models.Folder;
+                        paths.Add(new[] { "", "" });
+                    }
+                    else
+                    {
+                        string name = Models.FileBase(V(maker, "Template"), mark, mark, 1);
+                        row["Filled-in copy"] = name + Path.GetExtension(V(maker, "File")).ToLowerInvariant();
+                        row["Save the model as"] = name + ".std";
+                        row["Folder"] = Models.Folder;
+                        paths.Add(new[] { under + row["Filled-in copy"], under + Models.Folder + "\\" + row["Save the model as"] });
+                    }
+                    mrows.Add(row);
+                }
+                XOutSheet md = WorkbookTables.Sheet(ModelsTab, "tblModels", ModelsCols, mrows,
+                    "The STAAD models of this project: one for each connection mark whose template makes a model ('Makes a model' = Y on " + TemplatesTab + "). After Run calcs: open the mark's filled-in copy, run its macro, and save the model under the name given here, in the folder " + Models.Folder + " (the full path can be pasted into the macro's save box). Run calcs says which models wait, and the summary's Models tab lists them. Written again by every Refresh config: a mark added since is listed at the next one. Nothing here is read back.",
+                    c => c == "Connection" ? ColumnKind.Key : ColumnKind.Reference);
+                var link = new XStyle(); link.Underline = true; link.Color = "FF0563C1"; link.Border = true;
+                int cCopy = Array.IndexOf(ModelsCols, "Filled-in copy"), cPath = Array.IndexOf(ModelsCols, "Full path to paste"), cDir = Array.IndexOf(ModelsCols, "Folder");
+                for (int i = 0; i < mrows.Count; i++)
+                {
+                    if (rev.Length > 0) md.Rows[2 + i][cDir] = new XCell(new XFormula("HYPERLINK(" + Palette.Q(under + Models.Folder) + "," + Palette.Q(Models.Folder) + ")", Models.Folder), link);
+                    if (paths[i][0].Length == 0) continue;
+                    md.Rows[2 + i][cCopy] = new XCell(new XFormula("HYPERLINK(" + Palette.Q(paths[i][0]) + "," + Palette.Q(V(mrows[i], "Filled-in copy")) + ")", V(mrows[i], "Filled-in copy")), link);
+                    // the workbook's own folder, then the model's place below it (a workbook not saved yet: as it is)
+                    md.Rows[2 + i][cPath] = new XCell(new XFormula("IFERROR(LEFT(CELL(\"filename\",$A$1),FIND(\"[\",CELL(\"filename\",$A$1))-1)&" + Palette.Q(paths[i][1]) + "," + Palette.Q(paths[i][1]) + ")", paths[i][1]), Palette.Data(ColumnKind.Reference));
+                }
+                md.Width(0, 22); md.Width(1, 34); md.Width(cCopy, 44); md.Width(Array.IndexOf(ModelsCols, "Save the model as"), 44); md.Width(cPath, 70); md.Width(cDir, 14); md.Width(Array.IndexOf(ModelsCols, "Note"), 60);
+                Hints.Table(md, "tblModels", ModelsCols);
+                sheets.Insert(sheets.FindIndex(x => x.Name == ConnectionLib) + 1, md);
+            }
 
             // ---- Template Sheets: every sheet of every template workbook, and the tab that holds its inputs
             if (harvest == null) sheetRows.AddRange(OldTab(old, SheetsTab).Select(Strip));

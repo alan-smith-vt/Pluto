@@ -142,6 +142,21 @@ function Open-CfPlan {
     return [pscustomobject]@{ Dir = $planDir; Set = $set; Work = $workDir; Library = $lib; Rev = $r }
 }
 
+# the STAAD models written from filled-in copies (a template that makes a model): what waits for each, in words
+function Show-CfModels($Sum) {
+    if ($Sum.Models.Count -eq 0) { return }
+    $wait = @($Sum.Models | Where-Object { $_.Waiting })
+    Write-Host ("models   {0} model(s) are written from these calcs: {1} waiting, {2} with nothing left to do. They are saved in {3}" -f $Sum.Models.Count, $wait.Count, ($Sum.Models.Count - $wait.Count), $Sum.ModelsDir)
+    $n = 0
+    foreach ($m in $wait) {
+        $n++
+        if ($n -gt 20) { Write-Host ("  ... and {0} more: the Models tab of the summary lists every one" -f ($wait.Count - 20)) -ForegroundColor Yellow; break }
+        $who = $m.Mark
+        if ($m.Calc -ne $m.Mark) { $who = "$($m.Mark) ($($m.Calc))" }
+        Write-Host ("  {0}: {1}" -f $who, $m.Next) -ForegroundColor Yellow
+    }
+}
+
 function Write-CfSummary($P) {
     $regPath = if ($Register) { Get-CfFull $Register } else { $P.Set.Source('register') }
     if (-not $regPath -or -not (Test-Path -LiteralPath $regPath)) { Stop-CfArgs "No register to summarise against ($regPath): give -Register." }
@@ -150,6 +165,7 @@ function Write-CfSummary($P) {
     $path = [CalcFlow.Summary]::Write($sum, (Join-Path $P.Work 'reports'), $P.Dir)
     Write-Host ("summary  {0}: {1} member ends -- {2} OK, {3} over the limit, {4} invalid, {5} failed, {6} not run, {7} gaps / blocked, {8} excluded" -f $path, $sum.Connections.Count,
         $sum.Count('OK'), $sum.Count('Over limit'), $sum.Count('Invalid'), $sum.Count('Failed'), $sum.Count('Not run'), ($sum.Count('Gaps') + $sum.Count('Blocked')), $sum.Count('Excluded')) -ForegroundColor Green
+    Show-CfModels $sum
     return $sum
 }
 

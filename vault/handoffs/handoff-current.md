@@ -157,10 +157,19 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   The user's Run calcs with the new folder and names went through in Excel.
 - **Base plate templates that write a STAAD plate model (2026-11-30):** decided with the user
   ([[vault/decisions/2026-11-30-calcflow-plate-models|2026-11-30-calcflow-plate-models]]); increment 1 of 4 is built
-  (the workbook as an ordinary calc, `Makes a model` on Templates). **To learn from the user's run:** one real plate
-  template through Run calcs. Then increment 2 (the list of models, where to save the `.std`), 3 (run STAAD: its
-  command is to be found on their machine) and 4 (the largest plate stress: a plate `.anl` layout is needed).
-- **Next:** what that run shows; the same pass on the production machine with Excel; a way to link a related calc
-  sheet by hand; section dimensions looked up from the shape.
+  (the workbook as an ordinary calc, `Makes a model` on Templates) and worked on the user's own plate templates.
+  Increment 2 is built (2026-12-01): a `Models` tab in the workbook, the folder `STD Models`, and the state of each
+  model's `.std` and `.anl` said by every run and listed in the summary. Still to come: 3 (run STAAD: its command is
+  to be found on their machine) and 4 (the largest plate stress: a plate `.anl` layout is needed).
+- **What the user's plate templates showed (2026-12-01),** mended on their word: no label is read from a hidden
+  row or column; a table's results are found past its typed, blank and hidden columns; a cell with the input fill
+  that holds a formula is offered greyed and typed over only when its Source says so; a column deleted from a
+  template's tab stays deleted (`Left out cells` on Templates).
+- **A bar for each long step** of `new`, Refresh config, Check and Run calcs (2026-12-01), drawn only on a console.
+- **To learn from the user's run:** the bars in Windows' console (the run step is a child process and draws only if
+  it has the console); the four templates that showed the misses; the `Models` tab and one `.std` saved under the
+  name it gives.
+- **Next:** what that run shows; increment 3; a way to link a related calc sheet by hand; section dimensions looked
+  up from the shape.
 
-Last sessions: [[vault/handoffs/handoff-2026-11-30|handoff-2026-11-30]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-25|handoff-2026-11-25]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-24b|handoff-2026-11-24b]] (STAAD results in the viewer), [[vault/handoffs/handoff-2026-11-24|handoff-2026-11-24]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-23|handoff-2026-11-23]] (`pipestress`).
+Last sessions: [[vault/handoffs/handoff-2026-12-01|handoff-2026-12-01]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-30|handoff-2026-11-30]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-25|handoff-2026-11-25]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-24b|handoff-2026-11-24b]] (STAAD results in the viewer), [[vault/handoffs/handoff-2026-11-24|handoff-2026-11-24]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-23|handoff-2026-11-23]] (`pipestress`).

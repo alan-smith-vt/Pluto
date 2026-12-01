@@ -44,6 +44,9 @@ namespace CalcFlow
         public readonly List<ConnectionStatus> Connections = new List<ConnectionStatus>();
         public readonly List<StepStatus> Steps = new List<StepStatus>();
         public readonly List<string[]> Problems = new List<string[]>();     // severity, calc, code, message
+        // the calcs a STAAD model is written from (a template that makes a model), with the state of each model's files
+        public readonly List<ModelRow> Models = new List<ModelRow>();
+        public string ModelsDir = "";
 
         public int Count(string status) { return Connections.Count(c => c.Status == status); }
     }
@@ -177,6 +180,9 @@ namespace CalcFlow
             foreach (var p in plan.Problems) res.Problems.Add(new[] { PlanSet.V(p, "Severity"), PlanSet.V(p, "Calc"), PlanSet.V(p, "Code"), PlanSet.V(p, "Message") });
             foreach (StepStatus ss in res.Steps.Where(x => x.Status == "Failed" || x.Status == "Invalid"))
                 res.Problems.Add(new[] { "Error", ss.Calc, ss.Status == "Failed" ? "RUN_FAILED" : "INVALID", "step " + ss.Step + " (" + ss.Template + "): " + ss.Why });
+            // the models: where each goes and how its files stand (the folder is made for the engineer to save into)
+            res.ModelsDir = Models.Dir(workDir, rev);
+            res.Models.AddRange(Models.Build(plan, lib, workDir, rev, true));
             return res;
         }
 
@@ -284,6 +290,31 @@ namespace CalcFlow
             Statuses(cs, Array.IndexOf(ccols, "Status"), crows.Count);
             cs.Width(Array.IndexOf(ccols, "Why"), 60);
             sheets.Add(cs);
+
+            // Models: only where a template makes one
+            if (r.Models.Count > 0)
+            {
+                var mcols = new[] { "Connection", "Calc", "Template", "Filled-in copy", "Model file", ".std", ".anl", "Next step" };
+                var mrows = r.Models.Select(m =>
+                {
+                    var d = Row();
+                    d["Connection"] = m.Mark; d["Calc"] = m.Calc; d["Template"] = m.Template; d["Filled-in copy"] = m.Copy.Length > 0 ? Path.GetFileName(m.Copy) : "";
+                    d["Model file"] = m.StdName; d[".std"] = m.StdState; d[".anl"] = m.AnlState; d["Next step"] = m.Next;
+                    return d;
+                }).ToList();
+                XOutSheet ms = WorkbookTables.Sheet("Models", "tblSummaryModels", mcols, mrows,
+                    "one row per calc a STAAD model is written from (a template with 'Makes a model' = Y). The model is saved from the filled-in copy's macro under the name given, in " + r.ModelsDir + "; STAAD writes its results beside it. 'Next step' says what waits; blank = nothing.",
+                    c => c == "Connection" || c == "Calc" ? ColumnKind.Key : c == "Template" || c == "Filled-in copy" || c == "Model file" ? ColumnKind.Reference : ColumnKind.Tool);
+                foreach (string col in new[] { ".std", ".anl" })
+                {
+                    string range = Range(Array.IndexOf(mcols, col), mrows.Count);
+                    Palette.Highlight(ms, range, Models.Current, Palette.Good);
+                    Palette.Highlight(ms, range, Models.Missing, Palette.Caution);
+                    Palette.Highlight(ms, range, Models.Old, Palette.Redo);
+                }
+                ms.Width(Array.IndexOf(mcols, "Filled-in copy"), 40); ms.Width(Array.IndexOf(mcols, "Model file"), 40); ms.Width(Array.IndexOf(mcols, "Next step"), 90);
+                sheets.Add(ms);
+            }
 
             // Problems
             var pcols = new[] { "Severity", "Calc", "Code", "Message" };

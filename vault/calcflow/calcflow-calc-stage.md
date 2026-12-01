@@ -63,6 +63,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 summary -
 > - **Why the name changed:** it used to hold every check that shared the copy (`1-WG-RECT-Weld+Base metal.xlsx`) under `records\<rev>\<calc>\`; with several ratio columns that went past the 260 characters Windows takes for a path, and the run stopped at saving the record. The engineer asked for the template and the mark, in a folder of the project.
 > - **A copy that cannot be saved** (a path still too long, a copy open in Excel) is said in the step's message, with the path and what to shorten; the results are kept all the same.
 > - **A record kept the earlier way,** inside the work folder, makes its step due once more ("its filled-in copy goes to FilledInCalcs"); the old file is left where it is.
+> - **A template that makes a model** (a base plate workbook whose macro writes a STAAD file): the model is saved from the record under the record's name, in `FilledInCalcs\<rev>\STD Models\`, and STAAD writes its results beside it. Every run says which models wait, the summary has a `Models` tab while a template makes one, and a calc carried to a new revision takes its `.std` and `.anl` along (`cs/Models.cs`; see [[vault/calcflow/calcflow-workbook|calcflow-workbook]]).
 > - Its stamp stays in the work folder, `records\<rev>\<calc>\s<step>....calcflow.json`, holding:
 >   - the calc, type, step, connections, template and its SHA-256;
 >   - the engine and its version;
