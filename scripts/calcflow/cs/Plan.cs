@@ -433,8 +433,8 @@ namespace CalcFlow
                 catch (Exception ex) { P("Error", tpl.Id, "TEMPLATE_UNREADABLE", path + ": " + ex.Message); _blocked.Add(tpl.Id); return; }
                 _books[tpl.Id] = b;
                 int bad = 0;
-                foreach (LibInput i in tpl.Inputs) bad += Guard(tpl, b, i.Sheet, i.Cell, i.GuardCell, i.GuardText, true);
-                foreach (LibOutput o in tpl.Outputs) bad += Guard(tpl, b, o.Sheet, o.Cell, o.GuardCell, o.GuardText, false);
+                foreach (LibInput i in tpl.Inputs) bad += Guard(tpl, b, i.Sheet, i.Cell, i.GuardCell, i.GuardText, true, i.Overwrites);
+                foreach (LibOutput o in tpl.Outputs) bad += Guard(tpl, b, o.Sheet, o.Cell, o.GuardCell, o.GuardText, false, false);
                 if (tpl.Sha256.Length > 0 && !string.Equals(tpl.Sha256, b.Sha256, StringComparison.OrdinalIgnoreCase))
                 {
                     P("Error", tpl.Id, "TEMPLATE_CHANGED", path + " is not the file the library pinned (SHA-256 differs); " +
@@ -445,13 +445,19 @@ namespace CalcFlow
                 if (tpl.Outputs.Count == 0) P("Warning", tpl.Id, "NO_OUTPUTS", "the library reads nothing back from " + tpl.Id);
             }
 
-            int Guard(LibTemplate tpl, TemplateBook b, string sheet, string cell, string guardCell, string guardText, bool isInput)
+            // overwrites: the library says this input's cell holds a formula that the value given replaces
+            int Guard(LibTemplate tpl, TemplateBook b, string sheet, string cell, string guardCell, string guardText, bool isInput, bool overwrites)
             {
                 string what = (isInput ? "input " : "output ") + sheet + "!" + cell;
                 TSheet s; int r, c; string err;
                 if (!b.Locate(sheet, cell, out s, out r, out c, out err)) { P("Error", tpl.Id, "GUARD", what + ": " + err); return 1; }
                 TCell x = s.Get(r, c);
-                if (isInput && x != null && x.IsFormula) { P("Error", tpl.Id, "INPUT_IS_FORMULA", what + " holds a formula (=" + x.Formula + "): writing it would overwrite the template's logic"); return 1; }
+                if (isInput && x != null && x.IsFormula)
+                {
+                    bool array = x.FormulaKind == "array" || x.FormulaKind == "dataTable";
+                    if (!overwrites || array) { P("Error", tpl.Id, "INPUT_IS_FORMULA", what + " holds a formula (=" + x.Formula + ")" + (array ? " of an array: it cannot be typed over" : ": writing it would overwrite the template's logic")); return 1; }
+                    P("Warning", tpl.Id, "INPUT_OVER_FORMULA", what + " holds a formula (=" + x.Formula + "): a value given for it takes the formula's place in the filled-in copy");
+                }
                 if (!isInput && (x == null || !x.IsFormula)) { P("Error", tpl.Id, "OUTPUT_NOT_FORMULA", what + " holds no formula: it is not a result"); return 1; }
                 if (guardCell.Length == 0) { P("Warning", tpl.Id, "NO_GUARD", what + " has no guard label: a layout change would go unnoticed"); return 0; }
                 TSheet gs; int gr, gc;

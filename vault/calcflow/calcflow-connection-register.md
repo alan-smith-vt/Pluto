@@ -81,7 +81,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 plan -Pac
 > - **Register and type:** `TYPE_UNKNOWN`, `GROUP_TYPES`, `GROUP_DIFFERS`.
 > - **Inputs:** `UNBOUND` (a required input with no binding); `UNRESOLVED` (a parameter with no value, a slot not given, a section not in tblSections, a blank register column, a unit mismatch).
 > - **Demand:** `SLOT`, `FORCES_MISSING`, `NO_CASES`, `CASE_UNKNOWN`.
-> - **Templates:** `TEMPLATE_MISSING`, `TEMPLATE_CHANGED`, `GUARD_MOVED`, `INPUT_IS_FORMULA`, `OUTPUT_NOT_FORMULA`.
+> - **Templates:** `TEMPLATE_MISSING`, `TEMPLATE_CHANGED`, `GUARD_MOVED`, `INPUT_IS_FORMULA`, `OUTPUT_NOT_FORMULA`. A warning, not an error: `INPUT_OVER_FORMULA`, for an input the library marks `Overwrites` = Y (the engineer chose to type over a cell that holds a formula).
 > - **Package:** `NOT_IN_PACKAGE` (a register row the package lost: renumbered?).
 > - **Library and register files:** `LIBRARY` and `REGISTER` (their own errors).
 >

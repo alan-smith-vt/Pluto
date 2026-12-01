@@ -36,7 +36,8 @@ namespace CalcFlow
         public readonly List<int[]> HiddenCols = new List<int[]>();                  // c1, c2 (0-based, inclusive)
 
         // a cell the engineer cannot see: its row or its column is hidden
-        public bool IsHidden(int row, int col) { return HiddenRows.Contains(row) || HiddenCols.Any(h => col >= h[0] && col <= h[1]); }
+        public bool IsHidden(int row, int col) { return HiddenRows.Contains(row) || ColHidden(col); }
+        public bool ColHidden(int col) { return HiddenCols.Any(h => col >= h[0] && col <= h[1]); }
 
         // the merged range a cell lies in (null: none)
         public int[] MergeAt(int row, int col)
@@ -318,6 +319,9 @@ namespace CalcFlow
         // Heading is then the fixed text over it ("" none), Shown what the heading read when the template was saved
         public bool Calculated;
         public string Shown = "";
+        // an input cell that holds a formula ("" none; else the formula, with its = sign): offered, and left to the
+        // template unless the engineer says it is typed
+        public string Formula = "";
     }
 
     public sealed class MapBlock
@@ -347,6 +351,10 @@ namespace CalcFlow
     public static class TemplateMap
     {
         public const string PerMark = "Typed per mark", PerEnd = "Typed per beam end", MarkTable = "Typed per mark (a table)";
+        // a cell with the input fill that holds a formula: the template's own value, until the engineer types over it
+        public const string Own = "Template's own value";
+        // a sheet with more such cells than this has a table of formulas in the input fill: they are counted, not offered
+        public const int MaxWorked = 20;
 
         sealed class Unit1 { public int R1, C1, R2, C2; }      // one input cell: a cell, or a merged range
 
@@ -376,6 +384,7 @@ namespace CalcFlow
                 // every fill of the sheet, and the cells it is on
                 var fills = new Dictionary<string, MapFill>(StringComparer.Ordinal);
                 var units = new List<Unit1>();
+                var worked = new List<Unit1>();     // cells with the input fill that hold a formula (one of its own, not an array's)
                 foreach (long key in ls.Xf.Keys.OrderBy(k => k))
                 {
                     int row = (int)(key >> 20), col = (int)(key & 0xFFFFF);
@@ -388,16 +397,18 @@ namespace CalcFlow
                     MapFill f;
                     if (!fills.TryGetValue(fill, out f)) { f = new MapFill(); f.Sheet = sheet.Name; f.Fill = fill; f.Example = Xlsx.Ref(row, col); f.Input = IsInput(fill); fills[fill] = f; }
                     if (formula) f.Formulas++; else f.Cells++;
-                    if (!f.Input || formula) continue;
-                    if (ls.IsHidden(row, col)) { unseen++; continue; }
+                    if (!f.Input) continue;
+                    if (ls.IsHidden(row, col)) { if (!formula) unseen++; continue; }
                     var u = new Unit1();
                     u.R1 = row; u.C1 = col; u.R2 = merge == null ? row : merge[2]; u.C2 = merge == null ? col : merge[3];
-                    units.Add(u);
+                    if (!formula) units.Add(u);
+                    else if (cell.FormulaKind != "array" && cell.FormulaKind != "dataTable") worked.Add(u);
                 }
                 res.Fills.AddRange(fills.Values.OrderByDescending(x => x.Cells));
                 if (unseen > 0) res.Notes.Add(sheet.Name + ": " + unseen.ToString(CultureInfo.InvariantCulture) + " cell(s) with the input fill sit in hidden rows or columns and are left out");
                 foreach (MapFill f in fills.Values.Where(x => x.Input && x.Formulas > 0))
-                    res.Notes.Add(sheet.Name + ": " + f.Formulas.ToString(CultureInfo.InvariantCulture) + " cell(s) with the input fill " + f.Fill + " hold a formula and are not inputs");
+                    res.Notes.Add(sheet.Name + ": " + f.Formulas.ToString(CultureInfo.InvariantCulture) + " cell(s) with the input fill " + f.Fill + " hold a formula");
+                int firstBlock = res.Blocks.Count;
 
                 // rows of cells that touch side by side, then the rows that sit under one another with the same columns
                 var runs = new List<List<Unit1>>();
@@ -424,6 +435,31 @@ namespace CalcFlow
                 }
                 foreach (var rows in open.OrderBy(b => b[0][0].R1).ThenBy(b => b[0][0].C1))
                     res.Blocks.AddRange(Blocks(sheet, ls, look, rows));
+
+                // The cells with the input fill that hold a formula. Each is offered as an input of its own that is
+                // left to the template (Own): its author coloured it as a cell to fill, and gave it a formula as a
+                // start. Typed, the value takes the formula's place in the filled-in copy. Not offered: one along
+                // the rows of a table the tool writes (a result of the row), and all of them where a sheet has more
+                // than MaxWorked (a table of formulas in the input fill).
+                var tables = res.Blocks.Skip(firstBlock).Where(x => x.LoadRows).ToList();
+                worked = worked.Where(u => !tables.Any(t => u.R1 >= t.Top && u.R1 <= t.Bottom)).ToList();
+                if (worked.Count > 0 && worked.Count <= MaxWorked)
+                {
+                    foreach (Unit1 u in worked.OrderBy(x => x.R1).ThenBy(x => x.C1))
+                    {
+                        MapBlock wb = Blocks(sheet, ls, look, new List<List<Unit1>> { new List<Unit1> { u } })[0];
+                        MapColumn wc = wb.Columns[0];
+                        TCell held = sheet.Get(u.R1, u.C1);
+                        wc.Formula = "=" + held.Formula;
+                        wc.FilledBy = Own;
+                        if (wc.Check.StartsWith("taken from the model", StringComparison.Ordinal)) wc.Check = "";
+                        wc.Notes = (wc.Notes.Length > 0 ? wc.Notes + "; " : "") + "holds a formula: left to the template unless its Source is set to typed";
+                        res.Blocks.Add(wb);
+                    }
+                    res.Notes.Add(sheet.Name + ": of the cells with the input fill that hold a formula, " + worked.Count.ToString(CultureInfo.InvariantCulture) + " are offered as inputs left to the template (" + string.Join(", ", worked.Select(u => Xlsx.Ref(u.R1, u.C1)).ToArray()) + "): each has a column whose Source is '" + Own + "'");
+                }
+                else if (worked.Count > MaxWorked)
+                    res.Notes.Add(sheet.Name + ": more than " + MaxWorked.ToString(CultureInfo.InvariantCulture) + " cells with the input fill hold a formula (a table of formulas): none is offered as an input");
             }
             return res;
         }
@@ -503,13 +539,22 @@ namespace CalcFlow
             if (b.LoadRows)
                 foreach (int dir in new[] { 1, -1 })
                 {
-                    int gap = 0;
-                    for (int col = dir > 0 ? b.Right + 1 : b.Left - 1; col >= 0 && col <= b.Right + 60 && gap < 3; col += dir)
+                    // The search goes on for 60 columns the engineer can see, and stops at ten in a row that hold no
+                    // formula. A hidden column is neither read nor counted, and a cell to type is no gap: the ratios
+                    // of a table of reactions may sit past its columns of edge distances.
+                    int gap = 0, seen = 0;
+                    for (int col = dir > 0 ? b.Right + 1 : b.Left - 1; col >= 0 && col < 16384 && seen < 60 && gap < 10; col += dir)
                     {
+                        if (ls.ColHidden(col)) continue;
+                        seen++;
                         TCell f = sheet.Get(b.Top, col);
-                        if (f == null || !f.IsFormula) { gap++; continue; }
+                        if (f == null || !f.IsFormula)
+                        {
+                            int[] fm = ls.MergeAt(b.Top, col);
+                            if (!IsInput(look.Fill(ls, fm == null ? b.Top : fm[0], fm == null ? col : fm[1]))) gap++;
+                            continue;
+                        }
                         gap = 0;
-                        if (ls.IsHidden(b.Top, col)) continue;
                         var one = new Unit1();
                         one.R1 = one.R2 = b.Top; one.C1 = one.C2 = col;
                         var r = new MapColumn();
@@ -532,7 +577,7 @@ namespace CalcFlow
             {
                 if (c.Heading.Length == 0) c.Check = "no heading found: named by its cell";
                 else if (c.Notes.IndexOf("a guess", StringComparison.Ordinal) >= 0) c.Check = "a guess";
-                else if (!b.LoadRows && c.FilledBy != PerMark && c.FilledBy != MarkTable) c.Check = "taken from the model by its heading";
+                else if (!b.LoadRows && c.FilledBy != PerMark && c.FilledBy != MarkTable && c.FilledBy != Own) c.Check = "taken from the model by its heading";
             }
             list.Add(b);
             return list;
@@ -564,8 +609,13 @@ namespace CalcFlow
         static string LeftLabel(TSheet sheet, LookSheet ls, TemplateLook look, Unit1 u, out string at)
         {
             at = "";
-            for (int col = u.C1 - 1; col >= Math.Max(0, u.C1 - 4); col--)
+            // (a hidden column is neither read nor counted: what the engineer cannot see names nothing, and the label
+            // they do see may sit past a run of hidden columns)
+            int seen = 0;
+            for (int col = u.C1 - 1; col >= 0 && seen < 4; col--)
             {
+                if (ls.ColHidden(col)) continue;
+                seen++;
                 int[] m = ls.MergeAt(u.R1, col);
                 int r = m == null ? u.R1 : m[0], c = m == null ? col : m[1];
                 if (IsInput(look.Fill(ls, r, c))) return "";
@@ -589,6 +639,8 @@ namespace CalcFlow
             int row = u.R1 - 1;
             for (int step = 0; step < 3 && row >= 0; step++)
             {
+                while (row >= 0 && ls.HiddenRows.Contains(row)) row--;       // a hidden row is neither read nor counted
+                if (row < 0) break;
                 int[] m = ls.MergeAt(row, u.C1);
                 int r = m == null ? row : m[0], c = m == null ? u.C1 : m[1];
                 if (IsInput(look.Fill(ls, r, c))) break;
@@ -606,10 +658,13 @@ namespace CalcFlow
         // the nearest text over a cell that is typed, not worked out ("" none within three rows)
         static string FixedAbove(TSheet sheet, LookSheet ls, int row, int col)
         {
-            for (int step = 1; step <= 3 && row - step >= 0; step++)
+            int seen = 0;
+            for (int r = row - 1; r >= 0 && seen < 3; r--)
             {
-                int[] m = ls.MergeAt(row - step, col);
-                TCell c = sheet.Get(m == null ? row - step : m[0], m == null ? col : m[1]);
+                if (ls.HiddenRows.Contains(r)) continue;
+                seen++;
+                int[] m = ls.MergeAt(r, col);
+                TCell c = sheet.Get(m == null ? r : m[0], m == null ? col : m[1]);
                 if (c != null && c.IsText) return Regex.Replace(c.Value, @"\s+", " ").Trim();
             }
             return "";

@@ -100,14 +100,16 @@ Test 'one row a member: the table is the tool''s, a pale yellow counts, an axial
 
 Test 'a sheet of another layout: a grid typed for the mark, a row of cells under grouped headings, values with their own labels and units, loads on another sheet' {
     $m = [CalcFlow.TemplateMap]::Read($platePath)
-    Assert-Equal (& $say $m) 'Pattern!D4:E9 Table | Pattern!G5:K5 Row of cells | Pattern!H8 Cell | Pattern!H9 Cell | Pattern!H10 Cell | Loads!A3:D8 Table (tool)'
+    Assert-Equal (& $say $m) 'Pattern!D4:E9 Table | Pattern!G5:K5 Row of cells | Pattern!H8 Cell | Pattern!H9 Cell | Pattern!H10 Cell | Pattern!H12 Cell | Loads!A3:D8 Table (tool)'
     Assert-Equal (& $cols $m.Blocks[0]) 'D4:D9=u (in)[in]>Typed per mark (a table) | E4:E9=v (in)[in]>Typed per mark (a table)'
     Assert-Equal (& $cols $m.Blocks[1]) 'G5=Mark[]>Typed per mark | H5=Joint[]>Node | I5=Face[]>Typed per mark | J5=left (in)[in]>Typed per mark | K5=right (in)[in]>Typed per mark'
     Assert-Equal $m.Blocks[1].Columns[3].Group 'Clearances'
     Assert-Equal (@($m.Blocks[2..4] | ForEach-Object { $c = $_.Columns[0]; "$($c.Heading)=$($c.Example) $($c.Unit)" }) -join ' | ') 't=0.75 in | d=0.875 in | Fy=36 ksi'
-    Assert-Equal (& $cols $m.Blocks[5]) 'A3:A8=LC[]>Load case | B3:B8=Fx (kip)[kip]>Fx | C3:C8=Fy (kip)[kip]>Fy | D3:D8=Mz (kip-ft)[kip-ft]>Mz'
-    # a yellow cell that holds a formula is said, and is no input; a blue cell is listed as a fill not taken
-    Assert-Match ($m.Notes -join '; ') 'Pattern: 1 cell\(s\) with the input fill FFFF99 hold a formula and are not inputs'
+    Assert-Equal (& $cols $m.Blocks[6]) 'A3:A8=LC[]>Load case | B3:B8=Fx (kip)[kip]>Fx | C3:C8=Fy (kip)[kip]>Fy | D3:D8=Mz (kip-ft)[kip-ft]>Mz'
+    # a yellow cell that holds a formula is said, and is offered as an input left to the template; a blue cell is
+    # listed as a fill not taken
+    Assert-Match ($m.Notes -join '; ') 'Pattern: 1 cell\(s\) with the input fill FFFF99 hold a formula; Pattern: of the cells with the input fill that hold a formula, 1 are offered as inputs left to the template \(H12\)'
+    Assert-Equal (& $cols $m.Blocks[5]) "H12=Twice t[]>Template's own value"
     $bluefill = @($m.Fills | Where-Object { $_.Fill -eq 'DDEBF7' })[0]
     Assert-Equal "$($bluefill.Cells)|$($bluefill.Input)|$($bluefill.Example)" '1|False|M3'
 }
@@ -180,13 +182,13 @@ Test 'map writes the look at a templates folder: a row per input cell or table c
     Assert-True (@($o | Where-Object { $_ -like '*Plate.xlsx: Pattern: 1 cell(s) with the input fill*hold a formula*' }).Count -eq 1) ($o -join "`n")
     $wb = [CalcFlow.Xlsx]::Read((Join-Path $out 'Template_Map.xlsx'))
     $rows = @($wb.TableRows('tblMapInputs'))
-    Assert-Equal $rows.Count (6 + (2 + 9) + (2 + 5 + 3 + 4)) 'brace 6, clip 2 + 9, plate 2 + 5 + 3 + 4'
+    Assert-Equal $rows.Count (6 + (2 + 9) + (2 + 5 + 3 + 1 + 4)) 'brace 6, clip 2 + 9, plate 2 + 5 + 3 + 1 (a formula cell offered) + 4'
     $fx = @($rows | Where-Object { $_['Template'] -eq 'Clip Batch.xlsx' -and $_['Heading'] -eq 'FX (kip)' })[0]
     Assert-Equal "$($fx['Block'])|$($fx['Shape'])|$($fx['Cells'])|$($fx['Under'])|$($fx['Unit'])|$($fx['Filled by'])" 'A9:I18|Table of 10 rows, written by the tool|D9:D18|End forces from the analysis|kip|Fx'
     Assert-Equal @($wb.TableRows('tblMapFills') | Where-Object { $_['Taken as inputs'] -eq 'N' }).Count 1
     # for a library of many templates: a count per template sheet, and the few rows to look at marked
     $sum = @{}; foreach ($r in $wb.TableRows('tblMapTemplates')) { $sum["$($r['Template'])|$($r['Sheet'])"] = "$($r['Single inputs'])/$($r['Tables to type'])/$($r['Tables the tool writes'])/$($r['To look at'])" }
-    Assert-Equal "$($sum['Clip Batch.xlsx|Clip']) $($sum['Brace Batch.xlsx|Braces']) $($sum['Plate.xlsx|Pattern']) $($sum['Plate.xlsx|Loads'])" '2/0/1/0 0/0/1/1 8/1/0/1 0/0/1/0'
+    Assert-Equal "$($sum['Clip Batch.xlsx|Clip']) $($sum['Brace Batch.xlsx|Braces']) $($sum['Plate.xlsx|Pattern']) $($sum['Plate.xlsx|Loads'])" '2/0/1/0 0/0/1/1 9/1/0/1 0/0/1/0'
     Assert-Equal (@($rows | Where-Object { $_['Look at'] } | ForEach-Object { "$($_['Heading']): $($_['Look at'])" }) -join ' | ') 'Axial (kip): a guess | Joint: taken from the model by its heading'
 }
 
@@ -216,7 +218,7 @@ Test 'new on templates with yellow cells: a tab holds the cells typed once, then
     # a template whose only yellow cells are its table still shows what it takes: the table's headings, each with what fills it
     Assert-Equal (& $headsOf $b 'T001 Brace-Batch') 'Shape<Typed per beam end | Grade<Typed per beam end | Slotted?<Typed per beam end | Span (in)<Typed per beam end | Member #<Beam number | Axial (kip)<Fx'
     Assert-Match $b.Sheet('T001 Brace-Batch').Text(0, 0) '^This template is a table of load rows: a mark is ONE copy of it'
-    Assert-Equal (& $headsOf $b 'T003 Plate') 'Bolt pattern<Typed here | Mark<Typed here | Joint<Node | Face<Typed here | left (in)<Typed here | right (in)<Typed here | t<Typed here | d<Typed here | Fy<Typed here | LC<Load case | Fx (kip)<Fx | Fy (kip)<Fy | Mz (kip-ft)<Mz'
+    Assert-Equal (& $headsOf $b 'T003 Plate') 'Bolt pattern<Typed here | Mark<Typed here | Joint<Node | Face<Typed here | left (in)<Typed here | right (in)<Typed here | t<Typed here | d<Typed here | Fy<Typed here | Twice t<Template''s own value | LC<Load case | Fx (kip)<Fx | Fy (kip)<Fy | Mz (kip-ft)<Mz'
     # a column of the table has its unit and the template's own first value above its heading, like any other
     $bs = $b.Sheet('T001 Brace-Batch')
     Assert-Equal "$($bs.Text(2, 6))|$($bs.Text(3, 6))|$($bs.Text(3, 1))" 'kip|8|HSS4X4X1/4'
@@ -517,7 +519,7 @@ Test 'the colours of what is still needed: no rule fires in a finished project, 
     $asks = { param($file) @(& $on $file | Where-Object { $_ -notlike '*<>"Typed here")' }) }
     Assert-Equal ((& $asks 'done.xlsx') -join "`n") ''
     Assert-Equal ((& $on 'done.xlsx') -join "`n") ((@(
-        'T001 Brace-Batch!B6:G2000 AND($A6<>"",B$2<>"Typed here")', 'T002 Clip-Batch!D6:L2000 AND($A6<>"",D$2<>"Typed here")', 'T003 Plate!K6:N2000 AND($A6<>"",K$2<>"Typed here")') | Sort-Object) -join "`n")
+        'T001 Brace-Batch!B6:G2000 AND($A6<>"",B$2<>"Typed here")', 'T002 Clip-Batch!D6:L2000 AND($A6<>"",D$2<>"Typed here")', 'T003 Plate!L6:O2000 AND($A6<>"",L$2<>"Typed here")') | Sort-Object) -join "`n")
     Assert-Equal ((& $on 'missing.xlsx') -join "`n") ((@(
         'T001 Brace-Batch ends!E3:H2000 AND($A3<>"",E3="")',
         'T001 Brace-Batch!A6:A2000 AND($A6="",COUNTA($B6:$ZZ6)>0)',
@@ -533,7 +535,7 @@ Test 'the colours of what is still needed: no rule fires in a finished project, 
         'Load Cases!D3:D2000 AND($A3<>"",COUNTIF($D$3:$D$2000,"Y*")=0)',
         'Model Config!F3:G2000 AND(F3<>"",COUNTIF(INDIRECT("''Connection Lib''!$A$3:$A$2000"),F3)=0)',
         'Outputs!B3:B2000 AND($A3<>"",COUNTIFS($A$3:$A$2000,$A3,$B$3:$B$2000,"Y*")=0,COUNTIF(INDIRECT("''Connection Lib''!$B$3:$B$2000"),$A3)>0)',
-        'T003 Plate!K6:N2000 AND($A6<>"",K$2<>"Typed here")',
+        'T003 Plate!L6:O2000 AND($A6<>"",L$2<>"Typed here")',
         'Templates!N3:N2000 AND($L3<>"",N3="")') | Sort-Object) -join "`n")
     # (the row of CL-1 on its template's tab turns red with it: CL-1 is no longer a mark of that template)
     $orphan = 'T002 Clip-Batch!A6:A2000 AND($A6<>"",COUNTIFS(INDIRECT("''Connection Lib''!$A$3:$A$2000"),$A6,INDIRECT("''Connection Lib''!$B$3:$B$2000"),"T002 Clip-Batch")=0)'
@@ -905,4 +907,168 @@ Test 'a workbook saved while the plate calc was set up on another of its sheets:
     $s = $b.Sheet($pt); $th = @(1..20 | Where-Object { $s.Text(4, $_) -eq 'Plate thickness (in)' })[0]
     Assert-Equal "$($s.Text(5, 0))|$($s.Text(5, $th))" 'BP-9|2' 'the mark and the value typed for it'
     Assert-Equal @($b.TableRows('tblConnectionLib'))[0]['Template'] $pt
+}
+
+# ---- what the first plate templates showed, on two made-up workbooks: a label that sits past hidden columns, a cell
+# with the input fill that holds a formula, a line of instructions with a shaded sample cell, and the ratios of a
+# table of forces past columns that are typed, blank and hidden. Every name and number is invented.
+$seenLib = Join-Path $dir 'seen-library'
+New-Item -ItemType Directory -Force -Path $seenLib | Out-Null
+$br = New-Object CalcFlow.XOutSheet 'Bracket'
+Put $br 'A3' 'Bracket type'; Put $br 'E3' 'Offset (mm)'; Put $br 'F3' 'Angle' $yellow
+Put $br 'A4' 'Leg length (in)'; Put $br 'F4' 4 $yellow
+Put $br 'A5' 'Depth d1 (in)'; Put $br 'F5' (New-Object CalcFlow.XFormula 'F4*2', '8') $yellow
+Put $br 'A7' 'Capacity (kip)'; Put $br 'F7' 30 $yellow
+Put $br 'A8' 'Governing ratio'; Put $br 'F8' (New-Object CalcFlow.XFormula '(F5+2)/F7', '0.333333333333333')
+Put $br 'A10' 'Fill in the cells shaded like this one:'; Put $br 'B10' 'sample' $yellow
+foreach ($c in 2..4) { [void]$br.HiddenCols.Add($c) }
+$bracketPath = Join-Path $seenLib 'Bracket Check.xlsx'
+[CalcFlow.XlsxWriter]::Write($bracketPath, [CalcFlow.XOutSheet[]]@($br), $null)
+$rx = New-Object CalcFlow.XOutSheet 'Reactions'
+$k = 0; foreach ($h in 'Node #', 'L/C', 'FX (kip)', 'FY (kip)', 'FZ (kip)', 'Resultant (kip)', 'Edge c1 (in)', 'Edge c2 (in)', 'Width b (in)', 'Depth e (in)') { Put $rx ([CalcFlow.Xlsx]::ColName($k) + '3') $h; $k++ }
+Put $rx 'P3' 'Tension ratio'; Put $rx 'Q3' 'Shear ratio'
+Fill $rx 'A4' 'E8' $yellow; Fill $rx 'G4' 'J8' $yellow
+Put $rx 'A4' 3 $yellow; Put $rx 'B4' 1 $yellow; Put $rx 'C4' 5 $yellow; Put $rx 'D4' 2 $yellow; Put $rx 'E4' 1 $yellow
+Put $rx 'G4' 6 $yellow; Put $rx 'H4' 6 $yellow; Put $rx 'I4' 12 $yellow; Put $rx 'J4' 9 $yellow
+foreach ($r in 4..8) {
+    Put $rx "F$r" (New-Object CalcFlow.XFormula "IF(A$r=`"`",`"`",SQRT(C$r^2+D$r^2+E$r^2))", '')
+    Put $rx "O$r" (New-Object CalcFlow.XFormula "ABS(C$r)", '0')
+    Put $rx "P$r" (New-Object CalcFlow.XFormula "IF(A$r=`"`",`"`",O$r/40)", '')
+    Put $rx "Q$r" (New-Object CalcFlow.XFormula "IF(A$r=`"`",`"`",ABS(D$r)/25)", '')
+}
+[void]$rx.HiddenCols.Add(14)
+$reactPath = Join-Path $seenLib 'Reaction Check.xlsx'
+[CalcFlow.XlsxWriter]::Write($reactPath, [CalcFlow.XOutSheet[]]@($rx), $null)
+$projSeen = Join-Path $dir 'proj-seen'
+$oSeen = Invoke-CfCli new -Out $projSeen -Anl $fixtureAnl -Templates $seenLib
+$seenExit = $LASTEXITCODE
+$wbSeen = Join-Path $projSeen 'CalcFlow.xlsx'
+$bt = 'T001 Bracket-Check'; $rt = 'T002 Reaction-Check'
+$seenHeads = "Bracket type<Typed here | Leg length (in)<Typed here | Capacity (kip)<Typed here | Fill in the cells shaded like this one<Typed here | Depth d1 (in)<Template's own value"
+
+Test 'a label is not read from a hidden column; a cell with the input fill that holds a formula is offered, left to the template' {
+    $m = [CalcFlow.TemplateMap]::Read($bracketPath)
+    Assert-Equal (& $say $m) 'Bracket!F3 Cell | Bracket!F4 Cell | Bracket!F7 Cell | Bracket!B10 Cell | Bracket!F5 Cell'
+    Assert-Equal (@($m.Blocks | ForEach-Object { $c = $_.Columns[0]; "$($c.Heading)>$($c.FilledBy)" }) -join ' | ') "Bracket type>Typed per mark | Leg length (in)>Typed per mark | Capacity (kip)>Typed per mark | Fill in the cells shaded like this one>Typed per mark | Depth d1 (in)>Template's own value" 'the text of the hidden column E names nothing'
+    Assert-Equal "$($m.Blocks[4].Columns[0].Formula)|$($m.Blocks[4].Columns[0].Example)|$($m.Blocks[4].Columns[0].Check)" '=F4*2|8|'
+    Assert-Match ($m.Notes -join '; ') 'Bracket: of the cells with the input fill that hold a formula, 1 are offered as inputs left to the template \(F5\)'
+}
+
+Test 'the ratios of a table of forces are found past columns that are typed, blank and hidden' {
+    $m = [CalcFlow.TemplateMap]::Read($reactPath)
+    Assert-Equal (& $say $m) 'Reactions!A4:E8 Table (tool) | Reactions!G4:J8 Table'
+    Assert-Equal (@($m.Blocks[0].Results | ForEach-Object { "$($_.Cells)=$($_.Heading)" }) -join ' | ') 'F4=Resultant (kip) | P4=Tension ratio | Q4=Shear ratio' 'past four typed columns, four blank ones and a hidden one; the hidden column is no result'
+}
+
+Test 'new: the formula cell has a column whose Source is the template''s own value, and Template Cells holds its formula; the ratios past the typed columns are results' {
+    Assert-Equal $seenExit 0 ($oSeen -join "`n")
+    $b = [CalcFlow.Xlsx]::Read($wbSeen)
+    Assert-Equal (& $headsOf $b $bt) $seenHeads
+    $cell = @($b.TableRows('tblTemplateCells') | Where-Object { $_['Template'] -eq $bt -and $_['Column'] -eq 'Depth d1 (in)' })[0]
+    Assert-Equal "$($cell['Cell'])|$($cell['Formula'])|$($cell['Template value'])" 'F5|=F4*2|8'
+    Assert-Equal (@($b.TableRows('tblConfigOutputs') | Where-Object { $_['Template'] -eq $rt } | ForEach-Object { "$($_['Result'])@$($_['Cell']) use=$($_['Use'])" }) -join ' | ') 'Resultant (kip)@F4 use= | Tension ratio@P4 use=Y | Shear ratio@Q4 use=Y'
+}
+
+Test 'a cell that holds a formula, left to the template, is not written; turned to Typed here, check warns and the value takes the formula''s place in the filled-in copy' {
+    $p = Join-Path $dir 'proj-seen-typed'
+    Copy-Item -LiteralPath $projSeen -Destination $p -Recurse
+    $w = Join-Path $p 'CalcFlow.xlsx'
+    $b = [CalcFlow.Xlsx]::Read($w)
+    $dc = Get-Col $b $bt 'Depth d1 (in)' 5
+    Set-Cells $w @(@('Connection Lib', 'A3', 'BK-1'), @('Connection Lib', 'B3', $bt), @('Model Config', 'F4', 'BK-1'), @($bt, 'A6', 'BK-1'), @($bt, ((Get-Col $b $bt 'Leg length (in)' 5) + '6'), 5))
+    $o = Invoke-CfCli check -Workbook $w
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like '*FORMULA*' }).Count -eq 0) ($o -join "`n")
+    $ins = @([CalcFlow.Csv]::ReadTable((Join-Path $p 'calcflow/generated/library/text/inputs.csv')) | Where-Object { $_['Template'] -eq $bt })
+    Assert-Equal (@($ins | ForEach-Object { $_['Cell'] } | Sort-Object) -join ',') 'B10,F3,F4,F7' 'the formula cell is no input of the library while it is left to the template'
+    # typed: the mark's 13 takes the place of =F4*2
+    Set-Cells $w @(@($bt, "${dc}2", 'Typed here'), @($bt, "${dc}6", 13))
+    $o = Invoke-CfCli check -Workbook $w
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like '*INPUT_OVER_FORMULA*Bracket!F5 holds a formula (=F4`*2)*takes the formula*' }).Count -eq 1) ($o -join "`n")
+    $ins = @([CalcFlow.Csv]::ReadTable((Join-Path $p 'calcflow/generated/library/text/inputs.csv')) | Where-Object { $_['Template'] -eq $bt -and $_['Cell'] -eq 'F5' })
+    Assert-Equal $ins[0]['Overwrites'] 'Y'
+    if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: the run is skipped)' -ForegroundColor DarkGray; return }
+    $o = Invoke-CfCli calcs -Workbook $w -Engine libreoffice
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    # (no table of load rows: a copy for each beam end that calls the mark, named with it)
+    $copy = [CalcFlow.TemplateBook]::Open((Join-Path $p "FilledInCalcs/frame-demo/${bt}_BK-1_J2-M2A.xlsx"))
+    $f5 = $copy.Sheet('Bracket').Get(4, 5)
+    Assert-Equal "$($f5.IsFormula)|$($f5.Value)" 'False|13'
+    Assert-Near ([double]$copy.Sheet('Bracket').Get(7, 5).Value) 0.5 1e-9 'the ratio reads the typed depth: (13 + 2) / 30'
+}
+
+Test 'a value written over the first cell of a formula filled down leaves the cells below with their own formula' {
+    $s = New-Object CalcFlow.XOutSheet 'S'
+    foreach ($r in 1..3) { Put $s "A$r" $r; Put $s "B$r" (New-Object CalcFlow.XFormula "A$r*2", "$($r * 2)") }
+    $f = Join-Path $dir 'shared.xlsx'
+    [CalcFlow.XlsxWriter]::Write($f, [CalcFlow.XOutSheet[]]@($s), $null)
+    # as Excel saves a formula that was filled down: once, in its first cell, and the cells below point at it
+    Edit-ZipText $f 'xl/worksheets/sheet1.xml' { param($x)
+        $x = $x -replace '<f>A1\*2</f>', '<f t="shared" ref="B1:B3" si="0">A1*2</f>'
+        $x -replace '<f>A[23]\*2</f>', '<f t="shared" si="0"/>' }
+    $was = [CalcFlow.TemplateBook]::Open($f)
+    Assert-Equal "$($was.Sheet('S').Get(0, 1).FormulaKind)|$($was.Sheet('S').Get(2, 1).Formula)" 'shared|A3*2' 'the fixture holds a shared formula'
+    $t = Join-Path $dir 'shared-written.xlsx'
+    Save-Cells $f $t @(, @('S', 'B1', 7))
+    $now = [CalcFlow.TemplateBook]::Open($t)
+    $sh = $now.Sheet('S')
+    Assert-Equal "$($sh.Get(0, 1).IsFormula)|$($sh.Get(0, 1).Value)|$($sh.Get(1, 1).Formula)|$($sh.Get(1, 1).FormulaKind)|$($sh.Get(2, 1).Formula)" 'False|7|A2*2||A3*2'
+}
+
+Test 'a column deleted from a template''s tab stays deleted: its cell joins Left out cells, and clearing it there brings the column back; a changed heading is not a deletion' {
+    $p = Join-Path $dir 'proj-seen-cut'
+    Copy-Item -LiteralPath $projSeen -Destination $p -Recurse
+    $w = Join-Path $p 'CalcFlow.xlsx'
+    $b = [CalcFlow.Xlsx]::Read($w)
+    $cut = Get-Col $b $bt 'Fill in the cells shaded like this one' 5
+    $last = Get-Col $b $bt 'Depth d1 (in)' 5
+    # as Excel deletes a column: the one after it moves left
+    $s = $b.Sheet($bt); $li = 0; $lr = 0; [void][CalcFlow.Xlsx]::ParseRef("${last}1", [ref]$li, [ref]$lr)
+    $edits = @(); foreach ($r in 1..4) { $edits += , @($bt, "$cut$($r + 1)", $s.Text($r, $li)); $edits += , @($bt, "$last$($r + 1)", '') }
+    Set-Cells $w $edits
+    $o = Invoke-CfCli refresh -Workbook $w
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like "*tab ${bt}: 1 column(s) were deleted from it ('Fill in the cells shaded like this one')*Left out cells*(B10)*" }).Count -eq 1) ($o -join "`n")
+    $kept = "Bracket type<Typed here | Leg length (in)<Typed here | Capacity (kip)<Typed here | Depth d1 (in)<Template's own value"
+    $b = [CalcFlow.Xlsx]::Read($w)
+    Assert-Equal (& $headsOf $b $bt) $kept
+    Assert-Equal @($b.TableRows('tblConfigTemplates'))[0]['Left out cells'] 'B10'
+    # it stays off, and is not said again
+    $o = Invoke-CfCli refresh -Workbook $w
+    Assert-True (@($o | Where-Object { $_ -like '*deleted from it*' }).Count -eq 0) ($o -join "`n")
+    $b = [CalcFlow.Xlsx]::Read($w)
+    Assert-Equal (& $headsOf $b $bt) $kept
+    # cleared from the list: the column is back
+    Set-Cells $w @(, @('Templates', ((Get-Col $b 'Templates' 'Left out cells' 2) + '3'), ''))
+    $o = Invoke-CfCli refresh -Workbook $w
+    $b = [CalcFlow.Xlsx]::Read($w)
+    Assert-Equal (& $headsOf $b $bt) $seenHeads
+    # a heading that was changed is not a deleted column
+    Set-Cells $w @(, @($bt, ((Get-Col $b $bt 'Bracket type' 5) + '5'), 'Bracket kind'))
+    $o = Invoke-CfCli refresh -Workbook $w
+    Assert-True (@($o | Where-Object { $_ -like "*tab ${bt}: 1 of its column(s) are not on it ('Bracket type')*'Bracket kind'*not a deleted column*" }).Count -eq 1) ($o -join "`n")
+    $b = [CalcFlow.Xlsx]::Read($w)
+    Assert-Equal (& $headsOf $b $bt) $seenHeads
+    Assert-Equal @($b.TableRows('tblConfigTemplates'))[0]['Left out cells'] ''
+}
+
+Test 'a column whose heading is read differently now keeps what was typed: it is known by its cell' {
+    $p = Join-Path $dir 'proj-seen-renamed'
+    Copy-Item -LiteralPath $projSeen -Destination $p -Recurse
+    $w = Join-Path $p 'CalcFlow.xlsx'
+    $b = [CalcFlow.Xlsx]::Read($w)
+    # the workbook as it was saved while the label was read from the hidden column
+    $col = Get-Col $b $bt 'Bracket type' 5
+    $cs = $b.Sheet('Template Cells'); $cc = Get-Col $b 'Template Cells' 'Column' 2; $row = 0
+    for ($r = 2; $r -lt 40; $r++) { if ($cs.Text($r, 0) -eq $bt -and $cs.Text($r, 1) -eq 'Bracket type') { $row = $r + 1 } }
+    Set-Cells $w @(@($bt, "${col}5", 'Offset (mm)'), @('Template Cells', "$cc$row", 'Offset (mm)'), @('Connection Lib', 'A3', 'BK-1'), @('Connection Lib', 'B3', $bt), @($bt, 'A6', 'BK-1'), @($bt, "${col}6", 'Channel'), @($bt, "${col}2", "Template's own value"))
+    $o = Invoke-CfCli refresh -Workbook $w
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like "*tab ${bt}: column 'Offset (mm)' is now 'Bracket type' (cell Bracket!F3*what was typed under it is kept*" }).Count -eq 1) ($o -join "`n")
+    $b = [CalcFlow.Xlsx]::Read($w)
+    $col = Get-Col $b $bt 'Bracket type' 5
+    $ci = 0; $ri = 0; [void][CalcFlow.Xlsx]::ParseRef("${col}1", [ref]$ci, [ref]$ri)
+    Assert-Equal "$($b.Sheet($bt).Text(5, $ci))|$($b.Sheet($bt).Text(1, $ci))" "Channel|Template's own value" 'the mark''s value and the Source chosen under the old heading'
+    Assert-True (@($o | Where-Object { $_ -like '*no longer an input*' }).Count -eq 0) ($o -join "`n")
 }

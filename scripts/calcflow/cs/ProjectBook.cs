@@ -208,9 +208,9 @@ namespace CalcFlow
         };
         static readonly string[] ModelCols = { "Beam ID", "Node I", "Node J", "Section", "Shape", "Connection I", "Connection J", "Frames into I", "Frames into J", "Comment" };
         static readonly string[] LibCols = { "Connection", "Template", "Description" };
-        static readonly string[] TemplateCols = { "Template", "ID", "Short name", "File", "Sheet", "Sha256", "Loads", "Basis", "Sign map", "Forces", "Makes a model", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit", "Input cells", "Result cells", "Notes", "Beam ends tab" };
+        static readonly string[] TemplateCols = { "Template", "ID", "Short name", "File", "Sheet", "Sha256", "Loads", "Basis", "Sign map", "Forces", "Makes a model", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit", "Input cells", "Left out cells", "Result cells", "Notes", "Beam ends tab" };
         // what a refresh keeps of a Templates row, of a Model Config row and of a Load Cases row is everything but these
-        static readonly string[] TemplateKept = { "Loads", "Basis", "Sign map", "Forces", "Makes a model", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit", "Input cells", "Result cells", "Notes" };
+        static readonly string[] TemplateKept = { "Loads", "Basis", "Sign map", "Forces", "Makes a model", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit", "Input cells", "Left out cells", "Result cells", "Notes" };
         // what a saved Templates row does not carry to a calc now set up on another of its sheets: these were of that sheet
         static readonly string[] MovedFresh = { "Loads", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit" };
         static readonly string[] ModelFixed = { "Beam ID", "Node I", "Node J", "Section", "Shape" };
@@ -238,7 +238,7 @@ namespace CalcFlow
             new[] { "Fx", "load:Fx" }, new[] { "Fy", "load:Fy" }, new[] { "Fz", "load:Fz" }, new[] { "Mx", "load:Mx" }, new[] { "My", "load:My" }, new[] { "Mz", "load:Mz" },
             new[] { "Section", "pkg:this.Section" }, new[] { "Connection", "reg:Connection" }, new[] { "Mark", "reg:Type" }, new[] { "-", "" }
         };
-        static readonly string[] CellCols = { "Template", "Column", "Sheet", "Cell", "Label cell", "Label", "Unit", "Kind", "List", "Template value", "File" };
+        static readonly string[] CellCols = { "Template", "Column", "Sheet", "Cell", "Label cell", "Label", "Unit", "Kind", "List", "Template value", "File", "Formula" };
         static readonly string[] OutputCols = { "Template", "Use", "Check", "Kind", "Expect", "Per row", "Result", "Sheet", "Cell", "Label cell", "Label", "File" };
         static readonly string[] CaseCols = { "LC", "Title", "Kind", "Use", "Basis" };
         static readonly string[] SheetCols = { "File", "Sheet", "Inputs", "Results", "On tab", "Says" };
@@ -498,6 +498,27 @@ namespace CalcFlow
                         IEnumerable<Dictionary<string, string>> mine = ins.Where(x => V(x, "Sheet") == sheet)
                             .Concat(others.SelectMany(o => ins.Where(x => Same(V(x, "Sheet"), o))));
                         string why;
+                        ScheduleCarry carry = kept == null || old == null ? null : ScheduleCarry.Read(oldTabOf(name));
+                        // A column the engineer deleted from the saved tab stays deleted (a cell of the template that
+                        // carries the input fill and is no input: a line of instructions). Template Cells says which
+                        // columns the tab was written with: a typed one the tab no longer has is taken as deleted, and
+                        // its cell joins 'Left out cells' on Templates, where clearing it brings the column back. Not
+                        // when the tab holds a heading the tool did not write: a heading that was changed is not a
+                        // deleted column (check says so). Nor when the tab has no heading at all.
+                        var wasOn = oldCells.Where(x => Same(V(x, "Template"), name)).ToList();
+                        if (carry != null && carry.Heads.Count > 0 && wasOn.Count > 0)
+                        {
+                            var gone = wasOn.Where(x => V(x, "Kind") != LoadKind && !carry.Heads.Contains(V(x, "Column"), Xlsx.Headings)).ToList();
+                            var strange = carry.Heads.Where(hd => !wasOn.Any(x => Xlsx.Headings.Equals(V(x, "Column"), hd))).ToList();
+                            if (gone.Count > 0 && strange.Count == 0)
+                            {
+                                var add = gone.Select(x => (Same(V(x, "Sheet"), sheet) ? "" : V(x, "Sheet") + "!") + (V(x, "Cell").IndexOf(':') >= 0 ? "table " : "") + V(x, "Cell")).ToList();
+                                t["Left out cells"] = string.Join(", ", new[] { V(t, "Left out cells") }.Where(x => x.Length > 0).Concat(add).ToArray());
+                                notes.Add("tab " + name + ": " + gone.Count + " column(s) were deleted from it (" + string.Join(", ", gone.Select(x => "'" + V(x, "Column") + "'").ToArray()) + "): they stay off, and their cells are listed in 'Left out cells' on " + TemplatesTab + " (" + string.Join(", ", add.ToArray()) + "). Clear a cell from that list to bring its column back");
+                            }
+                            else if (gone.Count > 0)
+                                notes.Add("tab " + name + ": " + gone.Count + " of its column(s) are not on it (" + string.Join(", ", gone.Select(x => "'" + V(x, "Column") + "'").ToArray()) + "), and it holds heading(s) the tool did not write (" + string.Join(", ", strange.Select(x => "'" + x + "'").ToArray()) + "): a heading that was changed is not a deleted column, so the columns are put back. To leave a column out, delete it and change no heading");
+                        }
                         if (V(t, "Input cells").Length > 0)
                         {
                             // "also ..." adds the cells to what harvest found (less the ones a given cell or block covers)
@@ -506,6 +527,16 @@ namespace CalcFlow
                             List<Dictionary<string, string>> given = GivenInputs(Book(books, templatesDir, V(h, "File")), hid, sheet, cellsText, out why);
                             if (given == null) notes.Add("template " + name + ": its 'Input cells' are not used (" + why + "); the inputs found in the template are kept");
                             else mine = also ? mine.Where(x => !given.Any(g => Covers(g, x))).ToList().Concat(given) : given;
+                        }
+                        if (V(t, "Left out cells").Length > 0)
+                        {
+                            List<string[]> outs = ParseCells(V(t, "Left out cells"), sheet, out why);
+                            if (outs == null) notes.Add("template " + name + ": its 'Left out cells' are not used (" + why + ")");
+                            else
+                            {
+                                var left = outs.Select(x => Row("Sheet", x[0], "Cell", x[1])).ToList();
+                                mine = mine.Where(x => !left.Any(g => Covers(g, x))).ToList();
+                            }
                         }
                         var cols = new List<Dictionary<string, string>>();
                         // a column's name is its heading in an Excel table: one line, within 255 characters, and no
@@ -525,13 +556,27 @@ namespace CalcFlow
                                 col = Xlsx.TableHeading(plain, " [" + V(i, "Cell") + "]" + (n == 1 ? "" : " (" + I(n) + ")"));
                             if (V(i, "Source").Length > 0) _sources[name + "\n" + col] = V(i, "Source");
                             var c = Row("Template", name, "Column", col, "Sheet", V(i, "Sheet"), "Cell", V(i, "Cell"), "Label cell", V(i, "GuardCell"), "Label", V(i, "GuardText"),
-                                "Unit", V(i, "Unit"), "Kind", V(i, "Kind"), "List", V(i, "List"), "Template value", V(i, "Example"));
+                                "Unit", V(i, "Unit"), "Kind", V(i, "Kind"), "List", V(i, "List"), "Template value", V(i, "Example"), "Formula", V(i, "Formula"));
                             cols.Add(c); cells.Add(c);
+                            // a cell that holds a formula, offered since the workbook was saved: said once
+                            if (kept != null && wasOn.Count > 0 && V(i, "Formula").Length > 0 && !wasOn.Any(x => Same(V(x, "Sheet"), V(i, "Sheet")) && Same(V(x, "Cell"), V(i, "Cell"))))
+                                notes.Add("tab " + name + ": column '" + col + "' is new: its cell (" + V(i, "Sheet") + "!" + V(i, "Cell") + ") has the input fill and holds a formula (" + V(i, "Formula") + "). It is left to the template; set its Source to '" + Typed + "' to type it for each mark");
                         }
+                        // A column whose heading is read differently now (its label was taken from a hidden column)
+                        // is the same column: it is known by its cell, and keeps what was typed under its old heading
+                        if (carry != null)
+                            foreach (var c in cols)
+                            {
+                                string now = V(c, "Column");
+                                if (carry.Heads.Contains(now, Xlsx.Headings)) continue;
+                                var was = wasOn.FirstOrDefault(x => V(x, "Kind") != LoadKind && Same(V(x, "Sheet"), V(c, "Sheet")) && Same(V(x, "Cell"), V(c, "Cell")));
+                                if (was == null || !carry.Heads.Contains(V(was, "Column"), Xlsx.Headings) || cols.Any(o => Xlsx.Headings.Equals(V(o, "Column"), V(was, "Column")))) continue;
+                                carry.Rename(V(was, "Column"), now);
+                                notes.Add("tab " + name + ": column '" + V(was, "Column") + "' is now '" + now + "' (cell " + V(c, "Sheet") + "!" + V(c, "Cell") + ", as its label reads in the template); what was typed under it is kept");
+                            }
                         // The columns of a table the tool writes (the template's load table) come after the ones typed:
                         // each with its heading in the template and, in the Source row, what fills it. The tab is where
                         // that is said from here on; "Load table columns" and the two units on Templates repeat it.
-                        ScheduleCarry carry = kept == null || old == null ? null : ScheduleCarry.Read(oldTabOf(name));
                         int tc0, tr0;
                         if (table != null && table.Columns.Count > 0 && Same(V(t, "Load table at"), table.At) && Xlsx.ParseRef(table.At, out tc0, out tr0))
                         {
@@ -548,6 +593,16 @@ namespace CalcFlow
                                     col = Xlsx.TableHeading(plain, " [" + at1 + "]" + (n == 1 ? "" : " (" + I(n) + ")"));
                                 // what fills it: the tab's own Source row; in a workbook saved before the tab showed the
                                 // table, the Templates row as it was; else what the heading reads as
+                                // (a column whose heading is read differently now keeps its Source, Unit and values)
+                                if (had && carry != null && !carry.Heads.Contains(col, Xlsx.Headings))
+                                {
+                                    var wasCol = wasOn.FirstOrDefault(x => V(x, "Kind") == LoadKind && Same(V(x, "Cell"), at1));
+                                    if (wasCol != null && carry.Heads.Contains(V(wasCol, "Column"), Xlsx.Headings) && !table.Columns.Any(o => Xlsx.Headings.Equals(Xlsx.TableHeading(Regex.Replace(o.Heading, @"\s+", " ").Trim()), V(wasCol, "Column"))))
+                                    {
+                                        carry.Rename(V(wasCol, "Column"), col);
+                                        notes.Add("tab " + name + ": column '" + V(wasCol, "Column") + "' is now '" + col + "' (cell " + at1 + ", as its heading reads in the template); its Source and what was typed under it are kept");
+                                    }
+                                }
                                 string field = !had && kept != null && tcol.Offset < was.Length && was[tcol.Offset].Length > 0 ? was[tcol.Offset] : tcol.Field;
                                 string source = TableSource(field);
                                 if (had && carry != null && carry.Source.ContainsKey(col) && carry.Source[col].Trim().Length > 0) source = carry.Source[col].Trim();
@@ -791,9 +846,9 @@ namespace CalcFlow
                 "One row per calc template (a tab of a template workbook), each with a schedule tab of the same name (in a library of more than 20, the tab is made when a mark on Connection Lib uses the template: add the mark, then run Refresh config). Loads: Envelope (the largest and smallest of each force with what acts with it) or All cases. Basis: LRFD or ASD when the template takes only one. Sign map: a row of Sign Maps (IDENTITY = the member end's forces as they are). Forces: Member end forces (of the beam end the mark sits at), or Support reaction (the reaction at that beam end's joint, in the same axes: for an anchorage where more than the column lands on the base; the joint must be a support, with its reactions printed for the cases in use). Load table at: the first cell of the template's table of load rows (blank = none); its columns in order (Beam, Node, LC, LC title, Fx to Mz, Section, Connection, Mark, or - for a column to leave alone); how many rows it holds; the units it takes. Where the template's tab shows the table's columns (teal headings), what fills a column and its unit are changed on that tab, in its Source and Unit rows: 'Load table columns' and the two units here are then written by the tool. Input cells / Result cells: only when the columns found for the template are not the ones you want: list its input cells and result cells yourself (B4, B6:B9, Sheet2!C3; 'table B5:C12' for a block typed as one table; 'Anchors = table B5:C12' to name the column; start with the word also to add the cells to the ones found instead of replacing them), then run Refresh config.",
                 c => c == "Template" ? ColumnKind.Key : (c == "ID" || c == "File" || c == "Sheet" || c == "Sha256") ? ColumnKind.Reference : ColumnKind.Input);
             tt.Width(Array.IndexOf(TemplateCols, "Load table columns"), 48);
-            tt.Width(Array.IndexOf(TemplateCols, "Input cells"), 40); tt.Width(Array.IndexOf(TemplateCols, "Result cells"), 30);
+            tt.Width(Array.IndexOf(TemplateCols, "Input cells"), 40); tt.Width(Array.IndexOf(TemplateCols, "Result cells"), 30); tt.Width(Array.IndexOf(TemplateCols, "Left out cells"), 26);
             WorkbookTables.Numbers(tt, Array.IndexOf(TemplateCols, "Max rows"), "0");
-            WorkbookTables.Text(tt, Array.IndexOf(TemplateCols, "Input cells")); WorkbookTables.Text(tt, Array.IndexOf(TemplateCols, "Result cells"));
+            WorkbookTables.Text(tt, Array.IndexOf(TemplateCols, "Input cells")); WorkbookTables.Text(tt, Array.IndexOf(TemplateCols, "Result cells")); WorkbookTables.Text(tt, Array.IndexOf(TemplateCols, "Left out cells"));
             int tn = 2 + Math.Max(templates.Count, 1);
             string lcol = Xlsx.ColName(Array.IndexOf(TemplateCols, "Loads")), bcol = Xlsx.ColName(Array.IndexOf(TemplateCols, "Basis"));
             Validate(tt, lcol + "3:" + lcol + tn, "\"Envelope,All cases," + LargestRow + "\"", true);
@@ -964,14 +1019,21 @@ namespace CalcFlow
                 string[] ends = it[1].Split(':');
                 Xlsx.ParseRef(ends[0], out c0, out r0);
                 Xlsx.ParseRef(ends[ends.Length - 1], out c1, out r1);
+                // one cell that holds a formula is taken: it is left to the template until its Source says it is typed
+                // (its value then takes the formula's place). Not a cell of a block, and not an array's formula.
+                string holds = "";
                 for (int r = r0; r <= r1; r++)
                     for (int c = c0; c <= c1; c++)
                     {
                         TCell x = s.Get(r, c);
-                        if (x != null && x.IsFormula) { why = s.Name + "!" + Xlsx.Ref(r, c) + " holds a formula: an input is a cell that is typed"; return null; }
+                        if (x == null || !x.IsFormula) continue;
+                        if (it[2] == "table" || x.FormulaKind == "array" || x.FormulaKind == "dataTable")
+                        { why = s.Name + "!" + Xlsx.Ref(r, c) + " holds a formula" + (it[2] == "table" ? ": a block typed as a table is cells that are typed" : " of an array: it cannot be typed over"); return null; }
+                        holds = "=" + x.Formula;
                     }
                 Dictionary<string, string> d = Harvest.InputAt(b, id, s, r0, c0);      // a table: the label and the unit of its first cell
                 d["Name"] = it[3];
+                if (holds.Length > 0) { d["Formula"] = holds; d["Source"] = Own; d["Found"] = "given, holds a formula"; }
                 if (it[2] != "table") { list.Add(d); continue; }
                 d["Cell"] = it[1]; d["Kind"] = "table"; d["List"] = "";
                 var lines = new List<string>();
@@ -1037,6 +1099,17 @@ namespace CalcFlow
             public readonly Dictionary<string, string> Source = new Dictionary<string, string>(Xlsx.Headings);
             public readonly Dictionary<string, string> Unit = new Dictionary<string, string>(Xlsx.Headings);
             public readonly List<Dictionary<string, string>> Rows = new List<Dictionary<string, string>>();
+
+            // a saved column under the heading it has from now on
+            public void Rename(string was, string now)
+            {
+                int k = Heads.FindIndex(h => Xlsx.Headings.Equals(h, was));
+                if (k < 0 || Source.ContainsKey(now)) return;
+                Heads[k] = now;
+                Source[now] = Source[was]; Source.Remove(was);
+                Unit[now] = Unit[was]; Unit.Remove(was);
+                foreach (var r in Rows) { string v; if (r.TryGetValue(was, out v)) { r.Remove(was); r[now] = v; } }
+            }
 
             public static ScheduleCarry Read(XSheet s)
             {
@@ -1481,6 +1554,8 @@ namespace CalcFlow
                         continue;
                     }
                     var input = Row("Template", name, "Sheet", V(cell, "Sheet"), "Cell", V(cell, "Cell"), "GuardCell", V(cell, "Label cell"), "GuardText", V(cell, "Label"), "Unit", unit);
+                    // the cell holds a formula in the template, and the engineer chose to fill it: said to the plan
+                    if (V(cell, "Formula").Length > 0) input["Overwrites"] = "Y";
                     if (Same(source, Typed))
                     {
                         string param = ParamName(V(t, "Sheet"), V(cell, "Sheet"), V(cell, "Cell"));

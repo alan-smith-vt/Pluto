@@ -129,12 +129,25 @@ namespace CalcFlow
             var protectedSheets = new List<string>();
             // the cells the template's author coloured as inputs, when there are any
             TemplateMapResult map = null;
-            try { map = TemplateMap.Read(b, TemplateLook.Read(b.Path), InputFills); }
+            TemplateLook look = null;
+            try { look = TemplateLook.Read(b.Path); map = TemplateMap.Read(b, look, InputFills); }
             catch (Exception ex) { res.Problems.Add(file + ": its fills could not be read (" + ex.Message + "); its inputs are guessed from its formulas"); }
-            bool coloured = map != null && map.Blocks.Count > 0;
+            // (a workbook whose only cells with the input fill hold formulas has none to type: it is read the old way)
+            bool coloured = map != null && map.Blocks.Any(x => x.Columns.Any(c => c.Formula.Length == 0));
             if (coloured) res.Coloured.Add(id);
+            try { Sheets(b, id, map, look, coloured, named, res, protectedSheets, ref nIn, ref nOut); }
+            finally { _hidden = null; }
+            Close(b, id, file, res, nIn, nOut, protectedSheets);
+        }
+
+        // the hidden rows and columns of the sheet being read (null: not known): a label is never read from one
+        [ThreadStatic] static LookSheet _hidden;
+
+        static void Sheets(TemplateBook b, string id, TemplateMapResult map, TemplateLook look, bool coloured, Dictionary<string, string> named, HarvestResult res, List<string> protectedSheets, ref int nIn, ref int nOut)
+        {
             foreach (TSheet s in b.Sheets)
             {
+                _hidden = look == null ? null : look.Sheet(s.Name);
                 if (s.Protected) protectedSheets.Add(s.Name);
                 var bodies = b.Tables.Where(t => string.Equals(t.Sheet, s.Name, StringComparison.OrdinalIgnoreCase)).ToList();
                 var roles = new Dictionary<long, string>();
@@ -212,6 +225,10 @@ namespace CalcFlow
                     res.Layout.Add(d);
                 }
             }
+        }
+
+        static void Close(TemplateBook b, string id, string file, HarvestResult res, int nIn, int nOut, List<string> protectedSheets)
+        {
             // Sheet names are held without the spaces a tab's name may end or start with: a cell of the engineer's
             // workbook would not keep them, and a name that differs by a space is taken for another sheet (a load table
             // on such a sheet used to be lost). A sheet is found again by either name (TemplateBook.Sheet).
@@ -263,6 +280,8 @@ namespace CalcFlow
                     var mine = new List<Dictionary<string, string>>();
                     foreach (MapColumn r in block.Results)
                     {
+                        // (two tables on the same rows both reach the formulas beside them: a result is listed once)
+                        if (res.Outputs.Any(x => x["Template"] == id && x["Sheet"] == s.Name && x["Cell"] == r.Cells)) continue;
                         var o = Row(LibrarySchema.OutputColumns);
                         o["Template"] = id; o["Sheet"] = s.Name; o["Cell"] = r.Cells;
                         int lc, lr;
@@ -299,6 +318,9 @@ namespace CalcFlow
                     d["Unit"] = table ? "" : c.Unit;
                     d["Name"] = table ? (c.Group.Length > 0 ? c.Group : string.Join(", ", block.Columns.Select(x => x.Heading).Where(x => x.Length > 0).ToArray())) : c.Heading;
                     d["Source"] = c.FilledBy == TemplateMap.PerMark || c.FilledBy == TemplateMap.MarkTable ? "" : c.FilledBy;
+                    // a cell that holds a formula: left to the template (its Source), and known as such by its formula
+                    d["Formula"] = c.Formula;
+                    if (c.Formula.Length > 0) d["Found"] = "input fill, holds a formula";
                     if (table)
                     {
                         d["Cell"] = block.Range; d["Kind"] = "table"; d["List"] = ""; d["Required"] = "N";
@@ -430,15 +452,23 @@ namespace CalcFlow
         public static TCell LeftLabel(TSheet s, int row, int col, int reach, bool orAbove, bool calculated)
         {
             Func<TCell, bool> label = x => x.IsText || (calculated && TemplateBook.IsCalculatedText(x) && !StatusFormula.IsMatch(x.Formula));
-            for (int c = col - 1; c >= 0 && c >= col - reach; c--)
+            // (a hidden column or row is neither read nor counted: what the engineer cannot see labels nothing)
+            LookSheet h = _hidden;
+            int seen = 0;
+            for (int c = col - 1; c >= 0 && seen < reach; c--)
             {
+                if (h != null && h.ColHidden(c)) continue;
+                seen++;
                 TCell x = s.Get(row, c);
                 if (x == null || x.IsEmpty) continue;
                 if (label(x)) return x;
                 break;
             }
-            for (int r = row - 1; orAbove && r >= 0 && r >= row - 2; r--)
+            seen = 0;
+            for (int r = row - 1; orAbove && r >= 0 && seen < 2; r--)
             {
+                if (h != null && h.HiddenRows.Contains(r)) continue;
+                seen++;
                 TCell x = s.Get(r, col);
                 if (x == null || x.IsEmpty) continue;
                 if (label(x)) return x;
@@ -468,6 +498,7 @@ namespace CalcFlow
         {
             for (int c = 0; c < col; c++)
             {
+                if (_hidden != null && _hidden.ColHidden(c)) continue;
                 TCell x = s.Get(row, c);
                 if (x != null && x.IsText) return x;
             }

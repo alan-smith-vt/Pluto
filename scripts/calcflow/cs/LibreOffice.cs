@@ -151,6 +151,7 @@ namespace CalcFlow
                 XElement r = RowOf(sheetData, row + 1);
                 r.SetAttributeValue("spans", null);
                 XElement c = CellOf(r, w.Address.Replace("$", "").ToUpperInvariant(), col);
+                Unshare(sheetData, c, row, col);
                 c.Elements().Remove();
                 c.SetAttributeValue("t", null);
                 object v = w.Value;
@@ -173,6 +174,24 @@ namespace CalcFlow
                 }
             }
             return Save(d);
+        }
+
+        // A cell about to be written may hold the formula that the cells beside it share (Excel keeps a formula filled
+        // down once, in its first cell, and the others only point at it). Those cells are given the formula in full,
+        // each shifted to its own place, so that none is left pointing at a formula that is gone.
+        static void Unshare(XElement sheetData, XElement cell, int row, int col)
+        {
+            XElement f = cell.Element(Ns + "f");
+            if (f == null || (string)f.Attribute("t") != "shared" || f.Value.Length == 0) return;
+            string si = (string)f.Attribute("si");
+            if (si == null) return;
+            foreach (XElement other in sheetData.Descendants(Ns + "f").Where(x => x != f && (string)x.Attribute("t") == "shared" && (string)x.Attribute("si") == si && x.Value.Length == 0).ToList())
+            {
+                int oc, orow;
+                if (!Xlsx.ParseRef((string)other.Parent.Attribute("r") ?? "", out oc, out orow) || orow < 0) continue;
+                other.RemoveAttributes();
+                other.Value = FormulaRefs.Shift(f.Value, orow - row, oc - col);
+            }
         }
 
         static XElement RowOf(XElement sheetData, int r)

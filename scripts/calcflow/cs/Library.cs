@@ -33,7 +33,7 @@ namespace CalcFlow
     public static class LibrarySchema
     {
         public static readonly string[] TemplateColumns = { "Template", "File", "Sha256", "Shape", "MaxCases", "Basis", "Calculation", "Model", "Notes" };
-        public static readonly string[] InputColumns = { "Template", "Sheet", "Cell", "GuardCell", "GuardText", "Unit", "PerCase", "Binding", "Required", "Notes", "Example", "Kind", "List", "Description", "Found" };
+        public static readonly string[] InputColumns = { "Template", "Sheet", "Cell", "GuardCell", "GuardText", "Unit", "PerCase", "Binding", "Required", "Overwrites", "Notes", "Example", "Kind", "List", "Description", "Found" };
         public static readonly string[] OutputColumns = { "Template", "Sheet", "Cell", "GuardCell", "GuardText", "Output", "Kind", "Check", "Expect", "PerCase", "Notes", "Example", "Formula", "Found" };
         public static readonly string[] FrameColumns = { "Frame", "Fx", "Fy", "Fz", "Mx", "My", "Mz", "Mirror", "Action", "Confirmed", "Notes" };
         public static readonly string[] TypeColumns = { "Type", "Description", "Slots", "Notes" };
@@ -101,6 +101,7 @@ namespace CalcFlow
         public string Template = "", Sheet = "", Cell = "", GuardCell = "", GuardText = "", UnitText = "", Binding = "";
         public Unit Unit;              // null when UnitText is blank (the value is written as resolved)
         public bool PerCase, Required = true;
+        public bool Overwrites;        // the cell holds a formula in the template, and the value given takes its place
         public string Where { get { return Template + " " + Sheet + "!" + Cell; } }
     }
 
@@ -458,6 +459,7 @@ namespace CalcFlow
                 if (!ok) Problem("Error", "tblInputs", RowNo(i), x.Where + ": PerCase must be Y or N");
                 x.Required = YesNo(Get(r, "Required"), true, out ok);
                 if (!ok) Problem("Error", "tblInputs", RowNo(i), x.Where + ": Required must be Y or N");
+                x.Overwrites = Get(r, "Overwrites").StartsWith("Y", StringComparison.OrdinalIgnoreCase);
                 LibTemplate t;
                 if (!Templates.TryGetValue(x.Template, out t)) { Problem("Error", "tblInputs", RowNo(i), x.Where + ": no such template"); continue; }
                 if (x.Cell.Length == 0) { Problem("Error", "tblInputs", RowNo(i), x.Where + ": no Cell"); continue; }
