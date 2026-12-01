@@ -128,6 +128,7 @@ namespace CalcFlow
                 "Force unit", "The unit of the forces in the load table, such as kip or kN. Where the template's tab shows the table's columns, it is the Unit row there that counts.",
                 "Moment unit", "The unit of the moments in the load table, such as kip-in or kN-m. Where the template's tab shows the table's columns, it is the Unit row there that counts.",
                 "Input cells", "Only when the inputs found are not the ones wanted: the cells to fill, such as B5:B12, F5 or Anchors = table B37:D44. Start with the word also to add to the ones found. Then run Refresh config.",
+                "Left out cells", "Cells of the template with the input fill that are not inputs (a line of instructions), such as B3 or Notes!C7. Delete a column from the template's tab and Refresh config lists its cell here. Clear a cell from the list to bring its column back.",
                 "Result cells", "Only when the results found are not the ones wanted: the cells to read back, such as H98:H107 or DCR = F44. Then run Refresh config.",
                 "Notes", "Your own note on this template. Kept by Refresh config.",
                 "Beam ends tab", "The tab where the values this template takes per beam end are typed (the columns in square brackets of its load table). Blank = it has none." + Tool) },
