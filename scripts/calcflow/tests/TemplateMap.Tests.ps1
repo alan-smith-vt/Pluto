@@ -1154,7 +1154,7 @@ $rail = New-Object CalcFlow.XOutSheet 'Rail'
 # a title merged over two lists that do not touch: each list is one part of what it names
 Merge $rail 'B2:E2' 'Post positions'; Put $rail 'B3' 'u (in)'; Put $rail 'D3' 'v (in)'
 Fill $rail 'B4' 'B6' $yellow; Fill $rail 'D4' 'D6' $yellow; Put $rail 'B4' 1.5 $yellow; Put $rail 'D4' 2 $yellow
-Put $rail 'I3' 'Governing ratio'; Put $rail 'J3' (New-Object CalcFlow.XFormula 'B4/10', '0.15')
+Put $rail 'A44' 'Governing ratio'; Put $rail 'B44' (New-Object CalcFlow.XFormula 'B4/10', '0.15')
 # a title typed in one cell and left to run on over the table
 Put $rail 'B9' 'Rail offsets'; Put $rail 'B10' 'a (in)'; Put $rail 'C10' 'b (in)'
 Fill $rail 'B11' 'C13' $yellow; Put $rail 'B11' 3 $yellow; Put $rail 'C11' 4 $yellow
@@ -1210,6 +1210,26 @@ Test 'new: the tab names each table by its title, with its headings where the ti
     Assert-Match $v.Prompt '^Template cell B11:C13\. A block of cells, typed here as one table: .* Its columns: a \(in\), b \(in\)\. Rows you do not give'
     Assert-True ($v.Prompt.Length -le 255) "a note of $($v.Prompt.Length) characters"
     Assert-Equal ([CalcFlow.XlsxCheck]::Tables($wbTitled) + [CalcFlow.XlsxCheck]::Validations($wbTitled)).Count 0
+}
+
+Test 'the label of a table with a title is the title and its cell (Template Cells), and check guards the table by it; one with no title keeps its first heading' {
+    $cells = @{}; foreach ($r in [CalcFlow.Xlsx]::Read($wbTitled).TableRows('tblTemplateCells')) { if ($r['Template'] -eq $rl) { $cells[$r['Column']] = "$($r['Label cell'])=$($r['Label'])" } }
+    Assert-Equal $cells['Clip rows'] 'A16=Clip rows' 'a title merged over a column of numbers and the columns to fill'
+    Assert-Equal $cells['Rail offsets'] 'B9=Rail offsets' 'a title typed in one cell'
+    Assert-Equal "$($cells['Post positions: u (in)']) | $($cells['Post positions: v (in)'])" 'B2=Post positions | B2=Post positions' 'two lists under one title'
+    Assert-Equal $cells['Shim stack: t (in)'] 'E24=Shim stack'
+    Assert-Equal "$($cells['p (in), q (in)']) | $($cells['w (in), h (in)'])" 'G31=p (in) | B38=w (in)' 'no title: the first column''s heading, as before'
+    # the library guards every cell of the block by the title, and the template passes
+    $p = Join-Path $dir 'proj-titled-check'
+    Copy-Item -LiteralPath $projTitled -Destination $p -Recurse
+    $w = Join-Path $p 'CalcFlow.xlsx'
+    $b = [CalcFlow.Xlsx]::Read($w)
+    Set-Cells $w @(@('Connection Lib', 'A3', 'RL-1'), @('Connection Lib', 'B3', $rl), @('Model Config', 'F4', 'RL-1'), @($rl, 'A6', 'RL-1'), @($rl, ((Get-Col $b $rl 'Clip rows' 5) + '6'), '6, 2.5; 7, 3'))
+    $o = Invoke-CfCli check -Workbook $w
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like '*GUARD*' }).Count -eq 0) ($o -join "`n")
+    $ins = @([CalcFlow.Csv]::ReadTable((Join-Path $p 'calcflow/generated/library/text/inputs.csv')) | Where-Object { $_['Template'] -eq $rl -and $_['Cell'] -in 'B19', 'C20' })
+    Assert-Equal (@($ins | ForEach-Object { "$($_['Cell']):$($_['GuardCell'])=$($_['GuardText'])" } | Sort-Object) -join ' | ') 'B19:A16=Clip rows | C20:A16=Clip rows'
 }
 
 Test 'a workbook saved while a table was named by its headings: the column takes its title and keeps the table typed under it' {
