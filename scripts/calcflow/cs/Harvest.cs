@@ -326,8 +326,11 @@ namespace CalcFlow
                     if (!Xlsx.ParseRef(c.Cells.Split(':')[0], out col, out row)) continue;
                     Dictionary<string, string> d = Input(b, s, row, col, s.Get(row, col), table ? null : NameAt(named, s, row, col), table ? null : s.ValidationAt(row, col), id, table ? "input fill (a block)" : "input fill");
                     int lc, lr;
+                    // its label, checked before it is written: the heading it was read from; for a table with a
+                    // title, the title (the cell that says what the whole block is, and what the engineer looks for)
                     d["GuardCell"] = ""; d["GuardText"] = "";
-                    if (c.LabelCell.Length > 0 && Xlsx.ParseRef(c.LabelCell, out lc, out lr)) { d["GuardCell"] = c.LabelCell; d["GuardText"] = TemplateBook.TextOf(s, lr, lc).Trim(); }
+                    string labelAt = table && block.TitleCell.Length > 0 ? block.TitleCell : c.LabelCell;
+                    if (labelAt.Length > 0 && Xlsx.ParseRef(labelAt, out lc, out lr)) { d["GuardCell"] = labelAt; d["GuardText"] = TemplateBook.TextOf(s, lr, lc).Trim(); }
                     d["Unit"] = table ? "" : c.Unit;
                     // a table is named by its title (TemplateMap.Title), else by its column headings; by both where
                     // the title names more than this block, or the block is one column

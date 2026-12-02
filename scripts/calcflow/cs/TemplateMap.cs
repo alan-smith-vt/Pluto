@@ -335,6 +335,7 @@ namespace CalcFlow
         // cell also covers other cells to fill, so the block is one part of what it names
         public string Title = "";
         public bool TitleWider;
+        public string TitleCell = "";        // the cell the title was read from ("" none, or titles of several cells)
         public readonly List<MapColumn> Columns = new List<MapColumn>();
         // beside a table the tool writes: the formula columns of its rows, one result a row (Cells: the first row's cell)
         public readonly List<MapColumn> Results = new List<MapColumn>();
@@ -682,6 +683,7 @@ namespace CalcFlow
             if (distinct.Count == 1)
             {
                 b.Title = distinct[0];
+                b.TitleCell = Xlsx.Ref(groups[0].GroupRow, groups[0].GroupCol);
                 int[] gm = ls.MergeAt(groups[0].GroupRow, groups[0].GroupCol);
                 b.TitleWider = gm != null && OtherInputs(ls, look, b, gm[1], gm[3]);
                 return;
@@ -721,6 +723,7 @@ namespace CalcFlow
                 string t = Text(sheet.Get(pick[0], pick[1]));
                 if (t.Length > 80 || Regex.IsMatch(t, @"[.!?]\s+\S")) return;        // a sentence is an instruction, not a title
                 b.Title = t.TrimEnd(':', ' ');
+                b.TitleCell = Xlsx.Ref(pick[0], pick[1]);
                 int[] pm = ls.MergeAt(pick[0], pick[1]);
                 b.TitleWider = pm != null && OtherInputs(ls, look, b, pm[1], pm[3]);
                 return;
