@@ -1168,6 +1168,14 @@ public class StressRecord : IComparable<StressRecord>, IEquatable<StressRecord>
 	public object modelID;
 	public float[] Sf; //local or reference based on state enum at top of file
 
+	// What STAAD prints for the same point beside the eight values of Sf (kept since 2026-12-02; they were read
+	// off the table and dropped). float.NaN / null: not read, or not printed. Stresses in Sf's canonical units
+	// (lb / in^2); they do not depend on the axes, so a transform to the reference frame leaves them alone.
+	public float VonT = float.NaN;      // von Mises stress on the top face (VONT)
+	public float VonB = float.NaN;      // and on the bottom face (VONB)
+	public float[] Top;                 // the top face's SMAX, SMIN, TMAX, and ANGLE in degrees (the "TOP :" line)
+	public float[] Bot;                 // the bottom face's (the "BOTT:" line)
+
 	// Derivatative values
 	public CoordFrame State;    // assigned in header
 	public float t;             // Used by section cut
@@ -1182,6 +1190,10 @@ public class StressRecord : IComparable<StressRecord>, IEquatable<StressRecord>
 		LC = src.LC;
 		modelID = src.modelID;
 		Sf = src.Sf;
+		VonT = src.VonT;
+		VonB = src.VonB;
+		Top = src.Top;
+		Bot = src.Bot;
 		State = src.State;
 		t = src.t;
 		S = src.S;
