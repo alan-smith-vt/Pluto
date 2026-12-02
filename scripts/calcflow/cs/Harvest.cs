@@ -281,6 +281,7 @@ namespace CalcFlow
                     }
                     res.Tables.Add(t);
                     var mine = new List<Dictionary<string, string>>();
+                    var under = new Dictionary<Dictionary<string, string>, string>();      // a result -> the title over its heading
                     foreach (MapColumn r in block.Results)
                     {
                         // (two tables on the same rows both reach the formulas beside them: a result is listed once)
@@ -302,10 +303,15 @@ namespace CalcFlow
                         o["PerRow"] = "Y";
                         res.Outputs.Add(o);
                         mine.Add(o);
+                        under[o] = r.Group;
                         nOut++;
                     }
-                    // two results of one table under one name would be read as one check: each is told apart by its cell
-                    foreach (var twins in mine.GroupBy(x => x["Output"], StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+                    // Two results of one table under one name would be read as one check. Where sub-tables side by
+                    // side each have a "Ratio", each is told apart by the title over its heading ("Breakout: Ratio"),
+                    // and by its cell where that still repeats (or there is no title).
+                    foreach (var twins in mine.GroupBy(x => x["Output"], StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToList())
+                        foreach (var o in twins) if (under[o].Length > 0 && !string.Equals(under[o], o["Output"], StringComparison.OrdinalIgnoreCase)) o["Output"] = under[o] + ": " + o["Output"];
+                    foreach (var twins in mine.GroupBy(x => x["Output"], StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToList())
                         foreach (var o in twins) o["Output"] = o["Output"] + " (" + o["Cell"] + ")";
                     continue;
                 }
@@ -319,7 +325,11 @@ namespace CalcFlow
                     d["GuardCell"] = ""; d["GuardText"] = "";
                     if (c.LabelCell.Length > 0 && Xlsx.ParseRef(c.LabelCell, out lc, out lr)) { d["GuardCell"] = c.LabelCell; d["GuardText"] = TemplateBook.TextOf(s, lr, lc).Trim(); }
                     d["Unit"] = table ? "" : c.Unit;
-                    d["Name"] = table ? (c.Group.Length > 0 ? c.Group : string.Join(", ", block.Columns.Select(x => x.Heading).Where(x => x.Length > 0).ToArray())) : c.Heading;
+                    // a table is named by its title (TemplateMap.Title), else by its column headings; by both where
+                    // the title names more than this block, or the block is one column
+                    string heads = string.Join(", ", block.Columns.Select(x => x.Heading).Where(x => x.Length > 0).Distinct().ToArray());
+                    d["Name"] = !table ? c.Heading : block.Title.Length == 0 ? heads
+                        : (block.TitleWider || block.Columns.Count == 1) && heads.Length > 0 && !string.Equals(heads, block.Title, StringComparison.OrdinalIgnoreCase) ? block.Title + ": " + heads : block.Title;
                     d["Source"] = c.FilledBy == TemplateMap.PerMark || c.FilledBy == TemplateMap.MarkTable ? "" : c.FilledBy;
                     // a cell that holds a formula: left to the template (its Source), and known as such by its formula
                     d["Formula"] = c.Formula;

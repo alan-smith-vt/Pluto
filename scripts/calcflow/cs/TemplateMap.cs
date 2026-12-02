@@ -313,6 +313,8 @@ namespace CalcFlow
     {
         public string Cells = "", Heading = "", Group = "", Unit = "", Example = "", FilledBy = "", Notes = "";
         public string LabelCell = "";       // the cell the heading was read from ("" none)
+        public int GroupRow = -1, GroupCol = -1;     // the cell the group was read from (-1 none)
+        public int HeadTop = -1;            // the top row its heading was read from (-1 none): a title sits above it
         public int Col, Width = 1;          // the column of its cells (0-based), and how many columns a merged cell spans
         public string Check = "";           // why the engineer should look at this one ("" nothing to look at)
         // a result whose heading the template works out (the failure mode that governs for the section typed):
@@ -329,6 +331,10 @@ namespace CalcFlow
         public string Sheet = "", Range = "", Shape = "";       // Shape: Cell | Row of cells | List | Table
         public int Top, Left, Bottom, Right, Rows;
         public bool LoadRows;                                    // a table the tool writes a row at a time
+        // a table to type: what the template calls the block as a whole ("" none found). TitleWider: the title's
+        // cell also covers other cells to fill, so the block is one part of what it names
+        public string Title = "";
+        public bool TitleWider;
         public readonly List<MapColumn> Columns = new List<MapColumn>();
         // beside a table the tool writes: the formula columns of its rows, one result a row (Cells: the first row's cell)
         public readonly List<MapColumn> Results = new List<MapColumn>();
@@ -497,6 +503,7 @@ namespace CalcFlow
                 string group, at;
                 c.Heading = Above(sheet, ls, look, top, out group, out at);
                 c.Group = group; c.LabelCell = at;
+                c.GroupRow = _groupRow; c.GroupCol = _groupCol; c.HeadTop = _headTop;
                 if (m == 1 && n == 1 && c.Heading.Length == 0) { c.Heading = LeftLabel(sheet, ls, look, top, out at).TrimEnd(':', ' '); c.LabelCell = at; }
                 else if (m == 1 && n == 1)
                 {
@@ -521,6 +528,7 @@ namespace CalcFlow
             }
             // rows the tool writes: a table or list with a heading that reads as a force, a beam, a node or a load case
             b.LoadRows = m > 1 && b.Columns.Any(c => FromModel(c) != null && FromModel(c) != "Beam section");
+            if (m > 1 && !b.LoadRows) Title(sheet, ls, look, b);
             foreach (MapColumn c in b.Columns)
             {
                 string model = FromModel(c);
@@ -539,14 +547,14 @@ namespace CalcFlow
             if (b.LoadRows)
                 foreach (int dir in new[] { 1, -1 })
                 {
-                    // The search goes on for 60 columns the engineer can see, and stops at ten in a row that hold no
+                    // The search goes on along the row, however far (a sheet of sub-tables side by side has its
+                    // ratios two hundred columns from the forces), and stops at ten columns in a row that hold no
                     // formula. A hidden column is neither read nor counted, and a cell to type is no gap: the ratios
                     // of a table of reactions may sit past its columns of edge distances.
-                    int gap = 0, seen = 0;
-                    for (int col = dir > 0 ? b.Right + 1 : b.Left - 1; col >= 0 && col < 16384 && seen < 60 && gap < 10; col += dir)
+                    int gap = 0;
+                    for (int col = dir > 0 ? b.Right + 1 : b.Left - 1; col >= 0 && col < 16384 && gap < 10; col += dir)
                     {
                         if (ls.ColHidden(col)) continue;
-                        seen++;
                         TCell f = sheet.Get(b.Top, col);
                         if (f == null || !f.IsFormula)
                         {
@@ -635,6 +643,7 @@ namespace CalcFlow
         static string Above(TSheet sheet, LookSheet ls, TemplateLook look, Unit1 u, out string group, out string at)
         {
             group = ""; at = "";
+            _groupRow = -1; _groupCol = -1; _headTop = -1;
             string own = "";
             int row = u.R1 - 1;
             for (int step = 0; step < 3 && row >= 0; step++)
@@ -647,12 +656,87 @@ namespace CalcFlow
                 string t = Text(sheet.Get(r, c));
                 if (t.Length == 0) break;
                 bool across = m != null && m[3] > m[1];
-                if (own.Length == 0) { own = t; at = Xlsx.Ref(r, c); if (across) break; }
-                else if (Regex.IsMatch(own, @"^\(.{1,12}\)$") && !across) own = t + " " + own;
-                else { if (across) group = t; break; }
+                if (own.Length == 0) { own = t; at = Xlsx.Ref(r, c); _headTop = r; if (across) break; }
+                else if (Regex.IsMatch(own, @"^\(.{1,12}\)$") && !across) { own = t + " " + own; _headTop = r; }
+                else { if (across) { group = t; _groupRow = r; _groupCol = c; } break; }
                 row = r - 1;
             }
             return own;
+        }
+
+        // where the last Above read its group and the top of its heading (-1 none)
+        [ThreadStatic] static int _groupRow, _groupCol, _headTop;
+
+        // The title of a table to type: what the template calls the block as a whole ("Anchor positions" over
+        // "x (in)" and "y (in)"). It is looked for above the block's column headings:
+        //   - a cell merged over several columns, above any of the block's columns (Above found it as a group);
+        //   - else in the row above the headings (one blank row may lie between): a cell merged over several columns,
+        //     or the row's one text over the table (a title typed in one cell and left to run on).
+        // A row with several texts is another row of headings or something else: no title. So is a sentence.
+        // TitleWider: the title's cell also covers other cells to fill beside the block (the block is one part of
+        // what it names).
+        static void Title(TSheet sheet, LookSheet ls, TemplateLook look, MapBlock b)
+        {
+            var groups = b.Columns.Where(c => c.Group.Length > 0).ToList();
+            var distinct = groups.Select(c => c.Group).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (distinct.Count == 1)
+            {
+                b.Title = distinct[0];
+                int[] gm = ls.MergeAt(groups[0].GroupRow, groups[0].GroupCol);
+                b.TitleWider = gm != null && OtherInputs(ls, look, b, gm[1], gm[3]);
+                return;
+            }
+            if (distinct.Count > 1) { b.Title = string.Join(", ", distinct.ToArray()); return; }
+            var headed = b.Columns.Where(c => c.HeadTop >= 0).ToList();
+            if (headed.Count == 0) return;
+            int headTop = headed.Min(c => c.HeadTop), headRow = headed.Max(c => c.HeadTop);
+            // the table may begin left of the block: columns of labels or numbers under headings of their own
+            int left = b.Left;
+            for (int k = 0; k < 3 && left > 0; k++)
+            {
+                if (ls.ColHidden(left - 1)) break;
+                int[] hm = ls.MergeAt(headRow, left - 1);
+                if (Text(sheet.Get(hm == null ? headRow : hm[0], hm == null ? left - 1 : hm[1])).Length == 0) break;
+                left--;
+            }
+            int row = headTop - 1;
+            for (int tries = 0; tries < 2; tries++)
+            {
+                while (row >= 0 && ls.HiddenRows.Contains(row)) row--;
+                if (row < 0) return;
+                var seen = new HashSet<long>();
+                var texts = new List<int[]>();        // row, col of each text over the table (a merged cell once)
+                for (int col = left; col <= b.Right; col++)
+                {
+                    if (ls.ColHidden(col)) continue;
+                    int[] m = ls.MergeAt(row, col);
+                    int r = m == null ? row : m[0], c = m == null ? col : m[1];
+                    if (!seen.Add(TSheet.Key(r, c)) || IsInput(look.Fill(ls, r, c))) continue;
+                    if (Text(sheet.Get(r, c)).Length > 0) texts.Add(new[] { r, c });
+                }
+                if (texts.Count == 0) { row--; continue; }        // a blank row under the title
+                var across = texts.Where(x => { int[] m = ls.MergeAt(x[0], x[1]); return m != null && m[3] > m[1]; }).ToList();
+                int[] pick = across.Count == 1 ? across[0] : (texts.Count == 1 ? texts[0] : null);
+                if (pick == null) return;
+                string t = Text(sheet.Get(pick[0], pick[1]));
+                if (t.Length > 80 || Regex.IsMatch(t, @"[.!?]\s+\S")) return;        // a sentence is an instruction, not a title
+                b.Title = t.TrimEnd(':', ' ');
+                int[] pm = ls.MergeAt(pick[0], pick[1]);
+                b.TitleWider = pm != null && OtherInputs(ls, look, b, pm[1], pm[3]);
+                return;
+            }
+        }
+
+        // cells to fill on the block's rows, in the columns c1 to c2 outside the block
+        static bool OtherInputs(LookSheet ls, TemplateLook look, MapBlock b, int c1, int c2)
+        {
+            for (int c = c1; c <= c2; c++)
+            {
+                if ((c >= b.Left && c <= b.Right) || ls.ColHidden(c)) continue;
+                for (int r = b.Top; r <= b.Bottom; r++)
+                    if (IsInput(look.Fill(ls, r, c))) return true;
+            }
+            return false;
         }
 
         // the nearest text over a cell that is typed, not worked out ("" none within three rows)

@@ -1146,3 +1146,96 @@ Test 'a heading set right by hand, to what the template says for its cell, is th
     Assert-Equal $b.Sheet($bt).Text(5, $ci) 'Channel'
     Assert-Equal @($b.TableRows('tblConfigTemplates'))[0]['Left out cells'] ''
 }
+
+# ---- tables under a title, and results far along a table's rows (every name and number made up)
+$titledLib = Join-Path $dir 'titled-library'
+New-Item -ItemType Directory -Force -Path $titledLib | Out-Null
+$rail = New-Object CalcFlow.XOutSheet 'Rail'
+# a title merged over two lists that do not touch: each list is one part of what it names
+Merge $rail 'B2:E2' 'Post positions'; Put $rail 'B3' 'u (in)'; Put $rail 'D3' 'v (in)'
+Fill $rail 'B4' 'B6' $yellow; Fill $rail 'D4' 'D6' $yellow; Put $rail 'B4' 1.5 $yellow; Put $rail 'D4' 2 $yellow
+Put $rail 'I3' 'Governing ratio'; Put $rail 'J3' (New-Object CalcFlow.XFormula 'B4/10', '0.15')
+# a title typed in one cell and left to run on over the table
+Put $rail 'B9' 'Rail offsets'; Put $rail 'B10' 'a (in)'; Put $rail 'C10' 'b (in)'
+Fill $rail 'B11' 'C13' $yellow; Put $rail 'B11' 3 $yellow; Put $rail 'C11' 4 $yellow
+# a merged title, a blank row, then the headings; the table begins with a column of numbers
+Merge $rail 'A16:C16' 'Clip rows'; Put $rail 'A18' 'No.'; Put $rail 'B18' 's (in)'; Put $rail 'C18' 'g (in)'
+foreach ($i in 1..3) { Put $rail "A$(18 + $i)" $i }
+Fill $rail 'B19' 'C21' $yellow; Put $rail 'B19' 6 $yellow; Put $rail 'C19' 2.5 $yellow
+# a list of one column under a title
+Put $rail 'E24' 'Shim stack'; Put $rail 'E25' 't (in)'
+Fill $rail 'E26' 'E28' $yellow; Put $rail 'E26' 0.25 $yellow
+# no title: named by its headings; and a sentence over a table is no title
+Put $rail 'G31' 'p (in)'; Put $rail 'H31' 'q (in)'; Fill $rail 'G32' 'H34' $yellow; Put $rail 'G32' 1 $yellow; Put $rail 'H32' 2 $yellow
+Put $rail 'B37' 'Fill in one row for each stiffener. Leave the rest blank.'; Put $rail 'B38' 'w (in)'; Put $rail 'C38' 'h (in)'
+Fill $rail 'B39' 'C41' $yellow; Put $rail 'B39' 5 $yellow; Put $rail 'C39' 7 $yellow
+$railPath = Join-Path $titledLib 'Rail Check.xlsx'
+[CalcFlow.XlsxWriter]::Write($railPath, [CalcFlow.XOutSheet[]]@($rail), $null)
+# a table of forces with twenty sub-tables beside it, a blank column between each: the last is 80 columns away
+$strip = New-Object CalcFlow.XOutSheet 'Strip'
+$k = 0; foreach ($h in 'Node #', 'L/C', 'FX (kip)', 'FY (kip)', 'FZ (kip)') { Put $strip ([CalcFlow.Xlsx]::ColName($k) + '3') $h; $k++ }
+Fill $strip 'A4' 'E7' $yellow; Put $strip 'A4' 3 $yellow; Put $strip 'B4' 1 $yellow; Put $strip 'C4' 5 $yellow
+foreach ($t in 0..19) {
+    $c0 = 6 + 4 * $t; $a = [CalcFlow.Xlsx]::ColName($c0); $b1 = [CalcFlow.Xlsx]::ColName($c0 + 1); $c2 = [CalcFlow.Xlsx]::ColName($c0 + 2)
+    Merge $strip "${a}2:${c2}2" "Mode $($t + 1)"
+    Put $strip "${a}3" 'Demand'; Put $strip "${b1}3" 'Capacity'; Put $strip "${c2}3" 'Ratio'
+    foreach ($r in 4..7) {
+        Put $strip "$a$r" (New-Object CalcFlow.XFormula "IF(`$A$r=`"`",`"`",ABS(`$C$r)*$($t + 1))", '')
+        Put $strip "$b1$r" (New-Object CalcFlow.XFormula "40+$t", "$(40 + $t)")
+        Put $strip "$c2$r" (New-Object CalcFlow.XFormula "IF(`$A$r=`"`",`"`",$a$r/$b1$r)", '')
+    }
+}
+$stripPath = Join-Path $titledLib 'Strip Check.xlsx'
+[CalcFlow.XlsxWriter]::Write($stripPath, [CalcFlow.XOutSheet[]]@($strip), $null)
+$projTitled = Join-Path $dir 'proj-titled'
+$oTitled = Invoke-CfCli new -Out $projTitled -Anl $fixtureAnl -Templates $titledLib
+$titledExit = $LASTEXITCODE
+$wbTitled = Join-Path $projTitled 'CalcFlow.xlsx'
+$rl = 'T001 Rail-Check'; $sp = 'T002 Strip-Check'
+$railNames = 'Post positions: u (in) | Post positions: v (in) | Rail offsets | Clip rows | Shim stack: t (in) | p (in), q (in) | w (in), h (in)'
+
+Test 'a table to type is known by its title: a cell merged over it, a title typed in one cell, one with a blank row under it; a list of one column by its title and heading' {
+    $m = [CalcFlow.TemplateMap]::Read($railPath)
+    Assert-Equal (& $say $m) 'Rail!B4:B6 List | Rail!D4:D6 List | Rail!B11:C13 Table | Rail!B19:C21 Table | Rail!E26:E28 List | Rail!G32:H34 Table | Rail!B39:C41 Table'
+    Assert-Equal (@($m.Blocks | ForEach-Object { "$($_.Title)$(if ($_.TitleWider) { ' (wider)' })" }) -join ' | ') 'Post positions (wider) | Post positions (wider) | Rail offsets | Clip rows | Shim stack |  | ' 'no title for a table with nothing over its headings, nor from a sentence'
+}
+
+Test 'new: the tab names each table by its title, with its headings where the title names more than the block; the cell''s note says its columns' {
+    Assert-Equal $titledExit 0 ($oTitled -join "`n")
+    $b = [CalcFlow.Xlsx]::Read($wbTitled)
+    Assert-Equal (@((& $headsOf $b $rl) -split ' \| ' | ForEach-Object { ($_ -split '<')[0] }) -join ' | ') $railNames
+    $h = [CalcFlow.Harvest]::Run([string[]]@($railPath), $titledLib)
+    $tab = @([CalcFlow.ProjectBook]::Sheets($null, $h) | Where-Object { $_.Name -eq $rl })[0]
+    $v = @($tab.Validations | Where-Object { $_.PromptTitle -eq 'Rail offsets' -and $_.Sqref -like '*6:*' })[0]
+    Assert-Match $v.Prompt '^Template cell B11:C13\. A block of cells, typed here as one table: .* Its columns: a \(in\), b \(in\)\. Rows you do not give'
+    Assert-True ($v.Prompt.Length -le 255) "a note of $($v.Prompt.Length) characters"
+    Assert-Equal ([CalcFlow.XlsxCheck]::Tables($wbTitled) + [CalcFlow.XlsxCheck]::Validations($wbTitled)).Count 0
+}
+
+Test 'a workbook saved while a table was named by its headings: the column takes its title and keeps the table typed under it' {
+    $p = Join-Path $dir 'proj-titled-old'
+    Copy-Item -LiteralPath $projTitled -Destination $p -Recurse
+    $w = Join-Path $p 'CalcFlow.xlsx'
+    $b = [CalcFlow.Xlsx]::Read($w)
+    $col = Get-Col $b $rl 'Rail offsets' 5
+    $cs = $b.Sheet('Template Cells'); $cc = Get-Col $b 'Template Cells' 'Column' 2; $row = 0
+    for ($r = 2; $r -lt 40; $r++) { if ($cs.Text($r, 0) -eq $rl -and $cs.Text($r, 1) -eq 'Rail offsets') { $row = $r + 1 } }
+    Set-Cells $w @(@($rl, "${col}5", 'a (in), b (in)'), @('Template Cells', "$cc$row", 'a (in), b (in)'), @('Connection Lib', 'A3', 'RL-1'), @('Connection Lib', 'B3', $rl), @($rl, 'A6', 'RL-1'), @($rl, "${col}6", '1, 2; 3, 4'))
+    $o = Invoke-CfCli refresh -Workbook $w
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like "*tab ${rl}: column 'a (in), b (in)' is now 'Rail offsets' (cell Rail!B11:C13*" }).Count -eq 1) ($o -join "`n")
+    $b = [CalcFlow.Xlsx]::Read($w)
+    $ci = 0; $ri = 0; [void][CalcFlow.Xlsx]::ParseRef("$(Get-Col $b $rl 'Rail offsets' 5)1", [ref]$ci, [ref]$ri)
+    Assert-Equal $b.Sheet($rl).Text(5, $ci) '1, 2; 3, 4'
+}
+
+Test 'the results of a table are found however far along its rows; sub-tables with the same headings are told apart by their titles' {
+    $m = [CalcFlow.TemplateMap]::Read($stripPath)
+    $res = @($m.Blocks[0].Results)
+    Assert-Equal $res.Count 60 'three columns of each of the twenty sub-tables, a blank column between them'
+    Assert-Equal "$($res[-1].Cells)|$($res[-1].Heading)|$($res[-1].Group)" 'CG4|Ratio|Mode 20' 'the last is 80 columns from the table'
+    $rows = @([CalcFlow.Xlsx]::Read($wbTitled).TableRows('tblConfigOutputs') | Where-Object { $_['Template'] -eq $sp })
+    Assert-Equal $rows.Count 60
+    Assert-Equal "$($rows[0]['Result'])@$($rows[0]['Cell']) use=$($rows[0]['Use']) | $($rows[-1]['Result'])@$($rows[-1]['Cell']) use=$($rows[-1]['Use'])" 'Mode 1: Demand@G4 use= | Mode 20: Ratio@CG4 use=Y'
+    Assert-Equal (@($rows | Where-Object { $_['Use'] -eq 'Y' } | ForEach-Object { $_['Result'] }) -join ',') (@(1..20 | ForEach-Object { "Mode ${_}: Ratio" }) -join ',') 'each ratio column is a check of its own, named by its sub-table'
+}

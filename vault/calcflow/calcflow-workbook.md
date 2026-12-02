@@ -129,6 +129,17 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 >   - Only where every heading on the tab is one the tool wrote: a heading that was changed is not a deleted column, and the note says so. (A heading set right by hand, to what the template says for that cell, is the same column: nothing is said.)
 >   - Not for a column of the template's table (its place in the table is fixed; `Template's own value` leaves it alone), nor on a tab of beam ends.
 
+> [!info]- A table's title, and results far along its rows (2026-12-02)
+> From the engineer's next pass over their templates, changed on their word.
+> - **A table typed in one cell is known by its title** (`TemplateMap.Title`): what the template calls the block as a whole, over its column headings. Before, only a cell merged across several columns, right above the first column's heading, was taken, and a table was otherwise named by its headings. Now the title is:
+>   - a cell merged over several columns, above any of the block's columns, also with one blank row between;
+>   - else the one text in the row above the headings (a title typed in one cell and left to run on). A row with several texts is another row of headings, and a sentence is an instruction: neither is a title.
+> - **Its name on the tab:** the title. With the headings after it (`Title: x (in), y (in)`) where the title also covers other cells to fill (the block is one part of what it names), and for a list of one column. With no title, the headings joined, as before.
+> - **The cell's note says the table's columns,** so the order of the values typed in the cell is still said (as far as a note's 255 characters go).
+> - **A saved workbook:** the column takes its new name at Refresh config and keeps the table typed under it (known by its cell).
+> - **The results of a table the tool writes are found however far along its rows.** The search stopped 60 columns from the table; a sheet of sub-tables side by side has its ratios two hundred columns away. It now ends only after ten columns in a row with no formula (a hidden column and a cell to type are no gap). Every formula column is offered on Outputs; the ones that read as a ratio start with Use = Y.
+> - **Sub-tables with the same headings** (each has a "Ratio") are told apart by the title over the heading (`Breakout: Ratio`), and by the cell only where that still repeats. Rows already on Outputs keep their names.
+
 > [!info]- A label the template works out (2026-11-30)
 > In some templates the label of a result is itself a formula: the heading over a column of ratios names the failure mode that governs for the section typed. What it reads changes with the inputs, so it can neither name the result nor guard it by its text.
 > - **Guard:** such a label is guarded by its formula, written `formula: IF(...)` in the Label column of Outputs (the words in front keep Excel from taking it for a formula). `check` compares the formula in the template, so a template saved again while it shows another failure mode still passes, and a heading whose formula changed is refused (`GUARD_MOVED`). A label that is typed is guarded by its text, as before. Only results: the label of an input is typed.
