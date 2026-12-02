@@ -1190,10 +1190,8 @@ public class StressRecord : IComparable<StressRecord>, IEquatable<StressRecord>
 		LC = src.LC;
 		modelID = src.modelID;
 		Sf = src.Sf;
-		VonT = src.VonT;
-		VonB = src.VonB;
-		Top = src.Top;
-		Bot = src.Bot;
+		// (VonT, VonB, Top and Bot are not copied: a copy is made to be changed into another point's record, an
+		// interpolated or a combined one, and those values would still be the first point's)
 		State = src.State;
 		t = src.t;
 		S = src.S;
