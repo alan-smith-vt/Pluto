@@ -538,8 +538,14 @@ public abstract class AnlBlockParser
 			{
 				return len;
 			}
+			// (the line is passed over as before; a parser may look at it on the way)
+			OnSkippedLine(targetBuf, start, len);
 		}
 	}
+
+	// A line SkipToNextDataLine passes over: neither a data line nor a comment. Nothing is done with it here.
+	// AnlStressParser reads the principal stresses of the record before it from such lines (2026-12-02).
+	protected virtual void OnSkippedLine(byte[] buf, int start, int len) { }
 
 	// Stand-alone read single line helper
 	public int ReadNextLine(long endOffset, byte[] targetBuf)
@@ -727,8 +733,59 @@ public class AnlStressParser : AnlBlockParser
 	private CoordFrame _targetState;
 	private bool _progress;
 	private AnlSection _section;
+	// The record the last pair of lines was read into (null: the pair gave none). The "TOP :" and "BOTT:" lines
+	// that follow a pair are that record's own.
+	private StressRecord _last;
 
 	public AnlStressParser(string path) : base(path) { }
+
+	// Beside the eight values, STAAD prints each point's principal stresses on two lines:
+	//         TOP : SMAX=    1.23 SMIN=   -0.45 TMAX=    0.84 ANGLE=   12.3
+	//         BOTT: SMAX=    0.45 SMIN=   -1.23 TMAX=    0.84 ANGLE=   12.3
+	// They were passed over (they do not start with a number); they are kept on the record now. Each value is
+	// found by its name, so a number that fills its field up to the = sign still reads. true: it was such a line.
+	private bool TakePrincipal(byte[] buf, int start, int len)
+	{
+		if (_last == null || len - start < 5) return false;
+		byte b0 = (byte)(buf[start] | 0x20), b1 = (byte)(buf[start + 1] | 0x20), b2 = (byte)(buf[start + 2] | 0x20);
+		bool top = b0 == (byte)'t' && b1 == (byte)'o' && b2 == (byte)'p';
+		bool bot = b0 == (byte)'b' && b1 == (byte)'o' && b2 == (byte)'t';
+		if (!top && !bot) return false;
+		string line = Encoding.ASCII.GetString(buf, start, len - start).ToUpperInvariant();
+		string[] names = { "SMAX", "SMIN", "TMAX", "ANGLE" };
+		float[] v = { float.NaN, float.NaN, float.NaN, float.NaN };
+		bool any = false;
+		for (int k = 0; k < names.Length; k++)
+		{
+			int at = line.IndexOf(names[k], StringComparison.Ordinal);
+			if (at < 0) continue;
+			int i = at + names[k].Length;
+			while (i < line.Length && (line[i] == ' ' || line[i] == '=' || line[i] == '\t')) i++;
+			int j = i;
+			while (j < line.Length && (char.IsDigit(line[j]) || line[j] == '.' || line[j] == '-' || line[j] == '+' || ((line[j] == 'E') && j > i))) j++;
+			float val;
+			if (j > i && float.TryParse(line.Substring(i, j - i), NumberStyles.Float, CultureInfo.InvariantCulture, out val)) { v[k] = val; any = true; }
+		}
+		if (!any) return false;
+		// the three stresses in the record's own units; the angle stays in degrees
+		for (int k = 0; k < 3; k++)
+			if (!float.IsNaN(v[k])) v[k] = (float)UnitConvert.ToStress(v[k], _section.Force, _section.Length);
+		if (top) _last.Top = v; else _last.Bot = v;
+		return true;
+	}
+
+	protected override void OnSkippedLine(byte[] buf, int start, int len) { TakePrincipal(buf, start, len); }
+
+	// The one line after a pair, read as it always was (Trescat; in a joint table it may be a corner's "TOP :"
+	// line), and looked at before it is let go.
+	private void ReadLineAfterPair(long endOffset)
+	{
+		int len = ReadNextLine(endOffset, _lineBuf1);
+		if (len < 0) return;
+		int start = 0;
+		while (start < len && (_lineBuf1[start] == (byte)' ' || _lineBuf1[start] == (byte)'\t')) start++;
+		if (start < len) TakePrincipal(_lineBuf1, start, len);
+	}
 
 	public void ParseSection(AnlSection section, Dictionary<int, Element> elems, CoordFrame targetState, bool progress = true)
 	{
@@ -794,7 +851,7 @@ public class AnlStressParser : AnlBlockParser
 							isJoint: false);
 
 			// 3. Skip 1 line (Trescat)
-			SkipLines(1, endOffset);
+			ReadLineAfterPair(endOffset);
 		}
 	}
 
@@ -833,7 +890,7 @@ public class AnlStressParser : AnlBlockParser
 							isJoint: isJointLine);
 
 			// 3. Skip 1 line (Trescat)
-			SkipLines(1, endOffset);
+			ReadLineAfterPair(endOffset);
 		}
 	}
 
@@ -850,6 +907,7 @@ public class AnlStressParser : AnlBlockParser
 		// Row 2:  nid		VONT	VONTB	SX	SY	SXY		(1 int, 5 floats, skip first 2 floats)
 		// Row 3: TOP : SMAX ...							(skip line)
 
+		_last = null;
 		int n1 = ExtractFloats(buf1, 0, len1, _floatBuf);
 		string debug = Encoding.UTF8.GetString(buf1, 0, len1);
 		// Console.Error.WriteLine(debug);
@@ -889,6 +947,8 @@ public class AnlStressParser : AnlBlockParser
 			//_floatBuf = [	nid	~	~	Sx	Sy	Sxy]
 
 			rec.node = (int)_floatBuf[0]; //node id
+			rec.VonT = _floatBuf[1]; // VONT (was skipped)
+			rec.VonB = _floatBuf[2]; // VONB (was skipped)
 			rec.Sf[0] = _floatBuf[3]; // Sx
 			rec.Sf[3] = _floatBuf[4]; // Sy
 			rec.Sf[1] = _floatBuf[5]; // Sxy
@@ -943,12 +1003,16 @@ public class AnlStressParser : AnlBlockParser
 			//				0	1	2	3	4
 			//_floatBuf = [	~	~	Sx	Sy	Sxy]
 
+			rec.VonT = _floatBuf[0]; // VONT (was skipped)
+			rec.VonB = _floatBuf[1]; // VONB (was skipped)
 			rec.Sf[0] = _floatBuf[2]; // Sx
 			rec.Sf[3] = _floatBuf[3]; // Sy
 			rec.Sf[1] = _floatBuf[4]; // Sxy
 		}
 		//Mutate stress record in place to lb / inch units
 		UnitConvert.ConvertStressRecord(rec, _section.Force, _section.Length);
+		rec.VonT = (float)UnitConvert.ToStress(rec.VonT, _section.Force, _section.Length);
+		rec.VonB = (float)UnitConvert.ToStress(rec.VonB, _section.Force, _section.Length);
 		rec.AssignMatrices();           //update matrices with float[] values
 		rec.State = CoordFrame.Local;   //always local coordinates from STAAD
 		// Safer thickness lookup;
@@ -962,6 +1026,7 @@ public class AnlStressParser : AnlBlockParser
 				rec.TransformToReference(_elems);
 			}
 			Stresses.Add(rec);
+			_last = rec;
 		}
 		else
 		{
