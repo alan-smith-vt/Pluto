@@ -170,7 +170,7 @@ pull. `<dir>` is a folder outside the repo.
 
 ## Plate stress probe: `plate-stress-probe.std` (2026-12-02)
 
-For CalcFlow's plate models (a base plate template whose macro writes a STAAD model of the plate: `vault/decisions/2026-11-30-calcflow-plate-models.md`, increment 4). The largest plate stress of each model is to be read from its `.anl`, and the repo has no real layout of STAAD's element stress tables. This probe gives one.
+For CalcFlow's plate models (a base plate template whose macro writes a STAAD model of the plate: `vault/decisions/2026-11-30-calcflow-plate-models.md`, increment 4). The largest plate stresses of each model are read from its `.anl` by the original plate parser (`AnlStressParser`; `vault/arms/staad-plate-results.md`), which knows the layout of STAAD's element stress tables but has no real output in the repo to be tested on. This probe's `.anl` is to be that sample: it shows the parser takes this version's tables as they are, the `TOP :` / `BOTT:` lines included, which are kept since 2026-12-02. (An earlier wording here said the layout was not known. It was: it is in the parser.)
 
 A made-up steel plate of shell elements, 16 by 12 inches and 0.75 thick, on four pinned corners (the anchors), with a stub member in it where the loads come in. Built to show what a table's layout depends on:
 
