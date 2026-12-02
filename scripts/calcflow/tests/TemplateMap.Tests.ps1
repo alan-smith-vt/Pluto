@@ -1239,3 +1239,95 @@ Test 'the results of a table are found however far along its rows; sub-tables wi
     Assert-Equal "$($rows[0]['Result'])@$($rows[0]['Cell']) use=$($rows[0]['Use']) | $($rows[-1]['Result'])@$($rows[-1]['Cell']) use=$($rows[-1]['Use'])" 'Mode 1: Demand@G4 use= | Mode 20: Ratio@CG4 use=Y'
     Assert-Equal (@($rows | Where-Object { $_['Use'] -eq 'Y' } | ForEach-Object { $_['Result'] }) -join ',') (@(1..20 | ForEach-Object { "Mode ${_}: Ratio" }) -join ',') 'each ratio column is a check of its own, named by its sub-table'
 }
+
+# ---- the drop-downs of a template (every name and choice made up): a list typed into the validation, one taken
+# from a range of another sheet, one from a defined name, one longer than a validation holds, one with a comma in a
+# choice, one kept in the sheet's extension block, one worked out from another cell; and a column of a table of rows
+$pickLib = Join-Path $dir 'pick-library'
+New-Item -ItemType Directory -Force -Path $pickLib | Out-Null
+$pk = New-Object CalcFlow.XOutSheet 'Pick'
+$k = 2; foreach ($pair in @('Finish', 'Painted'), @('Bolt grade', 'G1'), @('Hole type', 'STD'), @('Shape', 'Shape-01 made up'), @('Detail', 'D1'), @('Edge', 'Sheared, rolled'), @('Coating', 'None')) {
+    Put $pk "A$k" $pair[0]; Put $pk "B$k" $pair[1] $yellow; $k++
+}
+Put $pk 'A10' 'Governing ratio'; Put $pk 'B10' (New-Object CalcFlow.XFormula 'LEN(B2)/100', '0.07')
+foreach ($pair in @('B2', '"Painted,Galvanized,Bare"'), @('B3', 'Choices!$A$2:$A$4'), @('B4', 'HoleTypes'), @('B5', 'Choices!$C$2:$C$41'), @('B6', 'INDIRECT($B$4)'), @('B7', 'Choices!$E$2:$E$3')) {
+    $v = New-Object CalcFlow.XValidation; $v.Sqref = $pair[0]; $v.List = $pair[1]; $v.Strict = $false; $pk.Validations.Add($v)
+}
+$ch = New-Object CalcFlow.XOutSheet 'Choices'
+Put $ch 'A1' 'Grades'; $k = 2; foreach ($x in 'G1', 'G2', 'G3') { Put $ch "A$k" $x; $k++ }
+Put $ch 'B1' 'Holes'; $k = 2; foreach ($x in 'STD', 'OVS', 'SSL', 'LSL') { Put $ch "B$k" $x; $k++ }
+Put $ch 'C1' 'Shapes'; foreach ($i in 1..40) { Put $ch "C$($i + 1)" ('Shape-{0:00} made up' -f $i) }
+Put $ch 'D1' 'Details of STD'; Put $ch 'D2' 'D1'; Put $ch 'D3' 'D2'
+Put $ch 'E1' 'Edges'; Put $ch 'E2' 'Sheared, rolled'; Put $ch 'E3' 'Gas cut'
+Put $ch 'F1' 'Coatings'; $k = 2; foreach ($x in 'None', 'Zinc', 'Epoxy') { Put $ch "F$k" $x; $k++ }
+$pickNames = New-Object 'System.Collections.Generic.Dictionary[string,string]'
+$pickNames['HoleTypes'] = 'Choices!$B$2:$B$5'; $pickNames['STD'] = 'Choices!$D$2:$D$3'
+$pickPath = Join-Path $pickLib 'Brace Pick.xlsx'
+[CalcFlow.XlsxWriter]::Write($pickPath, [CalcFlow.XOutSheet[]]@($pk, $ch), $pickNames)
+# as Excel keeps a validation whose list is on another sheet: in the sheet's extension block, its cells in an element
+Edit-ZipText $pickPath 'xl/worksheets/sheet1.xml' { param($x)
+    $x -replace '</worksheet>\s*$', ('<extLst><ext uri="{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main">' +
+        '<x14:dataValidations count="1" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1">' +
+        '<x14:formula1><xm:f>Choices!$F$2:$F$4</xm:f></x14:formula1><xm:sqref>B8</xm:sqref></x14:dataValidation></x14:dataValidations></ext></extLst></worksheet>') }
+# a table of rows the tool writes, with a drop-down on one of its columns
+$rp = New-Object CalcFlow.XOutSheet 'Rows'
+$k = 0; foreach ($h in 'Node #', 'L/C', 'FX (kip)', 'Stiffened?', 'Ratio') { Put $rp ([CalcFlow.Xlsx]::ColName($k) + '3') $h; $k++ }
+Fill $rp 'A4' 'D7' $yellow; Put $rp 'A4' 3 $yellow; Put $rp 'B4' 1 $yellow; Put $rp 'C4' 5 $yellow; Put $rp 'D4' 'Yes' $yellow
+foreach ($r in 4..7) { Put $rp "E$r" (New-Object CalcFlow.XFormula "IF(A$r=`"`",`"`",ABS(C$r)/IF(D$r=`"Yes`",40,25))", '') }
+$v = New-Object CalcFlow.XValidation; $v.Sqref = 'D4:D7'; $v.List = '"Yes,No"'; $v.Strict = $false; $rp.Validations.Add($v)
+[CalcFlow.XlsxWriter]::Write((Join-Path $pickLib 'Row Pick.xlsx'), [CalcFlow.XOutSheet[]]@($rp), $null)
+$projPick = Join-Path $dir 'proj-pick'
+$oPick = Invoke-CfCli new -Out $projPick -Anl $fixtureAnl -Templates $pickLib
+$pickExit = $LASTEXITCODE
+$bp = 'T001 Brace-Pick'; $rw = 'T002 Row-Pick'
+
+Test 'a template''s drop-downs are read as their choices: typed, from a range of another sheet, from a defined name, from the extension block; one worked out from another cell is said to depend on it' {
+    $b = [CalcFlow.TemplateBook]::Open($pickPath)
+    $s = $b.Sheet('Pick')
+    $of = { param($row) $dep = $null; $vals = $b.ListOf($s, $s.ValidationAt($row, 1), [ref]$dep); "$($vals -join ',')$(if ($dep) { " <- $dep" })" }
+    Assert-Equal (& $of 1) 'Painted,Galvanized,Bare'
+    Assert-Equal (& $of 2) 'G1,G2,G3'
+    Assert-Equal (& $of 3) 'STD,OVS,SSL,LSL'
+    Assert-Equal (@((& $of 4) -split ',').Count) 40
+    Assert-Equal (& $of 5) 'D1,D2 <- INDIRECT($B$4)' 'the choices as the template stands (its hole type is STD), and what they hang on'
+    Assert-Equal (& $of 6) 'Sheared, rolled,Gas cut'
+    Assert-Equal (& $of 7) 'None,Zinc,Epoxy' 'a validation of the extension block is matched to its cell'
+}
+
+Test 'the tab of a template has the template''s drop-downs: typed into the validation where they fit, else from the Lists tab; none where the list depends on another cell' {
+    Assert-Equal $pickExit 0 ($oPick -join "`n")
+    $h = [CalcFlow.Harvest]::Run([string[]]@(Get-ChildItem -LiteralPath $pickLib -Filter '*.xlsx' | Sort-Object Name | ForEach-Object { $_.FullName }), $pickLib)
+    $tabs = @{}; foreach ($t in [CalcFlow.ProjectBook]::Sheets($null, $h)) { $tabs[$t.Name] = $t }
+    $list = { param($tab, $col) $v = @($tabs[$tab].Validations | Where-Object { $_.PromptTitle -eq $col -and $_.Sqref -match '^[A-Z]+[36]:' })[0]; if ($v) { $v.List } else { '(no note)' } }
+    Assert-Equal (& $list $bp 'Finish') '"Painted,Galvanized,Bare"'
+    Assert-Equal (& $list $bp 'Bolt grade') '"G1,G2,G3"'
+    Assert-Equal (& $list $bp 'Hole type') '"STD,OVS,SSL,LSL"'
+    Assert-Equal (& $list $bp 'Shape') "'Lists'!`$A`$3:`$A`$42" 'forty choices are more than a validation holds'
+    Assert-Equal (& $list $bp 'Edge') "'Lists'!`$B`$3:`$B`$4" 'a comma in a choice'
+    Assert-Equal (& $list $bp 'Coating') '"None,Zinc,Epoxy"'
+    Assert-Equal (& $list $bp 'Detail') '' 'no drop-down: its list depends on the hole type'
+    $dv = @($tabs[$bp].Validations | Where-Object { $_.PromptTitle -eq 'Detail' -and $_.Sqref -match '^[A-Z]+6:' })[0]
+    Assert-Match $dv.Prompt '^Template cell B6\. Type the mark''s value: in the template its list depends on other cells \(INDIRECT\(\$B\$4\)\), so there is no drop-down here\. As the template stands: D1, D2\.'
+    Assert-True ($dv.Prompt.Length -le 255) "a note of $($dv.Prompt.Length) characters"
+    # the Lists tab: a column a list, under a heading that says who uses it
+    $ls = $tabs['Lists']
+    Assert-Equal "$($ls.Rows[1][0].Value)|$($ls.Rows[2][0].Value)|$($ls.Rows[41][0].Value)|$($ls.Rows[2][1].Value)|$($ls.Rows[3][1].Value)" "List 1, first used by ${bp}: Shape|Shape-01 made up|Shape-40 made up|Sheared, rolled|Gas cut"
+    Assert-Equal @($tabs.Keys | Where-Object { $_ -eq 'Lists' }).Count 1
+    # a column of the template's table: on the template's tab (its Source may be Typed here) and on the tab of beam ends
+    Assert-Equal (& $list $rw 'Stiffened?') '"Yes,No"'
+    Assert-Equal (& $list "$rw ends" 'Stiffened?') '"Yes,No"'
+    # the written workbook keeps Excel's rules, and its last tab is the lists
+    $wbPick = Join-Path $projPick 'CalcFlow.xlsx'
+    Assert-Equal ([CalcFlow.XlsxCheck]::Tables($wbPick) + [CalcFlow.XlsxCheck]::Validations($wbPick)).Count 0
+    Assert-Equal @([CalcFlow.Xlsx]::Read($wbPick).Sheets | ForEach-Object { $_.Name })[-1] 'Lists'
+    $cells = @([CalcFlow.Xlsx]::Read($wbPick).TableRows('tblTemplateCells') | Where-Object { $_['Template'] -eq $bp -and $_['Column'] -eq 'Bolt grade' })[0]
+    Assert-Equal "$($cells['Kind'])|$($cells['List'])" 'list|G1,G2,G3'
+}
+
+Test 'a refresh keeps the Lists tab its own; a project with no such list has none' {
+    $o = Invoke-CfCli refresh -Workbook (Join-Path $projPick 'CalcFlow.xlsx')
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like "*is not one of CalcFlow's*" }).Count -eq 0) ($o -join "`n")
+    Assert-Equal @([CalcFlow.Xlsx]::Read((Join-Path $projPick 'CalcFlow.xlsx')).Sheets | ForEach-Object { $_.Name })[-1] 'Lists'
+    Assert-True ($null -eq [CalcFlow.Xlsx]::Read($wbPlate).Sheet('Lists')) 'the plate project''s one list is typed into its validation'
+}

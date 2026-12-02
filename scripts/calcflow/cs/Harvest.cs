@@ -272,6 +272,10 @@ namespace CalcFlow
                         if (f == null || f == "-" || f.Length == 0) f = LoadTable.Typed(named1);
                         var lc = new LoadColumn();
                         lc.Offset = t.Fields.Count; lc.Field = f; lc.Heading = c.Heading; lc.Unit = c.Unit; lc.Example = c.Example; lc.LabelCell = c.LabelCell;
+                        // (a column of the table whose cells have a drop-down)
+                        TValidation lv = s.ValidationAt(block.Top, c.Col);
+                        string ldep;
+                        if (lv != null && lv.Type == "list") { List<string> lvals = b.ListOf(s, lv, out ldep); if (ldep == null) lc.List = string.Join("\n", lvals.ToArray()); }
                         t.Columns.Add(lc);
                         t.Fields.Add(f);
                         for (int k = 1; k < c.Width; k++) t.Fields.Add("-");
@@ -371,7 +375,17 @@ namespace CalcFlow
             d["Required"] = (c == null || c.IsEmpty) ? "N" : "Y";
             d["Example"] = Tidy(c);
             d["Kind"] = v != null && v.Type == "list" ? "list" : (c == null || c.IsEmpty ? "blank" : (c.IsNumber ? "number" : (c.Type == "b" ? "boolean" : "text")));
-            d["List"] = v != null && v.Type == "list" ? v.Formula1.Trim('"') : "";
+            // a cell with a drop-down: its choices as values (ListValues, a line each), for the same drop-down on
+            // the template's tab. One whose list is worked out from other cells has none there: ListDepends says why
+            d["List"] = "";
+            if (v != null && v.Type == "list")
+            {
+                string depends;
+                List<string> choices = b.ListOf(s, v, out depends);
+                d["List"] = string.Join(",", choices.ToArray());
+                d["ListValues"] = depends == null ? string.Join("\n", choices.ToArray()) : "";
+                d["ListDepends"] = depends ?? "";
+            }
             d["Found"] = why + (name != null ? " (" + Xlsx.Ref(row, col) + ")" : "");
             return d;
         }

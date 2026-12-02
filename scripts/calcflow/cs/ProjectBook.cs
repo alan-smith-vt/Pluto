@@ -37,6 +37,7 @@ namespace CalcFlow
     {
         public int Offset;
         public string Field = "", Heading = "", Unit = "", Example = "", LabelCell = "";
+        public string List = "";        // the choices of its cells' drop-down in the template, a line each ("" none)
     }
 
     public sealed class LoadTable
@@ -155,7 +156,7 @@ namespace CalcFlow
     {
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         public const string ModelConfig = "Model Config", ConnectionLib = "Connection Lib", TemplatesTab = "Templates", CellsTab = "Template Cells",
-            OutputsTab = "Outputs", SignMaps = "Sign Maps", LoadCases = "Load Cases", SheetsTab = "Template Sheets", ModelsTab = "Models";
+            OutputsTab = "Outputs", SignMaps = "Sign Maps", LoadCases = "Load Cases", SheetsTab = "Template Sheets", ModelsTab = "Models", ListsTab = "Lists";
         public const int SourceRow = 1, UnitRow = 2, ValueRow = 3, HeaderRow = 4, FirstMarkRow = 5;     // of a schedule tab, 0-based
 
         public const string Typed = "Typed here", Own = "Template's own value";
@@ -242,7 +243,7 @@ namespace CalcFlow
         static readonly string[] OutputCols = { "Template", "Use", "Check", "Kind", "Expect", "Per row", "Result", "Sheet", "Cell", "Label cell", "Label", "File" };
         static readonly string[] CaseCols = { "LC", "Title", "Kind", "Use", "Basis" };
         static readonly string[] SheetCols = { "File", "Sheet", "Inputs", "Results", "On tab", "Says" };
-        static readonly string[] Reserved = { "Start", ModelConfig, ConnectionLib, TemplatesTab, SheetsTab, CellsTab, OutputsTab, SignMaps, LoadCases, ModelsTab };
+        static readonly string[] Reserved = { "Start", ModelConfig, ConnectionLib, TemplatesTab, SheetsTab, CellsTab, OutputsTab, SignMaps, LoadCases, ModelsTab, ListsTab };
         static readonly string[] ModelsCols = { "Connection", "Template", "Filled-in copy", "Save the model as", "Full path to paste", "Folder", "Note" };
 
         // what the Template Sheets tab of a written workbook counts, in one line ("" when it lists nothing)
@@ -349,6 +350,7 @@ namespace CalcFlow
             // in the saved workbook.
             var origOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             _renamed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            _lists = new List<KeyValuePair<string, List<string>>>();
             int nextId = 1, numberedNow = 0;
             foreach (var t in oldTemplates) { Match m = Regex.Match(V(t, "ID"), @"^T(\d+)$"); if (m.Success) nextId = Math.Max(nextId, int.Parse(m.Groups[1].Value, Inv) + 1); }
             var idsSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -571,6 +573,7 @@ namespace CalcFlow
                             var c = Row("Template", name, "Column", col, "Sheet", V(i, "Sheet"), "Cell", V(i, "Cell"), "Label cell", V(i, "GuardCell"), "Label", V(i, "GuardText"),
                                 "Unit", V(i, "Unit"), "Kind", V(i, "Kind"), "List", V(i, "List"), "Template value", V(i, "Example"), "Formula", V(i, "Formula"));
                             c["Description"] = V(i, "Description");      // (for the cell's note; not a column of Template Cells)
+                            c["ListValues"] = V(i, "ListValues"); c["ListDepends"] = V(i, "ListDepends");     // (for its drop-down)
                             cols.Add(c); cells.Add(c);
                             // a cell that holds a formula, offered since the workbook was saved: said once
                             if (kept != null && wasOn.Count > 0 && V(i, "Formula").Length > 0 && !wasOn.Any(x => Same(V(x, "Sheet"), V(i, "Sheet")) && Same(V(x, "Cell"), V(i, "Cell"))))
@@ -630,7 +633,8 @@ namespace CalcFlow
                                 if (force && fu.Length == 0) fu = unit;
                                 if (moment && mu.Length == 0) mu = unit;
                                 var crow = Row("Template", name, "Column", col, "Sheet", sheet, "Cell", at1, "Label cell", tcol.LabelCell, "Label", tcol.Heading,
-                                    "Unit", unit, "Kind", LoadKind, "List", "", "Template value", tcol.Example);
+                                    "Unit", unit, "Kind", LoadKind, "List", tcol.List.Replace("\n", ","), "Template value", tcol.Example);
+                                crow["ListValues"] = tcol.List;
                                 cells.Add(crow);
                                 var shown = new Dictionary<string, string>(crow, StringComparer.OrdinalIgnoreCase);
                                 shown["Source"] = source;
@@ -832,6 +836,13 @@ namespace CalcFlow
                     c => (c == "Beam" || c == "End") ? ColumnKind.Key : (c == "Node" || c == "Connection") ? ColumnKind.Reference : ColumnKind.Input);
                 foreach (string c in new[] { "Beam", "Node" }) WorkbookTables.Numbers(es, Array.IndexOf(ecols, c), "0");
                 es.FreezeCols = 2;
+                // (a column of the template's table whose cells have a drop-down keeps it here)
+                for (int c = EndCols.Length; c < ecols.Length; c++)
+                {
+                    var from = cells.FirstOrDefault(x => Same(V(x, "Template"), tname) && V(x, "Kind") == LoadKind && Same(LoadTable.Typed(V(x, "Column")).Trim('[', ']', ' '), ecols[c]));
+                    string list = from == null ? null : ListFormula(V(from, "ListValues"), tname + ": " + ecols[c]);
+                    if (list != null) Validate(es, Xlsx.ColName(c) + "3:" + Xlsx.ColName(c) + "2000", list, false);
+                }
                 for (int c = 0; c < ecols.Length; c++)
                     Hints.Column(es, c, 1, 2, ecols[c], c < EndCols.Length
                         ? "The beam end this row is for, and its mark, as Model Config has them. Written by the tool: Refresh config lists the beam ends again."
@@ -1015,6 +1026,7 @@ namespace CalcFlow
             Hints.Table(lc, "tblConfigCases", CaseCols);
             Needs.LoadCases(lc, Array.IndexOf(CaseCols, "Use"));
             sheets.Add(lc);
+            if (_lists.Count > 0) sheets.Add(ListsSheet());
             return sheets;
         }
 
@@ -1311,9 +1323,9 @@ namespace CalcFlow
             Validate(s, "A" + (FirstMarkRow + 1) + ":A2000", "'" + ConnectionLib + "'!$A$3:$A$2000", false);
             for (int i = 0; i < cols.Count; i++)
             {
-                string list = V(cols[i], "List");
-                if (list.Length > 0 && list.Length < 250 && list.IndexOf('"') < 0)
-                    Validate(s, Xlsx.ColName(i + 1) + (FirstMarkRow + 1) + ":" + Xlsx.ColName(i + 1) + "2000", "\"" + list + "\"", false);
+                // the drop-down the cell has in the template (any value is still taken: a blank keeps the template's own)
+                string list = ListFormula(V(cols[i], "ListValues"), name + ": " + V(cols[i], "Column"));
+                if (list != null) Validate(s, Xlsx.ColName(i + 1) + (FirstMarkRow + 1) + ":" + Xlsx.ColName(i + 1) + "2000", list, false);
                 s.Width(i + 1, Math.Min(30, Math.Max(V(cols[i], "Kind") == LoadKind ? 20 : 12, V(cols[i], "Column").Length + 3)));      // wide enough for "Typed per beam end"
             }
             s.Width(0, 18);
@@ -1332,12 +1344,67 @@ namespace CalcFlow
                 string hint = cell.Length == 0 ? "No longer an input of the template. Move its values to the column they belong in, then delete this column."
                     : V(c, "Kind") == LoadKind ? where.Replace("Template cell", "A column of the template's table, from cell") + "Filled on each beam end's row as Source (row 2) says. Type here only when Source is " + Typed + ": the mark's value, written on every row of its table."
                     : V(c, "Kind") == "table" ? TableHint(where, V(c, "Description"))
+                    : V(c, "ListDepends").Length > 0 ? DependsHint(where, V(c, "ListDepends"), V(c, "List"))
                     : where + "The mark's value for this input, used when Source (row 2) is " + Typed + ". Blank = the template's own value" + (own.Length > 0 && own.Length <= 40 ? " (" + own + ")" : "") + ". " + Blank + " = empty the cell.";
                 Hints.Column(s, i + 1, HeaderRow, FirstMarkRow, V(c, "Column"), hint);
             }
             // what a cell still needs, or that it is not read, as the Source row and the marks are chosen
             Needs.Template(s, name, cols.Select(c => V(c, "Kind") == LoadKind).ToList());
             return s;
+        }
+
+        // The drop-downs of a workbook whose choices do not fit a validation: used by -> its choices, in the order met.
+        // Sheets writes them as the Lists tab, a column each (ListsSheet).
+        [ThreadStatic] static List<KeyValuePair<string, List<string>>> _lists;
+
+        // The choices of a drop-down (a line each) as Excel takes them: typed into the validation where they fit
+        // (255 characters, no comma or quote in a choice), else a column of the Lists tab. null: no choices.
+        static string ListFormula(string values, string usedBy)
+        {
+            var vals = (values ?? "").Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0).Distinct().ToList();
+            if (vals.Count == 0) return null;
+            string typed = "\"" + string.Join(",", vals.ToArray()) + "\"";
+            if (typed.Length <= 255 && !vals.Any(x => x.IndexOf(',') >= 0 || x.IndexOf('"') >= 0)) return typed;
+            if (_lists == null) return null;
+            int k = _lists.FindIndex(l => l.Value.SequenceEqual(vals));
+            if (k < 0) { _lists.Add(new KeyValuePair<string, List<string>>(usedBy, vals)); k = _lists.Count - 1; }
+            string col = Xlsx.ColName(k);
+            return "'" + ListsTab + "'!$" + col + "$3:$" + col + "$" + I(2 + vals.Count);
+        }
+
+        static XOutSheet ListsSheet()
+        {
+            var s = new XOutSheet(ListsTab);
+            s.Add(new XCell("The choices of the drop-downs that do not fit in a cell's validation (more than 255 characters, or a comma in a choice): one column a list, as read from the templates. Written by the tool at every Refresh config; nothing here is read back.", Palette.Note()));
+            var head = new object[_lists.Count];
+            for (int k = 0; k < _lists.Count; k++) head[k] = new XCell(Xlsx.TableHeading("List " + I(k + 1) + ", first used by " + _lists[k].Key), Palette.Header(ColumnKind.Reference));
+            s.Add(head);
+            int rows = _lists.Max(l => l.Value.Count);
+            var grey = Palette.Data(ColumnKind.Reference);
+            for (int r = 0; r < rows; r++)
+            {
+                var cells = new object[_lists.Count];
+                for (int k = 0; k < _lists.Count; k++) cells[k] = r < _lists[k].Value.Count ? new XCell(CellValue(_lists[k].Value[r]), grey) : null;
+                s.Add(cells);
+            }
+            for (int k = 0; k < _lists.Count; k++) s.Width(k, 34);
+            s.FreezeRows = 2;
+            return s;
+        }
+
+        // the note of an input whose drop-down in the template is worked out from other cells: typed here, with the
+        // choices as the template stands, as far as a note's 255 characters go
+        static string DependsHint(string where, string formula, string choices)
+        {
+            string f = formula.Length > 40 ? formula.Substring(0, 37) + "..." : formula;
+            string head = where + "Type the mark's value: in the template its list depends on other cells (" + f + "), so there is no drop-down here.";
+            string tail = " Blank = the template's own value.";
+            const string mid = " As the template stands: ";
+            int room = 255 - head.Length - tail.Length - mid.Length - 1;
+            if (choices.Length == 0 || room < 12) return head + tail;
+            string c = choices.Replace(",", ", ");
+            if (c.Length > room) c = c.Substring(0, room - 3).TrimEnd(',', ' ') + "...";
+            return head + mid + c + "." + tail;
         }
 
         // the note of a block typed as one table: how it is typed and, as far as a note's 255 characters go, its columns
