@@ -1,0 +1,71 @@
+STAAD SPACE
+START JOB INFORMATION
+ENGINEER DATE 02-Dec-26
+JOB NAME PLATE STRESS PROBE
+END JOB INFORMATION
+* Pluto probe: a small made-up plate of shell elements, printed with the element stress commands, so the reader of
+* a plate model's results can be written against the real layout of each table. Nothing here is from a project.
+* Run it in STAAD.Pro as it is and send back the .anl (see README.md beside this file, "Plate stress probe").
+INPUT WIDTH 79
+UNIT INCHES KIP
+JOINT COORDINATES
+* a plate of 16 by 12 in the XZ plane (Y is up), a joint every 4
+1 0 0 0; 2 4 0 0; 3 8 0 0; 4 12 0 0; 5 16 0 0
+6 0 0 4; 7 4 0 4; 8 8 0 4; 9 12 0 4; 10 16 0 4
+11 0 0 8; 12 4 0 8; 13 8 0 8; 14 12 0 8; 15 16 0 8
+16 0 0 12; 17 4 0 12; 18 8 0 12; 19 12 0 12; 20 16 0 12
+* the top of a stub that stands on the plate
+101 8 6 4
+MEMBER INCIDENCES
+* a model of a plate may hold members too: one stub, where the loads come in
+1001 8 101
+ELEMENT INCIDENCES SHELL
+* quadrilaterals, their corners in the order that puts the top face up (+Y)
+1 1 6 7 2; 2 2 7 8 3; 3 3 8 9 4; 4 4 9 10 5
+5 6 11 12 7; 6 7 12 13 8; 7 8 13 14 9; 8 9 14 15 10
+9 11 16 17 12; 10 12 17 18 13
+* an element with a six-digit number (the column widths)
+123456 13 18 19 14
+* two triangles in the last corner (three corners in the joint stress table)
+201 14 19 20; 202 14 20 15
+DEFINE MATERIAL START
+ISOTROPIC STEEL
+E 29000
+POISSON 0.3
+DENSITY 0.000283
+ALPHA 6.5e-06
+DAMP 0.03
+END DEFINE MATERIAL
+MEMBER PROPERTY AMERICAN
+1001 PRIS YD 4 ZD 4
+ELEMENT PROPERTY
+1 TO 10 201 202 123456 THICKNESS 0.75
+CONSTANTS
+MATERIAL STEEL ALL
+SUPPORTS
+* the anchors: the four corners of the plate
+1 5 16 20 PINNED
+LOAD 1 LOADTYPE None TITLE DOWN AND SHEAR
+JOINT LOAD
+101 FY -10 FX 2
+LOAD 2 LOADTYPE None TITLE UPLIFT AND MOMENT
+JOINT LOAD
+101 FY 6 MZ 30
+LOAD COMB 3 1.2 DOWN + 1.0 UPLIFT
+1 1.2 2 1.0
+PERFORM ANALYSIS
+* ==== 1: the reactions at the anchors
+PRINT SUPPORT REACTION
+* ==== 2: the stresses at the centre of every element, every case (long enough for page breaks)
+PRINT ELEMENT STRESSES ALL
+* ==== 3: the same for a list of elements
+PRINT ELEMENT STRESSES LIST 1 10 201 123456
+* ==== 4: the stresses at the corners of a quadrilateral, a triangle and the six-digit element
+PRINT ELEMENT JOINT STRESSES LIST 1 201 123456
+* ==== 5: one case only
+LOAD LIST 3
+PRINT ELEMENT STRESSES ALL
+* ==== 6: under other units (how the table says its unit)
+UNIT MMS NEWTON
+PRINT ELEMENT STRESSES LIST 1 201
+FINISH
