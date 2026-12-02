@@ -41,6 +41,7 @@ public sealed class PlateStressRow
 public sealed class PlateStressResult
 {
     public string Source = "";
+    public bool PlateModel = true;                                 // false: the file's input echo has no shell elements
     public int Joints, Elements;
     public int CentreRecords, CornerRecords;                       // records read from the two tables
     public readonly List<string> Tables = new List<string>();      // the stress print commands found, in the file's order
@@ -68,8 +69,10 @@ public static class AnlPlateReader
         AnlSection elemSection = sections.Find(s => s.Name.ToUpper().Contains("ELEMENT INCIDENCES"));
         if (nodeSection == null || elemSection == null)
         {
+            // the sections are found by the commands the file echoes: a model whose echo is switched off reads the same
+            r.PlateModel = elemSection != null;
             r.Problems.Add(elemSection == null
-                ? "the file has no shell elements (no ELEMENT INCIDENCES in its input echo): it is not a plate model"
+                ? "the file has no shell elements (no ELEMENT INCIDENCES in its input echo): it is not a plate model, or its input is not echoed"
                 : "the file has no JOINT COORDINATES in its input echo");
             return r;
         }
