@@ -235,8 +235,8 @@ namespace CalcFlow
             int row = -1, col = -1;
             string type = null, fKind = null, fSi = null, fRef = null;
             int style = 0;
-            bool inCell = false, inV = false, inT = false, inF = false, hasF = false, inSheetData = false, inValidation = false, inFormula1 = false;
-            var v = new StringBuilder(); var t = new StringBuilder(); var f = new StringBuilder(); var f1 = new StringBuilder();
+            bool inCell = false, inV = false, inT = false, inF = false, hasF = false, inSheetData = false, inValidation = false, inFormula1 = false, inSqref = false;
+            var v = new StringBuilder(); var t = new StringBuilder(); var f = new StringBuilder(); var f1 = new StringBuilder(); var sq = new StringBuilder();
             TValidation curVal = null;
             using (XmlReader xr = Xlsx.Xml(e))
                 while (xr.Read())
@@ -284,6 +284,9 @@ namespace CalcFlow
                                 if (!inValidation) sheet.Validations.Add(curVal);
                                 break;
                             case "formula1": if (inValidation && !xr.IsEmptyElement) { inFormula1 = true; f1.Length = 0; } break;
+                            // (a validation kept in the sheet's extension block, as Excel keeps one whose list is on
+                            // another sheet, names its cells in a child element, not in an attribute)
+                            case "sqref": if (inValidation && !xr.IsEmptyElement) { inSqref = true; sq.Length = 0; } break;
                         }
                     }
                     else if (xr.NodeType == XmlNodeType.Text || xr.NodeType == XmlNodeType.CDATA || xr.NodeType == XmlNodeType.Whitespace || xr.NodeType == XmlNodeType.SignificantWhitespace)
@@ -292,6 +295,7 @@ namespace CalcFlow
                         else if (inT) t.Append(xr.Value);
                         else if (inF) f.Append(xr.Value);
                         else if (inFormula1) f1.Append(xr.Value);
+                        else if (inSqref) sq.Append(xr.Value);
                     }
                     else if (xr.NodeType == XmlNodeType.EndElement)
                     {
@@ -302,6 +306,7 @@ namespace CalcFlow
                             case "t": inT = false; break;
                             case "f": inF = false; break;
                             case "formula1": inFormula1 = false; if (curVal != null) curVal.Formula1 = f1.ToString(); break;
+                            case "sqref": if (inSqref) { inSqref = false; if (curVal != null && curVal.Sqref.Length == 0) curVal.Sqref = sq.ToString().Trim(); } break;
                             case "dataValidation": inValidation = false; if (curVal != null) sheet.Validations.Add(curVal); curVal = null; break;
                             case "c":
                                 if (inCell)
@@ -421,6 +426,75 @@ namespace CalcFlow
         }
 
         // a cell's text as a person reads it ("" for empty or missing)
+        // The choices of a list validation, as values. Excel takes a list typed into the validation ("Yes,No"), a
+        // range of cells on any sheet, or a defined name that is one. Anything else (INDIRECT of another cell,
+        // OFFSET ...) is a list worked out from the workbook's values: depends is then its formula, and the choices
+        // are the ones it gives as the template stands, where that can be read (none else).
+        public List<string> ListOf(TSheet s, TValidation v, out string depends)
+        {
+            depends = null;
+            var vals = new List<string>();
+            string f = (v == null ? "" : v.Formula1 ?? "").Trim();
+            if (f.StartsWith("=", StringComparison.Ordinal)) f = f.Substring(1).Trim();
+            if (f.Length == 0) return vals;
+            if (f.Length >= 2 && f[0] == '"' && f[f.Length - 1] == '"')
+            {
+                foreach (string one in f.Substring(1, f.Length - 2).Replace("\"\"", "\"").Split(','))
+                    if (one.Trim().Length > 0 && !vals.Contains(one.Trim())) vals.Add(one.Trim());
+                return vals;
+            }
+            if (RangeValues(s, f, vals)) return vals;
+            bool word = Regex.IsMatch(f, @"^[A-Za-z_\\][A-Za-z0-9_.\\]*$");
+            TName n = word ? Name(f, s.Name) : null;
+            if (n != null && RangeValues(s, n.RefersTo, vals)) return vals;
+            // worked out from the workbook: INDIRECT of a text typed in the formula always names the same list;
+            // INDIRECT of a cell names the list of that cell's value, which is the template's and not a mark's
+            depends = f;
+            Match ind = Regex.Match(f, @"^INDIRECT\(\s*(?:""([^""]+)""|(\$?[A-Za-z]{1,3}\$?\d+))\s*\)$", RegexOptions.IgnoreCase);
+            if (!ind.Success) return vals;
+            string target = ind.Groups[1].Success ? ind.Groups[1].Value : null;
+            bool fixedText = target != null;
+            if (target == null)
+            {
+                int c, r;
+                if (Xlsx.ParseRef(ind.Groups[2].Value.Replace("$", ""), out c, out r)) target = TextOf(s, r, c);
+            }
+            if (!string.IsNullOrEmpty(target) && !RangeValues(s, target, vals))
+            {
+                TName tn = Regex.IsMatch(target, @"^[A-Za-z_\\][A-Za-z0-9_.\\]*$") ? Name(target, s.Name) : null;
+                if (tn != null) RangeValues(s, tn.RefersTo, vals);
+            }
+            if (fixedText && vals.Count > 0) depends = null;
+            return vals;
+        }
+
+        // the values of a range's cells ("$Z$1:$Z$9", "Lists!$A$2:$A$40", "='Shape list'!$B$3:$B$90"), blanks and
+        // repeats left out; false: the text is not a range of this workbook
+        bool RangeValues(TSheet from, string text, List<string> into)
+        {
+            string t = (text ?? "").Trim();
+            if (t.StartsWith("=", StringComparison.Ordinal)) t = t.Substring(1).Trim();
+            Match m = Regex.Match(t, @"^(?:(?:'((?:[^']|'')+)'|([^'!(),]+))!)?\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?$");
+            if (!m.Success) return false;
+            TSheet s = m.Groups[1].Success ? Sheet(m.Groups[1].Value.Replace("''", "'")) : (m.Groups[2].Success ? Sheet(m.Groups[2].Value.Trim()) : from);
+            if (s == null) return false;
+            int c0, r0, c1, r1;
+            if (!Xlsx.ParseRef(m.Groups[3].Value + m.Groups[4].Value, out c0, out r0) || r0 < 0) return false;
+            c1 = c0; r1 = r0;
+            if (m.Groups[5].Success && (!Xlsx.ParseRef(m.Groups[5].Value + m.Groups[6].Value, out c1, out r1) || r1 < r0 || c1 < c0)) return false;
+            if ((long)(r1 - r0 + 1) * (c1 - c0 + 1) > 5000) return false;
+            for (int r = r0; r <= r1; r++)
+                for (int c = c0; c <= c1; c++)
+                {
+                    TCell x = s.Get(r, c);
+                    if (x == null || x.Value.Trim().Length == 0) continue;
+                    double d;
+                    string one = x.IsNumber && double.TryParse(x.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out d) ? d.ToString("R", CultureInfo.InvariantCulture) : x.Value.Trim();
+                    if (!into.Contains(one)) into.Add(one);
+                }
+            return true;
+        }
+
         public static string TextOf(TSheet s, int row, int col)
         {
             TCell c = s == null ? null : s.Get(row, col);
