@@ -8,14 +8,24 @@
 // says, for every such calc, where those files go and how they stand:
 //   the .std   Missing | Out of date (the calc ran again after the model was written) | Up to date
 //   the .anl   Missing | Out of date (the model was written again after its analysis)  | Up to date
-// and what to do next, in words. Nothing here runs a macro or STAAD.
+// and what to do next, in words. Nothing here runs a macro: writing the model stays the engineer's, since the
+// template's macro asks where to save.
+//
+// Staad runs STAAD's engine on the models that wait for it, one at a time, as Bentley's help gives the command
+// ("STAAD Engine Command Line Syntax"):
+//   "<install>\STAAD\SProStaad\SProStaad.exe" STAAD "<model>.std" /s
+// in the model's folder. The engine runs without the program's window and writes <model>.anl beside the model;
+// /s closes the engine's own window at the end. Each run has a deadline, and its results are read for STAAD's
+// closing line and for its error and warning lines.
 // C# 5 (Windows PowerShell 5.1 Add-Type, warnings are errors).
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace CalcFlow
 {
@@ -26,7 +36,10 @@ namespace CalcFlow
         public string Copy = "";            // the filled-in copy the model is written from (full path; "" not there yet)
         public string StdName = "", Std = "", Anl = "";       // the model's name, its full path, its results' full path
         public string StdState = "", AnlState = "", Next = "";
+        public string AnlSays = "";         // how STAAD's results end ("" no results): ended normally, 0 errors, 2 warnings
         public bool Waiting { get { return Next.Length > 0; } }
+        // the model is written and its results are missing or older than it: STAAD is what it waits for
+        public bool NeedsStaad { get { return StdState == Models.Current && (AnlState == Models.Missing || AnlState == Models.Old); } }
     }
 
     public static class Models
@@ -114,7 +127,13 @@ namespace CalcFlow
                     m.StdState = Current;
                     if (anl == null) { m.AnlState = Missing; m.Next = "Run " + m.StdName + " in STAAD (its results are read from " + Path.GetFileName(m.Anl) + " beside it)"; }
                     else if (File.GetLastWriteTimeUtc(anl) < File.GetLastWriteTimeUtc(std)) { m.AnlState = Old; m.Next = "The model was written again after its analysis: run " + m.StdName + " in STAAD again"; }
-                    else m.AnlState = Current;
+                    else
+                    {
+                        m.AnlState = Current;
+                        AnlVerdict says = Staad.Verdict(anl);
+                        m.AnlSays = says.Text;
+                        if (!says.Ok) m.Next = "STAAD's results (" + Path.GetFileName(anl) + ") " + (says.Ended ? "hold " + says.Errors.ToString(CultureInfo.InvariantCulture) + " error(s)" : "do not reach their end") + ": look at the model, write it again, and run it";
+                    }
                 }
             }
             if (make && rows.Count > 0) Directory.CreateDirectory(dir);
@@ -136,6 +155,165 @@ namespace CalcFlow
                 File.Copy(src, dst, true);
                 File.SetLastWriteTimeUtc(dst, File.GetLastWriteTimeUtc(src));
             }
+        }
+    }
+
+    // how a STAAD output file ends
+    public sealed class AnlVerdict
+    {
+        public bool Ended;
+        public int Errors, Warnings;
+        public bool Ok { get { return Ended && Errors == 0; } }
+        public string Text
+        {
+            get
+            {
+                return (Ended ? "ended normally" : "did not reach its end") + ", " + Errors.ToString(CultureInfo.InvariantCulture) + (Errors == 1 ? " error" : " errors") +
+                    ", " + Warnings.ToString(CultureInfo.InvariantCulture) + (Warnings == 1 ? " warning" : " warnings");
+            }
+        }
+    }
+
+    public sealed class StaadResult
+    {
+        public ModelRow Model;
+        public bool Ok;
+        public string Message = "";
+        public double Seconds;
+    }
+
+    public static class Staad
+    {
+        public const string Engine = "SProStaad.exe";
+
+        static readonly Regex Flag = new Regex(@"^\s*\*+\s*(ERROR|WARNING)", RegexOptions.IgnoreCase);
+
+        // STAAD's closing line, and its lines that start with stars and ERROR or WARNING
+        public static AnlVerdict Verdict(string anl)
+        {
+            var v = new AnlVerdict();
+            foreach (string line in File.ReadLines(anl))
+            {
+                if (line.IndexOf("END OF THE STAAD", StringComparison.OrdinalIgnoreCase) >= 0) { v.Ended = true; continue; }
+                Match m = Flag.Match(line);
+                if (!m.Success) continue;
+                if (char.ToUpperInvariant(m.Groups[1].Value[0]) == 'E') v.Errors++; else v.Warnings++;
+            }
+            return v;
+        }
+
+        // The engine to run. given: the path on the Start tab (the engine itself, or a folder it is under); blank:
+        // looked for where STAAD.Pro installs, the newest. "" when there is none.
+        public static string Find(string given)
+        {
+            string g = (given ?? "").Trim().Trim('"');
+            if (g.Length > 0)
+            {
+                if (File.Exists(g)) return Path.GetFullPath(g);
+                if (!Directory.Exists(g)) return "";
+                return Newest(SafeFiles(g, Engine, true));
+            }
+            var found = new List<string>();
+            var roots = new List<string>();
+            foreach (string name in new[] { "ProgramW6432", "ProgramFiles", "ProgramFiles(x86)" })
+            {
+                string root = Environment.GetEnvironmentVariable(name);
+                if (!string.IsNullOrEmpty(root) && !roots.Contains(root, StringComparer.OrdinalIgnoreCase)) roots.Add(root);
+            }
+            foreach (string root in roots)
+            {
+                string eng = Path.Combine(Path.Combine(root, "Bentley"), "Engineering");
+                if (!Directory.Exists(eng)) continue;
+                foreach (string d in SafeDirs(eng, "STAAD.Pro*"))
+                    found.AddRange(SafeFiles(d, Engine, true));
+            }
+            return Newest(found);
+        }
+
+        static string Newest(IEnumerable<string> files)
+        {
+            return files.OrderByDescending(f => File.GetLastWriteTimeUtc(f)).FirstOrDefault() ?? "";
+        }
+
+        static string[] SafeDirs(string dir, string pattern)
+        {
+            try { return Directory.GetDirectories(dir, pattern); }
+            catch (IOException) { return new string[0]; }
+            catch (UnauthorizedAccessException) { return new string[0]; }
+        }
+
+        static string[] SafeFiles(string dir, string pattern, bool deep)
+        {
+            try { return Directory.GetFiles(dir, pattern, deep ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly); }
+            catch (IOException) { return new string[0]; }
+            catch (UnauthorizedAccessException) { return new string[0]; }
+        }
+
+        // STAAD on each model, one at a time, in the model's folder. options: what follows the model's name ("/s").
+        // A run that has not ended after timeoutSeconds is stopped. log: a line a model, as it ends.
+        public static List<StaadResult> Run(string program, string options, IList<ModelRow> models, int timeoutSeconds, Action<string> log)
+        {
+            var list = new List<StaadResult>();
+            Progress.Begin("staad", "Running STAAD", models.Count);
+            foreach (ModelRow m in models)
+            {
+                Progress.Next("staad", m.StdName);
+                StaadResult r = One(program, options, m, timeoutSeconds);
+                list.Add(r);
+                if (log != null) log((r.Ok ? "ok       " : "failed   ") + m.StdName + ": " + r.Message + " (" + r.Seconds.ToString("0", CultureInfo.InvariantCulture) + " s)");
+            }
+            Progress.End("staad");
+            return list;
+        }
+
+        static StaadResult One(string program, string options, ModelRow m, int timeoutSeconds)
+        {
+            var r = new StaadResult();
+            r.Model = m;
+            var clock = Stopwatch.StartNew();
+            string dir = Path.GetDirectoryName(m.Std), name = Path.GetFileName(m.Std);
+            DateTime before = File.GetLastWriteTimeUtc(m.Std);
+            try
+            {
+                var psi = new ProcessStartInfo();
+                psi.FileName = program;
+                psi.Arguments = "STAAD \"" + name + "\"" + (string.IsNullOrEmpty(options) ? "" : " " + options.Trim());
+                psi.WorkingDirectory = dir;
+                psi.UseShellExecute = false;
+                using (Process p = Process.Start(psi))
+                {
+                    if (!p.WaitForExit(Math.Max(1, timeoutSeconds) * 1000))
+                    {
+                        try { p.Kill(); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }
+                        r.Message = "STAAD had not ended after " + Span(timeoutSeconds) + " and was stopped";
+                        r.Seconds = clock.Elapsed.TotalSeconds;
+                        return r;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                r.Message = "STAAD could not be started (" + program + "): " + ex.Message;
+                r.Seconds = clock.Elapsed.TotalSeconds;
+                return r;
+            }
+            r.Seconds = clock.Elapsed.TotalSeconds;
+            string anl = Directory.GetFiles(dir).FirstOrDefault(f => string.Equals(Path.GetFileName(f), Path.ChangeExtension(name, ".anl"), StringComparison.OrdinalIgnoreCase));
+            if (anl == null || File.GetLastWriteTimeUtc(anl) < before)
+            {
+                r.Message = "STAAD ended and wrote no results (" + Path.ChangeExtension(name, ".anl") + " is " + (anl == null ? "not there" : "older than the model") + ")";
+                return r;
+            }
+            m.Anl = anl;
+            AnlVerdict v = Verdict(anl);
+            r.Ok = v.Ok;
+            r.Message = v.Text;
+            return r;
+        }
+
+        static string Span(int seconds)
+        {
+            return seconds >= 120 ? (seconds / 60).ToString(CultureInfo.InvariantCulture) + " minutes" : seconds.ToString(CultureInfo.InvariantCulture) + " seconds";
         }
     }
 }

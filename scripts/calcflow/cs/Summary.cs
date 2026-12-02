@@ -294,12 +294,12 @@ namespace CalcFlow
             // Models: only where a template makes one
             if (r.Models.Count > 0)
             {
-                var mcols = new[] { "Connection", "Calc", "Template", "Filled-in copy", "Model file", ".std", ".anl", "Next step" };
+                var mcols = new[] { "Connection", "Calc", "Template", "Filled-in copy", "Model file", ".std", ".anl", "STAAD says", "Next step" };
                 var mrows = r.Models.Select(m =>
                 {
                     var d = Row();
                     d["Connection"] = m.Mark; d["Calc"] = m.Calc; d["Template"] = m.Template; d["Filled-in copy"] = m.Copy.Length > 0 ? Path.GetFileName(m.Copy) : "";
-                    d["Model file"] = m.StdName; d[".std"] = m.StdState; d[".anl"] = m.AnlState; d["Next step"] = m.Next;
+                    d["Model file"] = m.StdName; d[".std"] = m.StdState; d[".anl"] = m.AnlState; d["STAAD says"] = m.AnlSays; d["Next step"] = m.Next;
                     return d;
                 }).ToList();
                 XOutSheet ms = WorkbookTables.Sheet("Models", "tblSummaryModels", mcols, mrows,
@@ -312,7 +312,7 @@ namespace CalcFlow
                     Palette.Highlight(ms, range, Models.Missing, Palette.Caution);
                     Palette.Highlight(ms, range, Models.Old, Palette.Redo);
                 }
-                ms.Width(Array.IndexOf(mcols, "Filled-in copy"), 40); ms.Width(Array.IndexOf(mcols, "Model file"), 40); ms.Width(Array.IndexOf(mcols, "Next step"), 90);
+                ms.Width(Array.IndexOf(mcols, "Filled-in copy"), 40); ms.Width(Array.IndexOf(mcols, "Model file"), 40); ms.Width(Array.IndexOf(mcols, "Next step"), 90); ms.Width(Array.IndexOf(mcols, "STAAD says"), 38);
                 sheets.Add(ms);
             }
 
