@@ -168,3 +168,45 @@ pull. `<dir>` is a folder outside the repo.
 | The merge from SAP's own export | `round4_fromsap.std` is `round4.std` as STAAD reads it | **all but `LOAD 5`'s LOADTYPE**, which SAP set from its patterns; fixed with `DesTypeOpt="User Spec"`, to confirm at the next import |
 | STAAD's own save of carried commands, load numbers and envelopes | step 7 reads exactly | **yes** |
 
+## Plate stress probe: `plate-stress-probe.std` (2026-12-02)
+
+For CalcFlow's plate models (a base plate template whose macro writes a STAAD model of the plate: `vault/decisions/2026-11-30-calcflow-plate-models.md`, increment 4). The largest plate stress of each model is to be read from its `.anl`, and the repo has no real layout of STAAD's element stress tables. This probe gives one.
+
+A made-up steel plate of shell elements, 16 by 12 inches and 0.75 thick, on four pinned corners (the anchors), with a stub member in it where the loads come in. Built to show what a table's layout depends on:
+
+- element numbers of one, two and six digits (the column widths);
+- thirteen elements under three load cases, long enough for page breaks inside a table;
+- two triangles among the quadrilaterals (three corners in the joint stress table);
+- two primary cases and a combination, and a `LOAD LIST` before one of the prints;
+- a member besides the elements, as a real model may have;
+- the same table under `UNIT INCHES KIP` and `UNIT MMS NEWTON` (how a table says its unit).
+
+It prints, after `PERFORM ANALYSIS`:
+
+```
+PRINT SUPPORT REACTION
+PRINT ELEMENT STRESSES ALL
+PRINT ELEMENT STRESSES LIST 1 10 201 123456
+PRINT ELEMENT JOINT STRESSES LIST 1 201 123456
+LOAD LIST 3
+PRINT ELEMENT STRESSES ALL
+UNIT MMS NEWTON
+PRINT ELEMENT STRESSES LIST 1 201
+```
+
+What is wanted from each model, per the engineer (2026-12-02): the largest von Mises stress (top and bottom), the principal stresses, and the bending moments per unit width, each with its element and load case.
+
+### Running it (production machine)
+
+1. Open `plate-stress-probe.std` in STAAD.Pro and run the analysis. (CalcFlow's `Run STAAD` is not needed for this.)
+   - If STAAD stops at a line, note the line and what STAAD says: that is a finding. Everything printed before it is still good.
+2. Open the `.anl` in a text editor and **remove what names the licensee or the machine**, and nothing else:
+   - the banner on the first page: the line naming who the program is licensed to;
+   - any line with a folder path (the input file's path).
+
+   Replace each with `<removed>` so the line count stays the same.
+3. Save it beside the probe as `plate-stress-probe.anl`, commit it and push.
+4. **From one real plate model** written by a template's macro: the lines of its `.std` from `PERFORM ANALYSIS` to `FINISH`. They are output commands and name no project; say them in the chat, they are not for this repo. The reader has to read what the real models print:
+   - if they print element stresses with other commands than the probe's (another list, `AT`, element forces), add those lines to the probe before `FINISH` and run it again;
+   - if they print no element stresses at all, say so: the tool would then have to add a print command to a model before it runs STAAD.
+
