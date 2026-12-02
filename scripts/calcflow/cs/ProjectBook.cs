@@ -570,6 +570,7 @@ namespace CalcFlow
                             if (V(i, "Source").Length > 0) _sources[name + "\n" + col] = V(i, "Source");
                             var c = Row("Template", name, "Column", col, "Sheet", V(i, "Sheet"), "Cell", V(i, "Cell"), "Label cell", V(i, "GuardCell"), "Label", V(i, "GuardText"),
                                 "Unit", V(i, "Unit"), "Kind", V(i, "Kind"), "List", V(i, "List"), "Template value", V(i, "Example"), "Formula", V(i, "Formula"));
+                            c["Description"] = V(i, "Description");      // (for the cell's note; not a column of Template Cells)
                             cols.Add(c); cells.Add(c);
                             // a cell that holds a formula, offered since the workbook was saved: said once
                             if (kept != null && wasOn.Count > 0 && V(i, "Formula").Length > 0 && !wasOn.Any(x => Same(V(x, "Sheet"), V(i, "Sheet")) && Same(V(x, "Cell"), V(i, "Cell"))))
@@ -1330,13 +1331,28 @@ namespace CalcFlow
                 string where = cell.Length == 0 ? "" : "Template cell " + (V(c, "Sheet").Length == 0 || Same(V(c, "Sheet"), sheet) ? "" : "'" + V(c, "Sheet") + "'!") + cell + ". ";
                 string hint = cell.Length == 0 ? "No longer an input of the template. Move its values to the column they belong in, then delete this column."
                     : V(c, "Kind") == LoadKind ? where.Replace("Template cell", "A column of the template's table, from cell") + "Filled on each beam end's row as Source (row 2) says. Type here only when Source is " + Typed + ": the mark's value, written on every row of its table."
-                    : V(c, "Kind") == "table" ? where + "A block of cells, typed here as one table: rows separated by ; and values by , such as 2, 2; 2, 10. Rows you do not give are emptied. Blank = the template's own block."
+                    : V(c, "Kind") == "table" ? TableHint(where, V(c, "Description"))
                     : where + "The mark's value for this input, used when Source (row 2) is " + Typed + ". Blank = the template's own value" + (own.Length > 0 && own.Length <= 40 ? " (" + own + ")" : "") + ". " + Blank + " = empty the cell.";
                 Hints.Column(s, i + 1, HeaderRow, FirstMarkRow, V(c, "Column"), hint);
             }
             // what a cell still needs, or that it is not read, as the Source row and the marks are chosen
             Needs.Template(s, name, cols.Select(c => V(c, "Kind") == LoadKind).ToList());
             return s;
+        }
+
+        // the note of a block typed as one table: how it is typed and, as far as a note's 255 characters go, its columns
+        // (desc: "a block of 6 rows: x (in), y (in)", as harvest describes it)
+        static string TableHint(string where, string desc)
+        {
+            string head = where + "A block of cells, typed here as one table: rows separated by ; and values by , such as 2, 2; 2, 10.";
+            string tail = " Rows you do not give are emptied. Blank = the template's own block.";
+            int k = (desc ?? "").IndexOf(": ", StringComparison.Ordinal);
+            string names = k > 0 && desc.StartsWith("a block of ", StringComparison.Ordinal) ? desc.Substring(k + 2).Trim() : "";
+            const string mid = " Its columns: ";
+            int room = 255 - head.Length - tail.Length - mid.Length - 1;
+            if (names.Length == 0 || room < 12) return head + tail;
+            if (names.Length > room) names = names.Substring(0, room - 3).TrimEnd(',', ' ') + "...";
+            return head + mid + names + "." + tail;
         }
 
         // ---- the live check of the force units, for the Start tab: one row per template tab. Formula counts the force
