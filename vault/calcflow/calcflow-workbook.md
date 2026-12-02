@@ -98,7 +98,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **One calc per calc sheet.** A file's calcs come from which sheet reads which, also when a sheet has a load table: two sheets that do not read one another are two templates, each with its own inputs, load table and results. (A file with a load table used to be one calc: each of its tabs listed the results of every sheet, all in use, and carried the other sheets' typed inputs.) A saved workbook's result rows that belong to another calc sheet are taken off at the next Refresh config, with a note. Linking a related sheet by hand is not built.
 > - **A sheet named with a space at its end.** Sheet names are held without such spaces and a sheet is found by either name. Before, a load table on such a sheet was read and then lost (Load table at blank, the table's columns not on the tab).
 
-> [!info]- A base plate workbook that writes a STAAD model (two of four increments built)
+> [!info]- A base plate workbook that writes a STAAD model (three of four increments built)
 > The decisions and the whole process are in [[vault/decisions/2026-11-30-calcflow-plate-models|2026-11-30-calcflow-plate-models]]. Built so far: such a workbook runs as an ordinary calc (2026-11-30), and the project lists its models and says what waits for each (2026-12-01).
 > - **Its tab is the sheet with the table of forces.** A calc's load table is said on the Templates row, at a cell of the row's own sheet. Where the table sits on a sheet that another sheet of the calc reads (the anchor checks, read by the sheet that sets up the model), that sheet is made the calc's main sheet, and the inputs of the others are carried on its tab. Only where no other calc reads the table's sheet.
 > - **`Makes a model`** on Templates (Y or blank): proposed as Y for a macro workbook with a sheet named for STAAD. Such a template:
@@ -113,7 +113,15 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 >   - the next step in words: write the model from the copy, or run it in STAAD.
 > - **A new revision of the frame model** with the mark's inputs unchanged carries the `.std` and `.anl` with the filled-in copy, each with the time it had.
 > - **A template that makes a model but has no table of load rows** gives a calc, and a model, for each beam end: the summary lists each, and the workbook's tab says so on the mark's row.
-> - **Not built yet:** running STAAD from the tool, the plate's largest stress.
+> - **Running STAAD (2026-12-02).** The engine is run as Bentley's help gives it ("STAAD Engine Command Line Syntax"): `"<install>\STAAD\SProStaad\SProStaad.exe" STAAD "<model>.std" /s`, in the model's folder. It runs without the program's window and writes the `.anl` beside the model.
+>   - **Which models:** the ones that are written and have no results yet, or results older than the model. A model that still waits for its macro is left, and said.
+>   - **Start tab:** `Run STAAD` (Manual to start with, or Automatic), `STAAD program` (the engine's full path, or the installation's folder; blank: looked for under `Program Files\Bentley\Engineering`, the newest) and `STAAD options` (`/s`; `/h` runs hidden).
+>   - **Manual:** the launcher `Run STAAD.cmd` (verb `staad`), with its step on the Start tab; both are there once a template makes a model. It works from the last Run calcs.
+>   - **Automatic:** Run calcs does the same after the calcs, also when no calc is due. `calcs` hands the three settings to the run, which is a process of its own and does not read the workbook.
+>   - **One model at a time,** each with 30 minutes (`-StaadSeconds`); a run that has not ended is stopped and said to have failed.
+>   - **How a run ended** is read from the `.anl`: STAAD's closing line, and its lines of stars with ERROR or WARNING. The run says it, and the summary's `Models` tab has it in `STAAD says`, also for a model run by hand. Results that hold an error or do not reach their end keep the model on the list of what waits.
+>   - **Not tried on a real STAAD:** whether this command runs on the engineer's version with no window to answer (a licence, a first run), and what the engine leaves behind on a model with errors. That is why the setting starts as Manual.
+> - **Not built yet:** the plate's largest stress.
 
 > [!info]- What the first plate templates showed (2026-12-01)
 > Four things the engineer's own templates brought out, each changed on their word.

@@ -159,17 +159,24 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   ([[vault/decisions/2026-11-30-calcflow-plate-models|2026-11-30-calcflow-plate-models]]); increment 1 of 4 is built
   (the workbook as an ordinary calc, `Makes a model` on Templates) and worked on the user's own plate templates.
   Increment 2 is built (2026-12-01): a `Models` tab in the workbook, the folder `STD Models`, and the state of each
-  model's `.std` and `.anl` said by every run and listed in the summary. Still to come: 3 (run STAAD: its command is
-  to be found on their machine) and 4 (the largest plate stress: a plate `.anl` layout is needed).
+  model's `.std` and `.anl` said by every run and listed in the summary. Increment 3 is built (2026-12-02): STAAD
+  is run on the models that are written (`Run STAAD` = Manual or Automatic on Start, the `staad` verb and its
+  launcher), by Bentley's documented engine command; **no real STAAD has run from it yet**. Still to come: 4 (the
+  largest plate stress: a plate `.anl` layout is needed).
 - **What the user's plate templates showed (2026-12-01),** mended on their word: no label is read from a hidden
   row or column; a table's results are found past its typed, blank and hidden columns; a cell with the input fill
   that holds a formula is offered greyed and typed over only when its Source says so; a column deleted from a
   template's tab stays deleted (`Left out cells` on Templates).
 - **A bar for each long step** of `new`, Refresh config, Check and Run calcs (2026-12-01), drawn only on a console.
-- **To learn from the user's run:** the bars in Windows' console (the run step is a child process and draws only if
-  it has the console); the four templates that showed the misses; the `Models` tab and one `.std` saved under the
-  name it gives.
-- **Next:** what that run shows; increment 3; a way to link a related calc sheet by hand; section dimensions looked
+  The user's run of these worked (the bars in Windows' console too).
+- **From that run (2026-12-02),** mended on their word: a table typed in one cell is named by the title over its
+  headings; a load table's results are found however far along its rows, sub-tables told apart by their titles; a
+  cell with a drop-down in its template has the same drop-down on the tab (a long list on the `Lists` tab; none,
+  with a note, where the list depends on another cell).
+- **To learn from the user's run:** the tables' names, the DCR rows and the drop-downs on their templates; and
+  STAAD from the `Run STAAD` launcher on one model: that the engine's command runs with no window to answer, and
+  how its `.anl` ends.
+- **Next:** what that run shows; increment 4; a way to link a related calc sheet by hand; section dimensions looked
   up from the shape.
 
-Last sessions: [[vault/handoffs/handoff-2026-12-01|handoff-2026-12-01]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-30|handoff-2026-11-30]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-25|handoff-2026-11-25]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-24b|handoff-2026-11-24b]] (STAAD results in the viewer), [[vault/handoffs/handoff-2026-11-24|handoff-2026-11-24]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-23|handoff-2026-11-23]] (`pipestress`).
+Last sessions: [[vault/handoffs/handoff-2026-12-02|handoff-2026-12-02]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-01|handoff-2026-12-01]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-30|handoff-2026-11-30]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-25|handoff-2026-11-25]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-24b|handoff-2026-11-24b]] (STAAD results in the viewer), [[vault/handoffs/handoff-2026-11-24|handoff-2026-11-24]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-23|handoff-2026-11-23]] (`pipestress`).

@@ -37,6 +37,10 @@ namespace CalcFlow
 
         public const string CheckLauncher = "Check.cmd", RunLauncher = "Run calcs.cmd", RefreshLauncher = "Refresh config.cmd";
         public const string TemplatesSetting = "Templates folder", LimitSetting = "DCR limit", FillSetting = "Input fill";
+        // STAAD on the models written from filled-in copies (cs/Models.cs): by hand, or by Run calcs; its engine; what
+        // follows the model's name on its command line
+        public const string StaadLauncher = "Run STAAD.cmd";
+        public const string RunStaadSetting = "Run STAAD", StaadProgramSetting = "STAAD program", StaadOptionsSetting = "STAAD options";
 
         // the workbook and its launchers in dir; script: the full path of CalcFlow.ps1. pkg (the model read from the
         // .anl) fills Model Config and Load Cases, harvest (the templates learned) the schedule tabs; either may be
@@ -51,13 +55,14 @@ namespace CalcFlow
             var settings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             settings[TemplatesSetting] = templatesDir ?? "";
             settings[FillSetting] = string.Join(", ", Harvest.InputFills.ToArray());
-            var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs)) };
+            bool models = tabs.Any(x => x.Name == ProjectBook.ModelsTab);
+            var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models) };
             sheets.AddRange(tabs);
             Progress.Begin("write", "Writing the workbook", sheets.Count);
             XlsxWriter.Write(wb, sheets, null);
             Progress.End("write");
             var files = new List<string> { wb };
-            files.AddRange(WriteLaunchers(dir, script));
+            files.AddRange(WriteLaunchers(dir, script, models));
             return files.ToArray();
         }
 
@@ -76,7 +81,8 @@ namespace CalcFlow
             Dictionary<string, string> settings = Settings(workbook);
             List<XOutSheet> tabs = ProjectBook.Sheets(pkg, harvest, old, templatesDir ?? "", res.Notes);
             Progress.End("tabs");
-            var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs)) };
+            bool models = tabs.Any(x => x.Name == ProjectBook.ModelsTab);
+            var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models) };
             sheets.AddRange(tabs);
             var mine = new HashSet<string>(sheets.Select(s => s.Name), StringComparer.OrdinalIgnoreCase);
             foreach (XSheet s in old.Sheets)
@@ -88,12 +94,31 @@ namespace CalcFlow
             res.Backup = Path.Combine(dir, Path.GetFileNameWithoutExtension(workbook) + " (before refresh " + DateTime.Now.ToString("yyyy-MM-dd HHmmss", System.Globalization.CultureInfo.InvariantCulture) + ").xlsx");
             File.Move(workbook, res.Backup);
             File.Move(tmp, workbook);
-            if (!string.IsNullOrEmpty(script)) WriteLaunchers(dir, script);
+            if (!string.IsNullOrEmpty(script)) WriteLaunchers(dir, script, models);
             return res;
         }
 
         // the launchers again (a moved repo: their path to CalcFlow.ps1 is the one at write time)
         public static string[] WriteLaunchers(string dir, string script)
+        {
+            // (the launcher for STAAD is written where the workbook lists models)
+            bool models = false;
+            try { string wb = Path.Combine(dir, FileName); models = File.Exists(wb) && Xlsx.Read(wb, 2).Sheet(ProjectBook.ModelsTab) != null; }
+            catch (IOException) { }
+            return WriteLaunchers(dir, script, models);
+        }
+
+        // models: a template of the workbook makes a STAAD model, so there is a launcher to run STAAD on them
+        public static string[] WriteLaunchers(string dir, string script, bool models)
+        {
+            var list = new List<string>(Four(dir, script));
+            if (models)
+                list.Add(WriteLauncher(dir, StaadLauncher, LauncherText(script, "staad", "Run STAAD",
+                    new[] { "Runs STAAD on each model that is written and has no results yet, or older ones,", "and says how each run ended. The models are the .std files in FilledInCalcs, STD Models." })));
+            return list.ToArray();
+        }
+
+        static string[] Four(string dir, string script)
         {
             return new[]
             {
@@ -110,7 +135,7 @@ namespace CalcFlow
 
         // settings: the values of tblStart to write (a new workbook: the templates folder; a refresh: what was saved).
         // checks: the template tabs whose force units the tab watches
-        static XOutSheet StartSheet(Dictionary<string, string> settings, List<ProjectBook.UnitCheck> checks)
+        static XOutSheet StartSheet(Dictionary<string, string> settings, List<ProjectBook.UnitCheck> checks, bool models)
         {
             Func<string, string, string> saved = (k, d) => { string v; return settings != null && settings.TryGetValue(k, out v) && v != null ? v : d; };
             var s = new XOutSheet("Start");
@@ -144,6 +169,12 @@ namespace CalcFlow
             const string refresh = "When something changed: the model has new beams or load cases, a template was added to the templates folder or its cells moved, or you gave a template's Input cells or Result cells on the Templates tab. Rebuilds this workbook around what you have filled in: nothing typed is lost, and the workbook as it was is kept beside it. The window asks you to save and close this workbook, and opens it again when it is done.";
             s.Add(new XCell("When needed", step), go(RefreshLauncher, "Refresh config"), new XCell(refresh, body));
             s.RowHeights[s.Rows.Count - 1] = 66;
+            if (models)
+            {
+                // a template of this workbook writes a STAAD model from its filled-in copy
+                s.Add(new XCell("Models", step), go(StaadLauncher, "Run STAAD"), new XCell("For a template that writes a STAAD model. After Run calcs, write each model from its filled-in copy with the template's macro (the " + ProjectBook.ModelsTab + " tab says where and under what name). Run STAAD then analyses every model that is written and has no results yet, and says how each run ended. With " + RunStaadSetting + " = Automatic below, Run calcs does this too." + blocked, body));
+                s.RowHeights[s.Rows.Count - 1] = 66;
+            }
             s.Add();
             int top = s.Rows.Count;
             s.Add(new XCell("Setting", Palette.Header(ColumnKind.Key)), new XCell("Value", Palette.Header(ColumnKind.Input)), new XCell("Notes", Palette.Header(ColumnKind.Reference)));
@@ -157,8 +188,14 @@ namespace CalcFlow
             Palette.When(s, "B" + s.Rows.Count, "B" + s.Rows.Count + "=\"\"", Palette.Need);      // no template tab can be made without it
             setting(LimitSetting, saved(LimitSetting, "1.0"), "A DCR above this is flagged in the summary.");
             setting(FillSetting, saved(FillSetting, ""), "Leave blank when the cells to fill in are yellow in your templates. Else the fill colour that marks them, six hex digits (several: with commas), as CalcFlow.ps1 map lists them on its Fills tab. Then run Refresh config.");
+            setting(RunStaadSetting, saved(RunStaadSetting, "Manual"), "Manual: Run calcs says which models wait for STAAD, and you run them (or click Run STAAD). Automatic: Run calcs also runs STAAD on every model that is written and has no results yet, or older ones.");
+            // (its note is on the cell already: the same validation takes the two choices)
+            XValidation pick = s.Validations.First(x => x.Sqref == "B" + s.Rows.Count);
+            pick.List = "\"Manual,Automatic\""; pick.Strict = true;
+            setting(StaadProgramSetting, saved(StaadProgramSetting, ""), "The full path of STAAD's engine, " + Staad.Engine + " (in the STAAD\\SProStaad folder of the installation). Blank: looked for under Program Files\\Bentley\\Engineering, the newest.");
+            setting(StaadOptionsSetting, saved(StaadOptionsSetting, "/s"), "What follows the model's name on STAAD's command line. /s: the engine's window closes at the end of the run. /h: the engine runs hidden.");
             var t = new XOutTable();
-            t.Name = "tblStart"; t.Top = top; t.Left = 0; t.Right = 2; t.Bottom = top + 4; t.Style = Palette.TableStyle;
+            t.Name = "tblStart"; t.Top = top; t.Left = 0; t.Right = 2; t.Bottom = top + 7; t.Style = Palette.TableStyle;
             s.Tables.Add(t);
 
             // ---- what the colours of a cell say (cs/Needs.cs sets them from what is chosen on the tabs)

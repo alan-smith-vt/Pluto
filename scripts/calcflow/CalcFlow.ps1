@@ -14,6 +14,10 @@
                     -Workbook <CalcFlow.xlsx>. Writes the calc library text, a register and the plan under
                     <workbook folder>\calcflow\ (all generated). Nothing is calculated.
     calcs           check, then run and summary on the plan: -Workbook <CalcFlow.xlsx> [-Engine ...]
+    staad           STAAD on the models that are written and have no results yet, or older ones (a template that
+                    makes a model; cs\Models.cs), then the summary: -Workbook <CalcFlow.xlsx>
+                    [-StaadProgram <SProStaad.exe>] [-StaadOptions /s] [-StaadSeconds 1800]. The launcher
+                    "Run STAAD.cmd" runs it. Run calcs does the same when Run STAAD on the Start tab is Automatic.
     post-process    reads the STAAD .anl and tabulates it: -Workbook <CalcFlow.xlsx> [-Anl <file>] [-NoOpen]
                     The .anl is -Anl, else the workbook's "Anl file" setting, else you are asked for it (a file dialog).
                     -> the analysis package in <workbook folder>\calcflow\package\<anl name>\ and Model_Data.xlsx
@@ -70,7 +74,7 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory, Position = 0)][ValidateSet('new', 'post-process', 'refresh', 'launchers', 'check', 'calcs', 'excel-check', 'map', 'harvest', 'library-new', 'library-export', 'register-new', 'plan', 'run', 'summary')][string]$Verb,
+    [Parameter(Mandatory, Position = 0)][ValidateSet('new', 'post-process', 'refresh', 'launchers', 'check', 'calcs', 'excel-check', 'map', 'harvest', 'library-new', 'library-export', 'register-new', 'plan', 'run', 'summary', 'staad')][string]$Verb,
     [string[]]$Templates,
     [string]$Library,
     [string]$Harvest,
@@ -91,7 +95,11 @@ param(
     [switch]$NoOpen,
     [switch]$NoWait,
     [string]$Repaired,
-    [string[]]$InputFill
+    [string[]]$InputFill,
+    [ValidateSet('Manual', 'Automatic')][string]$RunStaad = 'Manual',
+    [string]$StaadProgram,
+    [string]$StaadOptions,
+    [int]$StaadSeconds = 1800
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Import-CalcFlow.ps1')
@@ -155,6 +163,39 @@ function Show-CfModels($Sum) {
         if ($m.Calc -ne $m.Mark) { $who = "$($m.Mark) ($($m.Calc))" }
         Write-Host ("  {0}: {1}" -f $who, $m.Next) -ForegroundColor Yellow
     }
+}
+
+# STAAD on the models that are written and wait for it (Models.cs); the count of runs that did not end well.
+# Settings: the Start tab's, where the command line gave none (null: no workbook to read).
+function Invoke-CfStaad($P, $Settings) {
+    $prog = $StaadProgram
+    $opts = $StaadOptions
+    if ($Settings) {
+        if (-not $prog -and $Settings.ContainsKey([CalcFlow.EngineerWorkbook]::StaadProgramSetting)) { $prog = $Settings[[CalcFlow.EngineerWorkbook]::StaadProgramSetting] }
+        if (-not $opts -and $Settings.ContainsKey([CalcFlow.EngineerWorkbook]::StaadOptionsSetting)) { $opts = $Settings[[CalcFlow.EngineerWorkbook]::StaadOptionsSetting] }
+    }
+    if (-not $opts) { $opts = '/s' }
+    $rows = [CalcFlow.Models]::Build($P.Set, $P.Library, $P.Work, $P.Rev, $true)
+    if ($rows.Count -eq 0) { Write-Host "staad    no calc of this project writes a STAAD model ('Makes a model' on the Templates tab)"; return 0 }
+    $todo = New-Object 'System.Collections.Generic.List[CalcFlow.ModelRow]'
+    foreach ($m in $rows) { if ($m.NeedsStaad) { $todo.Add($m) } }
+    if ($todo.Count -eq 0) { Write-Host 'staad    no model waits for STAAD: each is either not written yet, or has its results' -ForegroundColor Green; return 0 }
+    $engine = [CalcFlow.Staad]::Find($prog)
+    if (-not $engine) {
+        if ($prog) { Write-Host "staad    STAAD's engine is not at '$prog' ('$([CalcFlow.EngineerWorkbook]::StaadProgramSetting)' on the Start tab): give the full path of $([CalcFlow.Staad]::Engine)" -ForegroundColor Red }
+        else { Write-Host "staad    STAAD's engine ($([CalcFlow.Staad]::Engine)) was not found under Program Files\Bentley\Engineering: give its full path as '$([CalcFlow.EngineerWorkbook]::StaadProgramSetting)' on the Start tab" -ForegroundColor Red }
+        Write-Host ("         {0} model(s) wait for STAAD" -f $todo.Count) -ForegroundColor Red
+        return $todo.Count
+    }
+    Write-Host ("staad    {0} model(s) to analyse: ""{1}"" STAAD ""<model>.std"" {2}" -f $todo.Count, $engine, $opts)
+    $log = [Action[string]] { param($m) [CalcFlow.Progress]::Hide(); Write-Host "  $m"; [CalcFlow.Progress]::Unhide() }
+    $res = [CalcFlow.Staad]::Run($engine, $opts, $todo, $StaadSeconds, $log)
+    $bad = 0
+    foreach ($r in $res) { if (-not $r.Ok) { $bad++ } }
+    $color = 'Green'
+    if ($bad -gt 0) { $color = 'Red' }
+    Write-Host ("staad    {0} model(s) analysed: {1} ended well, {2} did not" -f $res.Count, ($res.Count - $bad), $bad) -ForegroundColor $color
+    return $bad
 }
 
 function Write-CfSummary($P) {
@@ -397,8 +438,34 @@ switch ($Verb) {
         if (-not (Invoke-CfCheck $wb)) { exit 1 }
         $work = Join-Path (Split-Path -Parent $wb) 'calcflow'
         $exe = (Get-Process -Id $PID).Path
-        & $exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath run -Plan (Join-Path $work 'plan') -Work $work -Engine $Engine
+        # (the run is a process of its own that does not read the workbook: what the Start tab says of STAAD goes with it)
+        $staad = @()
+        $set = [CalcFlow.EngineerWorkbook]::Settings($wb)
+        $k = [CalcFlow.EngineerWorkbook]::RunStaadSetting
+        if ($RunStaad -eq 'Automatic' -or ($set.ContainsKey($k) -and "$($set[$k])".Trim() -like 'auto*')) { $staad += @('-RunStaad', 'Automatic') }
+        $k = [CalcFlow.EngineerWorkbook]::StaadProgramSetting
+        if ($StaadProgram) { $staad += @('-StaadProgram', $StaadProgram) }
+        elseif ($set.ContainsKey($k) -and "$($set[$k])".Trim()) { $staad += @('-StaadProgram', "$($set[$k])".Trim()) }
+        $k = [CalcFlow.EngineerWorkbook]::StaadOptionsSetting
+        if ($StaadOptions) { $staad += @('-StaadOptions', $StaadOptions) }
+        elseif ($set.ContainsKey($k) -and "$($set[$k])".Trim()) { $staad += @('-StaadOptions', "$($set[$k])".Trim()) }
+        if ($PSBoundParameters.ContainsKey('StaadSeconds')) { $staad += @('-StaadSeconds', "$StaadSeconds") }
+        & $exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath run -Plan (Join-Path $work 'plan') -Work $work -Engine $Engine @staad
         exit $LASTEXITCODE
+    }
+    'staad' {
+        Need 'Workbook' $Workbook
+        $wb = Get-CfFull $Workbook
+        if (-not (Test-Path -LiteralPath $wb)) { Stop-CfArgs "No such workbook: $wb" }
+        $Work = Join-Path (Split-Path -Parent $wb) 'calcflow'
+        $Plan = Join-Path $Work 'plan'
+        if (-not (Test-Path -LiteralPath (Join-Path $Plan 'calcs.csv'))) { Stop-CfArgs "Nothing has been run yet for $wb. Run calcs first: a model is written from a calc's filled-in copy." }
+        $P = Open-CfPlan
+        foreach ($w in [CalcFlow.PlanManifest]::Stale($P.Dir)) { Write-Host "[stale] $w (the models are those of the last Run calcs)" -ForegroundColor Yellow }
+        $bad = Invoke-CfStaad $P ([CalcFlow.EngineerWorkbook]::Settings($wb))
+        [void](Write-CfSummary $P)
+        if ($bad -gt 0) { exit 1 }
+        exit 0
     }
     'refresh' {
         Need 'Workbook' $Workbook
@@ -692,6 +759,8 @@ switch ($Verb) {
             $bad = $s.Failed + $s.Invalid
         }
         else { Write-Host 'run      every calc step is up to date (-All runs them again)' -ForegroundColor Green }
+        # (Run STAAD = Automatic: the models that are written and wait for STAAD are analysed before the summary)
+        if ($RunStaad -eq 'Automatic') { $bad += (Invoke-CfStaad $P $null) }
         [void](Write-CfSummary $P)
         if ($bad -gt 0) { exit 1 }
         exit 0
