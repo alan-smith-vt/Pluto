@@ -161,8 +161,10 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   Increment 2 is built (2026-12-01): a `Models` tab in the workbook, the folder `STD Models`, and the state of each
   model's `.std` and `.anl` said by every run and listed in the summary. Increment 3 is built (2026-12-02): STAAD
   is run on the models that are written (`Run STAAD` = Manual or Automatic on Start, the `staad` verb and its
-  launcher), by Bentley's documented engine command; **no real STAAD has run from it yet**. Still to come: 4 (the
-  largest plate stress: a plate `.anl` layout is needed).
+  launcher), by Bentley's documented engine command; it ran on the user's STAAD, by hand and Automatic. Increment
+  4 (the largest plate stress) has begun: `scripts/lib/probes/plate-stress-probe.std` is a made-up plate that prints
+  STAAD's element stress tables, for the user to run; the reader is written when its `.anl` is back. To report per
+  model: von Mises (top and bottom), the principal stresses, the bending moments per unit width.
 - **What the user's plate templates showed (2026-12-01),** mended on their word: no label is read from a hidden
   row or column; a table's results are found past its typed, blank and hidden columns; a cell with the input fill
   that holds a formula is offered greyed and typed over only when its Source says so; a column deleted from a
@@ -173,10 +175,11 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   headings; a load table's results are found however far along its rows, sub-tables told apart by their titles; a
   cell with a drop-down in its template has the same drop-down on the tab (a long list on the `Lists` tab; none,
   with a note, where the list depends on another cell).
-- **To learn from the user's run:** the tables' names, the DCR rows and the drop-downs on their templates; and
-  STAAD from the `Run STAAD` launcher on one model: that the engine's command runs with no window to answer, and
-  how its `.anl` ends.
-- **Next:** what that run shows; increment 4; a way to link a related calc sheet by hand; section dimensions looked
-  up from the shape.
+  A table with a title is labelled by it on Template Cells too (Label cell and Label), not by its first heading.
+  The user's run of these worked.
+- **Waiting on the user:** the probe's `.anl` (README beside it), and the output commands of one real plate model
+  the macro writes (which stress print it has, if any).
+- **Next:** the plate stress reader on `pipestress`; a way to link a related calc sheet by hand; section dimensions
+  looked up from the shape.
 
 Last sessions: [[vault/handoffs/handoff-2026-12-02|handoff-2026-12-02]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-01|handoff-2026-12-01]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-30|handoff-2026-11-30]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-25|handoff-2026-11-25]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-24b|handoff-2026-11-24b]] (STAAD results in the viewer), [[vault/handoffs/handoff-2026-11-24|handoff-2026-11-24]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-23|handoff-2026-11-23]] (`pipestress`).
