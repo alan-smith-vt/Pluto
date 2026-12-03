@@ -199,13 +199,10 @@ Test 'the first run writes the .std from the frame workbook, runs STAAD, reads t
     Assert-Equal (& $said $o 'all      the workbook: Refresh config (* thing(s) changed since it was set up)') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'all      waits for you: no beam end has a connection yet.') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'all      the calcs:*') 0 'no calc is run while no beam end has a connection'
-    # the summary is written as the process goes: STAAD's member checks are in it from the reading of the results on
-    Assert-Equal (& $said $o "summary  *Design_Summary_*.xlsx: STAAD's member checks, before any connection step*") 1 ($o -join "`n")
-    Assert-Equal (& $said $o "members  7 of the model, by STAAD's code check: 1 PASS, 0 FAIL, 0 not designed, 6 not checked; largest ratio 0.215 (member 1)") 1 ($o -join "`n")
-    Assert-Equal (& $said $o "         STAAD's member checks are in the summary already: *Design_Summary_*.xlsx") 1 ($o -join "`n")
-    $early = [CalcFlow.Xlsx]::Read(@(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/reports') -Filter 'Design_Summary_*.xlsx')[0].FullName)
-    Assert-Equal (@($early.Sheets | ForEach-Object { $_.Name }) -join ' | ') 'Overview | Members | Member checks'
-    Assert-Equal @($early.TableRows('tblSummaryMembers')).Count 7
+    # no summary is written in the middle of the process (one file, written once, with the calcs): the stop says where
+    # STAAD's member checks are meanwhile
+    Assert-Equal (& $said $o "         STAAD's member checks are in Model_Data.xlsx meanwhile (tab Code Check); the summary lists them once the calcs have run.") 1 ($o -join "`n")
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $proj 'calcflow/reports'))) 'no summary before the calcs'
     Assert-Equal (& $runs) 1 'STAAD ran once'
     foreach ($f in 'rack.std', 'rack.anl', 'Model_Data.xlsx') { Assert-True (Test-Path -LiteralPath (Join-Path $proj $f)) "$f is beside the workbooks" }
     Assert-Equal @(Get-ChildItem -LiteralPath $proj -Filter 'CalcFlow (before refresh *).xlsx').Count 1 'the workbook as it was is kept'
@@ -230,15 +227,7 @@ Test 'the second run, with a connection chosen, does none of the steps that are 
     Assert-Equal (& $runs) 1 'STAAD did not run again'
     Assert-Equal ([IO.File]::GetLastWriteTimeUtc($std)) $t0 'the .std was not written again'
     Assert-Equal @(Get-ChildItem -LiteralPath $proj -Filter 'CalcFlow (before refresh *).xlsx').Count 1 'no second refresh'
-    $full = @(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/reports') -Filter 'Design_Summary_*.xlsx' | Sort-Object LastWriteTime)
-    Assert-True ($full.Count -ge 1) 'the summary'
-    Assert-Equal (@([CalcFlow.Xlsx]::Read($full[-1].FullName).Sheets | ForEach-Object { $_.Name }) -join ' | ') 'Overview | Connections | Joints | Calcs | Members | Member checks | Problems' 'written again in full, the members still in it'
-    # the same results read again by hand: the plan is this model's, so the summary is written whole, not the members alone
-    $o = Invoke-CfCli post-process -Workbook $wb -Anl (Join-Path $proj 'rack.anl') -NoOpen
-    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
-    Assert-Equal (& $said $o 'summary  *Design_Summary_*.xlsx: 1 member ends -- 1 OK,*') 1 ($o -join "`n")
-    $again = @(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/reports') -Filter 'Design_Summary_*.xlsx' | Sort-Object LastWriteTime)
-    Assert-True (@([CalcFlow.Xlsx]::Read($again[-1].FullName).Sheets | ForEach-Object { $_.Name }) -contains 'Connections') 'the connections are still in it'
+    Assert-True (@(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/reports') -Filter 'Design_Summary_*.xlsx').Count -ge 1) 'the summary'
     $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-Equal (& $said $o 'all      * writing *') 0 ($o -join "`n")

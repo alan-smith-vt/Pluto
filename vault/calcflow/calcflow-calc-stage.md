@@ -113,14 +113,8 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 summary -
 > - **Member checks:** one row per member per `CHECK CODE` command. They are the rows of `Model_Data.xlsx`'s `Code Check` tab, from the same code, so the two cannot differ.
 > - A model whose results hold no code check has neither member tab, and the Overview says so.
 > - **Models, Model stresses:** the STAAD models written from calcs, in [[vault/calcflow/calcflow-workbook|calcflow-workbook]].
-> - **Written as the process goes (the engineer, 2026-12-03).** STAAD's member checks are known as soon as the model's results are read, before any connection step, so the summary is written then:
->   - `post-process` (and `new` with an `.anl`) writes it with the Overview and the two member tabs alone (`Summary.ForModel`). The Overview's Connections line says the calcs are not run yet and what to do; the run says the members in one line.
->   - Run calcs, Run STAAD and `summary` write it again in full, as before.
->   - Run all's stop for the connections names the file.
->   - **The same results read again after calcs ran** keep the whole summary. The reading writes the package anew with its time, so the plan reads as changed afterwards; whether the results are the ones read last and the plan was theirs is asked before they are read (`Flow.ReadDue`, `PlanManifest.Stale`).
->   - **New results read** (another `.anl`, or a changed one) give the members alone: the connections of the model before are not this model's.
->   - A model with no code check in its results, and no plan, gets no summary yet, and the run says so.
->   - The file is named by its date: a later step the same day writes over it. Open in Excel at that moment, it is left, and the new one is `_2`; the run says which file it wrote.
+> - **Written once, with the calcs** (Run calcs, Run STAAD, `summary`): not in the middle of the process. Before a connection is chosen the member checks are in `Model_Data.xlsx` (tab `Code Check`), and Run all's stop for the connections says so.
+>   - Writing it when the results are read, with the members alone, was built on 2026-12-03 and taken out the same day on the engineer's word: a second write of the same file in one process brings a numbered copy when the first is open in Excel, and open files holding up the process.
 > - **Connections:** one row per member end with a Type, and every Excluded one.
 >   - Columns: Connection, Joint, Member, End, Type, Calc, Group, Disposition, Status, Max DCR, Governing Check, Governing Case, Step, **one column per check**, Why, Records, Engine, Rev, Last Run.
 >   - A group's connections each show the DCRs of their own demand rows, and list the calc's records.

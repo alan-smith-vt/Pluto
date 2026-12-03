@@ -197,9 +197,7 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   checks on two tabs (`Members`: the governing check of every member, with STAAD's own status; `Member checks`:
   every check), the plate models, the problems
   ([[vault/decisions/2026-12-03-calcflow-design-summary|2026-12-03-calcflow-design-summary]]). Nothing new is read:
-  the code checks come from the package, as `Model_Data.xlsx` has them. It is written as the process goes: the
-  members as soon as the model's results are read (`post-process`), the rest by Run calcs and Run STAAD. Not yet
-  seen in Excel.
+  the code checks come from the package, as `Model_Data.xlsx` has them. Not yet seen in Excel.
 - **Run all (2026-12-03):** one launcher takes a project from the frame workbook to the design summary, each
   step only when it is due, and stops where the user is needed
   ([[vault/decisions/2026-12-03-calcflow-run-all|2026-12-03-calcflow-run-all]]; "Run all" in

@@ -14,8 +14,6 @@
 //     Member checks  one row per member per CHECK CODE command (the rows of Model_Data.xlsx's Code Check tab)
 //     Models, Model stresses   the STAAD models written from calcs, and their largest plate results (Models.cs)
 //     Problems     the plan's problems and every invalid or failed step
-// It is written as the process goes (2026-12-03): when a model's results are read, with the Overview and the member
-// tabs alone (ForModel: no calc is planned for that model yet, and the Overview says so); then in full by every run.
 // Status ladder (the first that applies): Excluded -> Gaps / Blocked (the plan) -> Failed -> Not run (never, inputs
 // changed since, or last run on another revision) -> Invalid -> Over limit (a DCR above the register's DcrLimit, or a
 // status output that is not OK-like) -> OK.
@@ -59,8 +57,6 @@ namespace CalcFlow
         public string ModelsDir = "";
         // STAAD's member code checks of the plan's model (none: its results hold no code check)
         public MemberCheckSet Members = new MemberCheckSet();
-        // the model's results are read and no calc is planned for it yet: the members alone
-        public bool NoPlan;
 
         public int Count(string status) { return Connections.Count(c => c.Status == status); }
     }
@@ -205,17 +201,6 @@ namespace CalcFlow
             return res;
         }
 
-        // The summary of a model whose results were just read: what is known before any connection step, which is
-        // STAAD's member code checks. packageFolder: the model's package; rev: its name.
-        public static SummaryResult ForModel(string packageFolder, string rev)
-        {
-            var res = new SummaryResult();
-            res.Rev = rev;
-            res.NoPlan = true;
-            res.Members = MemberChecks.Load(packageFolder);
-            return res;
-        }
-
         public const string FileStem = "Design_Summary_";
 
         // reports\Design_Summary_<date>.xlsx (a second one the same day while the first is open: _2, _3 ...)
@@ -243,13 +228,6 @@ namespace CalcFlow
         {
             var sheets = new List<XOutSheet>();
             string lim = Csv.Num(r.Limit);
-            if (r.NoPlan)
-            {
-                // before any connection step: the members, and an Overview that says what follows
-                MemberSheets(r, sheets);
-                sheets.Insert(0, Overview(r, new HashSet<string>(sheets.Select(x => x.Name), StringComparer.OrdinalIgnoreCase)));
-                return sheets;
-            }
 
             // Connections
             var cols = new List<string> { "Connection", "Joint", "Member", "End", "Type", "Calc", "Group", "Disposition", "Status", "Max DCR", "Governing Check", "Governing Mode", "Governing Case", "Step" };
@@ -330,7 +308,29 @@ namespace CalcFlow
             cs.Width(Array.IndexOf(ccols, "Why"), 60);
             sheets.Add(cs);
 
-            MemberSheets(r, sheets);
+            // Members, Member checks: STAAD's code checks, where the model's results hold any
+            if (r.Members.Any)
+            {
+                string[] mc = MemberChecks.MemberColumns;
+                XOutSheet mem = WorkbookTables.Sheet(MembersTab, "tblSummaryMembers", mc, r.Members.Members,
+                    "one row per member of the model, with STAAD's code check that governs it: the largest ratio over every CHECK CODE of the file. Status is STAAD's own, as printed (FAIL where any check of the member says so); nothing is judged here. '" + MemberChecks.NotChecked + "' = the file holds no code check result of the member. Check is the number of the governing CHECK CODE command, Checks how many checked the member, Failed how many of them say FAIL (tab " + MemberChecksTab + " has each).",
+                    c => c == "Member" ? ColumnKind.Key : c == "Section" || c == "Code" || c == "Note" ? ColumnKind.Reference : ColumnKind.Tool);
+                foreach (string n in new[] { "Member", "LC", "Check", "Checks", "Failed" }) WorkbookTables.Numbers(mem, Array.IndexOf(mc, n), "0");
+                WorkbookTables.Numbers(mem, Array.IndexOf(mc, "Ratio"), "0.000");
+                WorkbookTables.Numbers(mem, Array.IndexOf(mc, "Location"), "0.###");
+                MemberStatuses(mem, Range(Array.IndexOf(mc, "Status"), r.Members.Members.Count));
+                mem.Width(Array.IndexOf(mc, "Note"), 60);
+                sheets.Add(mem);
+
+                string[] kc = MemberChecks.CheckColumns;
+                XOutSheet chk = WorkbookTables.Sheet(MemberChecksTab, "tblSummaryMemberChecks", kc, r.Members.Checks,
+                    "one row per member per CHECK CODE command, as STAAD printed it (the rows of " + ModelData.FileName + "'s Code Check tab). Governs = Y marks a member's largest ratio over the checks in the file. Ratio, Critical, LC and Location are the governing ones of that check; FX to MZ are the forces of that case in STAAD's axes, in the units beside them.",
+                    c => c == "Member" || c == "Check" ? ColumnKind.Key : ColumnKind.Reference);
+                foreach (string n in new[] { "Member", "Check", "LC" }) WorkbookTables.Numbers(chk, Array.IndexOf(kc, n), "0");
+                foreach (string n in new[] { "Ratio", "Location", "FX", "FY", "FZ", "MX", "MY", "MZ" }) WorkbookTables.Numbers(chk, Array.IndexOf(kc, n), "0.###");
+                MemberStatuses(chk, Range(Array.IndexOf(kc, "Status"), r.Members.Checks.Count));
+                sheets.Add(chk);
+            }
 
             // Models: only where a template makes one
             if (r.Models.Count > 0)
@@ -400,34 +400,6 @@ namespace CalcFlow
 
         public const string OverviewTab = "Overview", MembersTab = "Members", MemberChecksTab = "Member checks";
 
-        // Members, Member checks: STAAD's code checks, where the model's results hold any
-        static void MemberSheets(SummaryResult r, List<XOutSheet> sheets)
-        {
-            if (!r.Members.Any) return;
-            {
-                string[] mc = MemberChecks.MemberColumns;
-                XOutSheet mem = WorkbookTables.Sheet(MembersTab, "tblSummaryMembers", mc, r.Members.Members,
-                    "one row per member of the model, with STAAD's code check that governs it: the largest ratio over every CHECK CODE of the file. Status is STAAD's own, as printed (FAIL where any check of the member says so); nothing is judged here. '" + MemberChecks.NotChecked + "' = the file holds no code check result of the member. Check is the number of the governing CHECK CODE command, Checks how many checked the member, Failed how many of them say FAIL (tab " + MemberChecksTab + " has each).",
-                    c => c == "Member" ? ColumnKind.Key : c == "Section" || c == "Code" || c == "Note" ? ColumnKind.Reference : ColumnKind.Tool);
-                foreach (string n in new[] { "Member", "LC", "Check", "Checks", "Failed" }) WorkbookTables.Numbers(mem, Array.IndexOf(mc, n), "0");
-                WorkbookTables.Numbers(mem, Array.IndexOf(mc, "Ratio"), "0.000");
-                WorkbookTables.Numbers(mem, Array.IndexOf(mc, "Location"), "0.###");
-                MemberStatuses(mem, Range(Array.IndexOf(mc, "Status"), r.Members.Members.Count));
-                mem.Width(Array.IndexOf(mc, "Note"), 60);
-                sheets.Add(mem);
-
-                string[] kc = MemberChecks.CheckColumns;
-                XOutSheet chk = WorkbookTables.Sheet(MemberChecksTab, "tblSummaryMemberChecks", kc, r.Members.Checks,
-                    "one row per member per CHECK CODE command, as STAAD printed it (the rows of " + ModelData.FileName + "'s Code Check tab). Governs = Y marks a member's largest ratio over the checks in the file. Ratio, Critical, LC and Location are the governing ones of that check; FX to MZ are the forces of that case in STAAD's axes, in the units beside them.",
-                    c => c == "Member" || c == "Check" ? ColumnKind.Key : ColumnKind.Reference);
-                foreach (string n in new[] { "Member", "Check", "LC" }) WorkbookTables.Numbers(chk, Array.IndexOf(kc, n), "0");
-                foreach (string n in new[] { "Ratio", "Location", "FX", "FY", "FZ", "MX", "MY", "MZ" }) WorkbookTables.Numbers(chk, Array.IndexOf(kc, n), "0.###");
-                MemberStatuses(chk, Range(Array.IndexOf(kc, "Status"), r.Members.Checks.Count));
-                sheets.Add(chk);
-            }
-        }
-
-
         // Overview: the counts behind every other tab, a line each, its Part a link to the tab. A count that is bad
         // news (over the limit, failed, a FAIL of STAAD's, a reading that differs) is red when it is not zero.
         static XOutSheet Overview(SummaryResult r, HashSet<string> tabs)
@@ -446,10 +418,7 @@ namespace CalcFlow
 
             // connections
             const string con = "Connections";
-            if (r.NoPlan) add(con, "", "Connection calcs", "not run yet", "none is planned for this model yet: choose a connection at the beam ends (Model Config), then Run calcs or Run all. This summary is written again then, in full.", Palette.Caution);
-            else add(con, con, "Beam ends with a connection", Int(r.Connections.Count), "", null);
-            if (!r.NoPlan)
-            {
+            add(con, con, "Beam ends with a connection", Int(r.Connections.Count), "", null);
             add(con, con, "OK", Int(r.Count("OK")), "", when(r.Count("OK"), Palette.Good));
             add(con, con, "Over limit", Int(r.Count("Over limit")), "a DCR above " + Csv.Num(r.Limit), when(r.Count("Over limit"), Palette.Bad));
             add(con, con, "Invalid", Int(r.Count("Invalid")), "", when(r.Count("Invalid"), Palette.Bad));
@@ -460,7 +429,6 @@ namespace CalcFlow
             ConnectionStatus top = r.Connections.Where(c => !double.IsNaN(c.Max)).OrderByDescending(c => c.Max).FirstOrDefault();
             if (top != null)
                 add(con, con, "Largest DCR", Csv.Num(top.Max), top.Conn.Connection + (top.GoverningCheck.Length > 0 ? " (" + top.GoverningCheck + (top.GoverningCase.Length > 0 ? ", case " + top.GoverningCase : "") + ")" : ""), top.Max > r.Limit ? Palette.Bad : null);
-            }
 
             // members
             MemberCheckSet m = r.Members;
@@ -503,7 +471,7 @@ namespace CalcFlow
 
             // problems
             int errors = r.Problems.Count(p => p[0] == "Error");
-            if (!r.NoPlan) add("Problems", "Problems", "Listed", Int(r.Problems.Count), Int(errors) + " error(s), " + Int(r.Problems.Count - errors) + " other(s)", when(errors, Palette.Bad));
+            add("Problems", "Problems", "Listed", Int(r.Problems.Count), Int(errors) + " error(s), " + Int(r.Problems.Count - errors) + " other(s)", when(errors, Palette.Bad));
 
             XOutSheet ov = WorkbookTables.Sheet(OverviewTab, "tblSummaryOverview", cols, rows,
                 "Design summary of model " + r.Rev + ", written " + DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + ". A connection's DCR above " + Csv.Num(r.Limit) + " is over the limit; a member's status is STAAD's own; no limit is set against a plate stress. Part is a link to the tab behind the line.",
