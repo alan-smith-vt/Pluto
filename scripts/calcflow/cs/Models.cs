@@ -33,6 +33,8 @@ namespace CalcFlow
     // with where it is (the Pluto lib's AnlPlateReader reads them from the model's .anl)
     public sealed class ModelStress
     {
+        public const string Centre = "Centre", Corner = "Corner";
+        public string Point = "";                   // Centre | Corner: the points it is the largest of
         public string Quantity = "", Unit = "", Face = "";
         public double Value;
         public int Element, Joint, LoadCase;       // Joint 0: the element's centre
@@ -52,8 +54,15 @@ namespace CalcFlow
         public readonly List<ModelStress> Stress = new List<ModelStress>();
         public string StressProblem = "";   // why there is none ("" there is, or the results were not read yet)
         public readonly List<string> StressNotes = new List<string>();
-        // the largest von Mises stress of either face (NaN: not read)
-        public double VonMises { get { var v = Stress.Where(x => x.Quantity.StartsWith("Von Mises", StringComparison.OrdinalIgnoreCase)).Select(x => x.Value).ToList(); return v.Count == 0 ? double.NaN : v.Max(); } }
+        // what was read held against the maxima STAAD prints under each stress table ("" not read, or no stress)
+        public string StressCheck = "";
+        // the largest von Mises stress of either face over the element centres, or over the corners (NaN: the
+        // model prints no such table, or its results were not read)
+        public double VonMisesAt(string point)
+        {
+            var v = Stress.Where(x => string.Equals(x.Point, point, StringComparison.OrdinalIgnoreCase) && x.Quantity.StartsWith("Von Mises", StringComparison.OrdinalIgnoreCase)).Select(x => x.Value).ToList();
+            return v.Count == 0 ? double.NaN : v.Max();
+        }
         public bool Waiting { get { return Next.Length > 0; } }
         // the model is written and its results are missing or older than it: STAAD is what it waits for
         public bool NeedsStaad { get { return StdState == Models.Current && (AnlState == Models.Missing || AnlState == Models.Old); } }
@@ -163,7 +172,8 @@ namespace CalcFlow
         // ---- the largest plate results of a model, kept beside the calc state: data\models\<model>.stress.csv.
         // The command line reads them from the .anl with the Pluto lib (which this batch cannot name) and hands them
         // over as text; they are read again only when the .anl is newer than the file.
-        public static readonly string[] StressHeader = { "Kind", "Quantity", "Value", "Unit", "Element", "Joint", "Face", "Load Case", "Text" };
+        // (Point since 2026-12-03: the centres and the corners apart. A file kept without it is read again.)
+        public static readonly string[] StressHeader = { "Kind", "Point", "Quantity", "Value", "Unit", "Element", "Joint", "Face", "Load Case", "Text" };
 
         public static string StressPath(string workDir, ModelRow m)
         {
@@ -175,17 +185,29 @@ namespace CalcFlow
         {
             if (!m.AnlOk || !File.Exists(m.Anl)) return false;
             string p = StressPath(workDir, m);
-            return !File.Exists(p) || File.GetLastWriteTimeUtc(p) < File.GetLastWriteTimeUtc(m.Anl);
+            return !File.Exists(p) || File.GetLastWriteTimeUtc(p) < File.GetLastWriteTimeUtc(m.Anl) || !KeptAsToday(p);
         }
 
-        // values: quantity, value, unit, element, joint, face, load case (as text, a row each)
-        public static void WriteStress(string workDir, ModelRow m, IList<string[]> values, IList<string> problems, IList<string> notes)
+        // the kept file has today's columns
+        static bool KeptAsToday(string path)
+        {
+            using (var sr = new StreamReader(path))
+            {
+                string head = sr.ReadLine() ?? "";
+                return ("," + head + ",").IndexOf(",Point,", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+        }
+
+        // values: point, quantity, value, unit, element, joint, face, load case (as text, a row each). check: how the
+        // reading stands against STAAD's own maxima ("" none to say)
+        public static void WriteStress(string workDir, ModelRow m, IList<string[]> values, IList<string> problems, IList<string> notes, string check)
         {
             var rows = new List<object[]>();
             foreach (string[] v in values ?? new List<string[]>())
-                rows.Add(new object[] { "value", v[0], v[1], v[2], v[3], v[4], v[5], v[6], "" });
-            foreach (string p in problems ?? new List<string>()) rows.Add(new object[] { "problem", "", "", "", "", "", "", "", p });
-            foreach (string n in notes ?? new List<string>()) rows.Add(new object[] { "note", "", "", "", "", "", "", "", n });
+                rows.Add(new object[] { "value", v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], "" });
+            foreach (string p in problems ?? new List<string>()) rows.Add(new object[] { "problem", "", "", "", "", "", "", "", "", p });
+            foreach (string n in notes ?? new List<string>()) rows.Add(new object[] { "note", "", "", "", "", "", "", "", "", n });
+            if (!string.IsNullOrEmpty(check)) rows.Add(new object[] { "check", "", "", "", "", "", "", "", "", check });
             string path = StressPath(workDir, m);
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             Csv.Write(path, StressHeader, rows);
@@ -194,13 +216,15 @@ namespace CalcFlow
         static void LoadStress(string workDir, ModelRow m)
         {
             string p = StressPath(workDir, m);
-            if (!File.Exists(p) || File.GetLastWriteTimeUtc(p) < File.GetLastWriteTimeUtc(m.Anl)) return;
+            if (!File.Exists(p) || File.GetLastWriteTimeUtc(p) < File.GetLastWriteTimeUtc(m.Anl) || !KeptAsToday(p)) return;
             foreach (var r in Csv.ReadTable(p))
             {
                 string kind = PlanSet.V(r, "Kind");
+                if (kind == "check") { m.StressCheck = PlanSet.V(r, "Text"); continue; }
                 if (kind == "problem") { m.StressProblem = (m.StressProblem.Length > 0 ? m.StressProblem + "; " : "") + PlanSet.V(r, "Text"); continue; }
                 if (kind == "note") { m.StressNotes.Add(PlanSet.V(r, "Text")); continue; }
                 var s = new ModelStress();
+                s.Point = PlanSet.V(r, "Point");
                 s.Quantity = PlanSet.V(r, "Quantity"); s.Unit = PlanSet.V(r, "Unit"); s.Face = PlanSet.V(r, "Face");
                 double.TryParse(PlanSet.V(r, "Value"), NumberStyles.Float, CultureInfo.InvariantCulture, out s.Value);
                 int.TryParse(PlanSet.V(r, "Element"), NumberStyles.Integer, CultureInfo.InvariantCulture, out s.Element);

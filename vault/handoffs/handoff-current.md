@@ -174,8 +174,12 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   4 is built (2026-12-02): a model's largest von Mises (top and bottom), principal stresses and bending moments per
   unit width are read from its `.anl` by the **original plate parser** of `scripts/lib`
   ([[vault/arms/staad-plate-results|staad-plate-results]]), extended to keep STAAD's printed values, and listed in
-  the summary. **It is tested on a file laid out by hand only:** `scripts/lib/probes/plate-stress-probe.std` is the
-  made-up plate for the user to run once, whose `.anl` is to be the real sample.
+  the summary. **Confirmed on a real output (2026-12-03):** the user ran the probe (`plate-stress-probe.std`) in
+  STAAD.Pro 2025 and its `.anl` is beside it. All five stress tables read, and equal the maxima STAAD prints under
+  each. On the user's word: a comment in the input echo is passed over by the original parser (one in the probe's
+  joint list was read as a joint); every model's reading is held against STAAD's own maxima (`Stress check` on the
+  Models tab, a mismatch in `Stress note`); and what a model prints is what is listed, the largest over the centres
+  and over the corners apart, none with a note when it prints none.
 - **What the user's plate templates showed (2026-12-01),** mended on their word: no label is read from a hidden
   row or column; a table's results are found past its typed, blank and hidden columns; a cell with the input fill
   that holds a formula is offered greyed and typed over only when its Source says so; a column deleted from a
@@ -200,11 +204,13 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
 - **Two classes run STAAD:** `StaadEngine` (`scripts/arms`, for the frame workbook's own launcher) and CalcFlow's
   `Staad` (`scripts/calcflow/cs/Models.cs`). They hold the same code, because CalcFlow's C# is compiled apart from
   the lib; a change to one goes to the other.
-- **Waiting on the user:** a try of Run all on a real frame workbook; the probe's `.anl` (README beside it); the output commands of one real plate model the
-  macro writes (which stress print it has, if any); one real model's largest von Mises against STAAD's own
-  post-processing; a look at the viewer or a section cut on a plate model, since their parser was extended.
-- **Next:** increment 2 of Run all (verbs `master` and `setup`), then increment 3 (the macro stage); the probe's
-  `.anl` as a test of the plate reading. On hold at the user's word: a way to link a related calc sheet by hand.
+- **Waiting on the user:** a try of Run all on a real frame workbook; one real plate model through Run calcs and
+  Run STAAD (its centre von Mises and `Stress check` on the Models tab); a look at the viewer or a section cut on a
+  plate model, since their parser was extended and now passes over echoed comments.
+- **Asked by the user (2026-12-03), to be planned with them:** the summary beyond connections: STAAD's member code
+  check results in it, and where the plate results belong.
+- **Next:** the summary beyond connections (questions first); increment 2 of Run all (verbs `master` and `setup`),
+  then increment 3 (the macro stage). On hold at the user's word: a way to link a related calc sheet by hand.
   Not planned: section dimensions looked up from the shape.
 
 Last sessions: [[vault/handoffs/handoff-2026-12-03|handoff-2026-12-03]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-03b|handoff-2026-12-03b]] (`pipestress`), [[vault/handoffs/handoff-2026-12-02|handoff-2026-12-02]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-01|handoff-2026-12-01]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-30|handoff-2026-11-30]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-25|handoff-2026-11-25]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-24b|handoff-2026-11-24b]] (STAAD results in the viewer), [[vault/handoffs/handoff-2026-11-24|handoff-2026-11-24]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-23|handoff-2026-11-23]] (`pipestress`).
