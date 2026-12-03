@@ -605,8 +605,15 @@ function Build-Once {
         foreach ($n in $stdNotes) { Say "notice" ("std: " + $n) }
         $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes($text)
         Check-Std $bytes
-        [IO.File]::WriteAllBytes($stdFile, $bytes)
-        Say "write" ("{0}: for STAAD.Pro (File > Open)" -f $stdFile)
+        # a .std that would not change is left as it is: its time says when the model last changed, and that is what
+        # tells whether the results beside it (.anl) are still its own (CalcFlow's Run all runs STAAD by it)
+        if ((Test-Path -LiteralPath $stdFile -PathType Leaf) -and [S2kDoc]::SameBytes((ReadShared $stdFile), $bytes)) {
+            Say "write" ("{0}: unchanged, left as it is" -f $stdFile)
+        }
+        else {
+            [IO.File]::WriteAllBytes($stdFile, $bytes)
+            Say "write" ("{0}: for STAAD.Pro (File > Open)" -f $stdFile)
+        }
         Write-Stamp $null $null ("{""sha256"":" + (Q (FileSha $stdFile)) + ",""model"":" + (Q $hash) + ",""input"":" + (Q $inPath) + ",""inputSha256"":" + (Q $inSha) + ",""written"":" + (Q $now) + "}")
     }
     if ($Open) {
