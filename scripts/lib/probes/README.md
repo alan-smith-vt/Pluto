@@ -196,7 +196,18 @@ PRINT ELEMENT STRESSES LIST 1 201
 
 What is wanted from each model, per the engineer (2026-12-02): the largest von Mises stress (top and bottom), the principal stresses, and the bending moments per unit width, each with its element and load case.
 
-### Running it (production machine)
+### The output: `plate-stress-probe.anl` (2026-12-03)
+
+Run by the engineer in STAAD.Pro 2025 (25.00.01) and kept here as STAAD wrote it, with the licensee and the input file's path blanked. It is the repo's real sample of the two stress tables, and CalcFlow's tests read it (`scripts/calcflow/tests/PlateStress.Tests.ps1`, branch `CalcFlow`). What it showed:
+
+- **The tables read as the original parser walks them:** all five, with the six-digit element number, the triangles, the page breaks inside a table, the `LOAD LIST` and the newton-millimetre table. Every record has its `TOP :` and `BOTT:` lines.
+- **STAAD prints its own maxima under each table** ("MAXIMUM STRESSES AMONG SELECTED PLATES AND CASES"): the largest and smallest principal stress, the largest shear, von Mises and Tresca, each with its plate and case. What the parser read equals them under all five tables, to the table's two decimals. `AnlPlateReader` now makes this comparison for every model it reads.
+- **Under the corner table** STAAD's principal and shear maxima cover the corners, but its von Mises and Tresca maxima are those of the centres.
+- **One line was read wrong, and it was the probe's own:** the comment inside the joint list holds three numbers, STAAD echoes it with a line number in front, and the original parser took it for a joint (a second joint 12), since it knew a comment only by a star at the start of the line. An echoed comment is passed over now (`AnlBlockParser.SkipToNextDataLine`).
+- **Corner stresses are higher than centre stresses** on this plate: von Mises 37.45 ksi at a corner against 34.34 at a centre, principal 41.31 against 37.68. A model that prints the centre table only gives centre values.
+- STAAD warned of an instability at one joint about the plate's normal (a weak spring added). It is the made-up model's, and says nothing of the tables.
+
+### Running it again (production machine)
 
 1. Open `plate-stress-probe.std` in STAAD.Pro and run the analysis. (CalcFlow's `Run STAAD` is not needed for this.)
    - If STAAD stops at a line, note the line and what STAAD says: that is a finding. Everything printed before it is still good.
