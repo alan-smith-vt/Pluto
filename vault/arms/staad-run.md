@@ -57,7 +57,9 @@ machine's STAAD from this runner. The command itself ran there on 2026-12-02 fro
 > - the engine was not found, or is not at the path given;
 > - STAAD could not be started;
 > - the run had not ended in time and was stopped;
-> - STAAD ended and wrote no `.anl`, or left an older one;
+> - STAAD ended and wrote no `.anl`, or left the one that was there: older than the model, or as it was before the
+>   run. The second matters since an unchanged `.std` is left as it is and keeps its time (2026-12-03): results
+>   newer than the model can still be an earlier run's;
 > - the `.anl` has an error line, or does not reach its closing line.
 >
 > In each case the `.std` is written and can be opened in STAAD.Pro itself. Warnings alone are not an error.
@@ -65,8 +67,10 @@ machine's STAAD from this runner. The command itself ran there on 2026-12-02 fro
 > [!info]- One way of running STAAD, for CalcFlow too
 > The CalcFlow tool (branch `CalcFlow`, `scripts/calcflow/cs/Models.cs`, class `Staad`) runs STAAD on the plate
 > models its calcs write. `StaadEngine` finds, starts and reads the engine the same way, and gives the same words for
-> how a run ended. It sits in `scripts/arms`, which CalcFlow compiles too, so CalcFlow's class can call it once this
-> is merged there. That change is CalcFlow's to make: it is not done here.
+> how a run ended. The two are the same code in two places, and a change to one goes to the other: CalcFlow's C#
+> (`scripts/calcflow/cs`) is compiled by itself, apart from `scripts/lib` and `scripts/arms`, so its class cannot
+> call this one. CalcFlow's Run all (branch `CalcFlow`) writes the frame's `.std` with `Build-Frame.ps1 -Std` and
+> runs STAAD on it with its own class, only when the results are older than the model.
 
 > [!info]- Not known, not built
 > - **Not known:** what the engine leaves in the `.anl` of a model it stops on. No failing model has been run. A run
