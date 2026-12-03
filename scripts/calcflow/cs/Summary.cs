@@ -53,6 +53,9 @@ namespace CalcFlow
 
     public static class Summary
     {
+        // the Models tab's two columns of a model's largest von Mises stress: what the model prints is what is listed
+        public const string VonCentre = "Von Mises max, centre (ksi)", VonCorner = "Von Mises max, corner (ksi)";
+
         public static readonly string[] Ladder = { "Excluded", "Gaps", "Blocked", "Failed", "Not run", "Invalid", "Over limit", "OK" };
         // how much a joint's worst connection worries: lower first
         static readonly string[] Worry = { "Over limit", "Invalid", "Failed", "Gaps", "Blocked", "Not run", "OK", "Excluded" };
@@ -294,18 +297,21 @@ namespace CalcFlow
             // Models: only where a template makes one
             if (r.Models.Count > 0)
             {
-                var mcols = new[] { "Connection", "Calc", "Template", "Filled-in copy", "Model file", ".std", ".anl", "STAAD says", "Von Mises max (ksi)", "Stress note", "Next step" };
+                var mcols = new[] { "Connection", "Calc", "Template", "Filled-in copy", "Model file", ".std", ".anl", "STAAD says", VonCentre, VonCorner, "Stress check", "Stress note", "Next step" };
                 var mrows = r.Models.Select(m =>
                 {
                     var d = Row();
                     d["Connection"] = m.Mark; d["Calc"] = m.Calc; d["Template"] = m.Template; d["Filled-in copy"] = m.Copy.Length > 0 ? Path.GetFileName(m.Copy) : "";
                     d["Model file"] = m.StdName; d[".std"] = m.StdState; d[".anl"] = m.AnlState; d["STAAD says"] = m.AnlSays; d["Next step"] = m.Next;
-                    d["Von Mises max (ksi)"] = double.IsNaN(m.VonMises) ? "" : Csv.Num(m.VonMises);
+                    double vc = m.VonMisesAt(ModelStress.Centre), vj = m.VonMisesAt(ModelStress.Corner);
+                    d[VonCentre] = double.IsNaN(vc) ? "" : Csv.Num(vc);
+                    d[VonCorner] = double.IsNaN(vj) ? "" : Csv.Num(vj);
+                    d["Stress check"] = m.StressCheck;
                     d["Stress note"] = string.Join("; ", m.StressNotes.ToArray());
                     return d;
                 }).ToList();
                 XOutSheet ms = WorkbookTables.Sheet("Models", "tblSummaryModels", mcols, mrows,
-                    "one row per calc a STAAD model is written from (a template with 'Makes a model' = Y). The model is saved from the filled-in copy's macro under the name given, in " + r.ModelsDir + "; STAAD writes its results beside it. 'Next step' says what waits; blank = nothing. 'Von Mises max' is the largest of the model's plate results on either face (tab Model stresses has the rest); 'Stress note' says what was read short of everything, or that the results hold no plate.",
+                    "one row per calc a STAAD model is written from (a template with 'Makes a model' = Y). The model is saved from the filled-in copy's macro under the name given, in " + r.ModelsDir + "; STAAD writes its results beside it. 'Next step' says what waits; blank = nothing. 'Von Mises max' is the largest on either face, as the model prints it: over the element centres (PRINT ELEMENT STRESSES), and over the corners where the model prints them too (PRINT ELEMENT JOINT STRESSES); blank = not printed (tab Model stresses has the rest). 'Stress check' holds what was read against the maxima STAAD itself prints under each stress table: a check of the reading, not of the plate. 'Stress note' says what differs, what was read short of everything, or that the results hold no plate or no stress.",
                     c => c == "Connection" || c == "Calc" ? ColumnKind.Key : c == "Template" || c == "Filled-in copy" || c == "Model file" ? ColumnKind.Reference : ColumnKind.Tool);
                 foreach (string col in new[] { ".std", ".anl" })
                 {
@@ -314,27 +320,28 @@ namespace CalcFlow
                     Palette.Highlight(ms, range, Models.Missing, Palette.Caution);
                     Palette.Highlight(ms, range, Models.Old, Palette.Redo);
                 }
-                ms.Width(Array.IndexOf(mcols, "Filled-in copy"), 40); ms.Width(Array.IndexOf(mcols, "Model file"), 40); ms.Width(Array.IndexOf(mcols, "Next step"), 90); ms.Width(Array.IndexOf(mcols, "STAAD says"), 38); ms.Width(Array.IndexOf(mcols, "Stress note"), 50);
-                WorkbookTables.Numbers(ms, Array.IndexOf(mcols, "Von Mises max (ksi)"), "0.00");
+                ms.Width(Array.IndexOf(mcols, "Filled-in copy"), 40); ms.Width(Array.IndexOf(mcols, "Model file"), 40); ms.Width(Array.IndexOf(mcols, "Next step"), 90); ms.Width(Array.IndexOf(mcols, "STAAD says"), 38); ms.Width(Array.IndexOf(mcols, "Stress note"), 50); ms.Width(Array.IndexOf(mcols, "Stress check"), 36);
+                foreach (string col in new[] { VonCentre, VonCorner }) WorkbookTables.Numbers(ms, Array.IndexOf(mcols, col), "0.00");
+                Palette.Highlight(ms, Range(Array.IndexOf(mcols, "Stress check"), mrows.Count), "differs: see Stress note", Palette.Bad);
                 sheets.Add(ms);
 
                 // Model stresses: the largest plate results of each model whose results were read (Models.cs): a row
                 // per model and quantity, with where it is. No limit is set against them here.
-                var scols = new[] { "Connection", "Calc", "Model file", "Quantity", "Largest", "Unit", "Element", "At", "Face", "Load case" };
+                var scols = new[] { "Connection", "Calc", "Model file", "Point", "Quantity", "Largest", "Unit", "Element", "At", "Face", "Load case" };
                 var srows = new List<Dictionary<string, string>>();
                 foreach (ModelRow m in r.Models)
                     foreach (ModelStress x in m.Stress)
                     {
                         var d = Row();
-                        d["Connection"] = m.Mark; d["Calc"] = m.Calc; d["Model file"] = m.StdName; d["Quantity"] = x.Quantity;
+                        d["Connection"] = m.Mark; d["Calc"] = m.Calc; d["Model file"] = m.StdName; d["Point"] = x.Point; d["Quantity"] = x.Quantity;
                         d["Largest"] = Csv.Num(x.Value); d["Unit"] = x.Unit; d["Element"] = Int(x.Element); d["At"] = x.At; d["Face"] = x.Face; d["Load case"] = Int(x.LoadCase);
                         srows.Add(d);
                     }
                 if (srows.Count > 0)
                 {
                     XOutSheet ss = WorkbookTables.Sheet("Model stresses", "tblSummaryModelStresses", scols, srows,
-                        "the largest plate results of each STAAD model, read from its .anl as STAAD prints them (PRINT ELEMENT STRESSES at an element's centre, PRINT ELEMENT JOINT STRESSES at its corners), in each element's own axes: von Mises on the top and bottom faces; SMAX the largest, SMIN the smallest and TMAX the largest of both faces; MX, MY and MXY the largest in size, with its sign. Nothing here is compared with a limit.",
-                        c => c == "Connection" || c == "Calc" || c == "Quantity" ? ColumnKind.Key : c == "Model file" ? ColumnKind.Reference : ColumnKind.Tool);
+                        "the largest plate results of each STAAD model, read from its .anl as STAAD prints them (PRINT ELEMENT STRESSES at an element's centre, PRINT ELEMENT JOINT STRESSES at its corners), in each element's own axes: von Mises on the top and bottom faces; SMAX the largest, SMIN the smallest and TMAX the largest of both faces; MX, MY and MXY the largest in size, with its sign. Point says which points a row is the largest of: the element centres, or the corners. A model gives the rows of what it prints: centres, corners, or both. Nothing here is compared with a limit.",
+                        c => c == "Connection" || c == "Calc" || c == "Point" || c == "Quantity" ? ColumnKind.Key : c == "Model file" ? ColumnKind.Reference : ColumnKind.Tool);
                     WorkbookTables.Numbers(ss, Array.IndexOf(scols, "Largest"), "0.000");
                     foreach (string n in new[] { "Element", "Load case" }) WorkbookTables.Numbers(ss, Array.IndexOf(scols, n), "0");
                     ss.Width(Array.IndexOf(scols, "Model file"), 40); ss.Width(Array.IndexOf(scols, "Quantity"), 20);

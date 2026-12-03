@@ -170,7 +170,7 @@ Test 'Run STAAD = Automatic: Run calcs runs STAAD on a model written again since
     Assert-Equal "$($rows[0]['.anl'])/$($rows[0]['STAAD says'])" 'Up to date/ended normally, 1 error, 0 warnings'
 }
 
-Test 'the largest plate stresses of a model are read from its results, kept until the results change, and listed in the summary; results with no stress table are said, and the model waits; results with no plate are a note' {
+Test 'the largest plate stresses of a model are read from its results, kept until the results change, and listed in the summary, centres and corners apart; results with no stress table give none, with a note; results with no plate are a note' {
     if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
     # the results of BP-1's model: a file laid out by hand as STAAD prints element stresses (PlateStress.Tests.ps1)
     $anlFile = Join-Path $models "${t}_BP-1.anl"
@@ -181,34 +181,57 @@ Test 'the largest plate stresses of a model are read from its results, kept unti
     $o = Invoke-CfCli staad -Workbook $wb
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-Equal (& $said $o 'stresses 1 model(s): reading the plate stresses of their results') 1 ($o -join "`n")
-    Assert-Equal @([CalcFlow.Csv]::ReadTable($csv) | Where-Object { $_['Kind'] -eq 'value' }).Count 8
+    Assert-Equal @([CalcFlow.Csv]::ReadTable($csv) | Where-Object { $_['Kind'] -eq 'value' }).Count 16 'eight over the centres and eight over the corners'
     $rows = & $modelRows
-    Assert-Equal "$($rows[0]['STAAD says'])|$($rows[0]['Von Mises max (ksi)'])|$($rows[0]['Next step'])" 'ended normally, 0 errors, 0 warnings|21.75|' 'the largest of the two faces, on the Models tab'
+    Assert-Equal "$($rows[0]['STAAD says'])|$($rows[0]['Von Mises max, centre (ksi)'])|$($rows[0]['Von Mises max, corner (ksi)'])|$($rows[0]['Next step'])" 'ended normally, 0 errors, 0 warnings|7.25|21.75|' 'the largest of the two faces, over the centres and over the corners, on the Models tab'
+    Assert-Equal $rows[0]['Stress check'] 'STAAD printed no maxima' 'the file laid out by hand has none to hold the reading against'
     $book = [CalcFlow.Xlsx]::Read(@(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/reports') -Filter 'Connection_Summary_*.xlsx' | Sort-Object LastWriteTime)[-1].FullName)
-    Assert-Equal (@($book.TableRows('tblSummaryModelStresses') | ForEach-Object { "$($_['Connection']) $($_['Quantity'])=$($_['Largest']) $($_['Unit']) el $($_['Element']) $($_['At']) $($_['Face']) LC $($_['Load case'])" -replace '  +', ' ' }) -join "`n") (@(
-        'BP-1 Von Mises, top=20.9 ksi el 201 joint 6 top LC 2',
-        'BP-1 Von Mises, bottom=21.75 ksi el 201 joint 6 bottom LC 2',
-        'BP-1 SMAX=19.9 ksi el 1 joint 5 top LC 1',
-        'BP-1 SMIN=-22.3 ksi el 201 joint 6 bottom LC 2',
-        'BP-1 TMAX=30 ksi el 1 centre top LC 2',
-        'BP-1 MX=-1.85 kip-in/in el 1 joint 5 LC 1',
-        'BP-1 MY=1.2 kip-in/in el 2 centre LC 1',
-        'BP-1 MXY=-0.25 kip-in/in el 1 centre LC 2') -join "`n")
+    Assert-Equal (@($book.TableRows('tblSummaryModelStresses') | ForEach-Object { "$($_['Connection']) $($_['Point']) $($_['Quantity'])=$($_['Largest']) $($_['Unit']) el $($_['Element']) $($_['At']) $($_['Face']) LC $($_['Load case'])" -replace '  +', ' ' }) -join "`n") (@(
+        'BP-1 Centre Von Mises, top=7.25 ksi el 2 centre top LC 1',
+        'BP-1 Centre Von Mises, bottom=7.05 ksi el 2 centre bottom LC 1',
+        'BP-1 Centre SMAX=7.4 ksi el 2 centre top LC 1',
+        'BP-1 Centre SMIN=-7.2 ksi el 2 centre bottom LC 1',
+        'BP-1 Centre TMAX=30 ksi el 1 centre top LC 2',
+        'BP-1 Centre MX=0.8 kip-in/in el 2 centre LC 1',
+        'BP-1 Centre MY=1.2 kip-in/in el 2 centre LC 1',
+        'BP-1 Centre MXY=-0.25 kip-in/in el 1 centre LC 2',
+        'BP-1 Corner Von Mises, top=20.9 ksi el 201 joint 6 top LC 2',
+        'BP-1 Corner Von Mises, bottom=21.75 ksi el 201 joint 6 bottom LC 2',
+        'BP-1 Corner SMAX=19.9 ksi el 1 joint 5 top LC 1',
+        'BP-1 Corner SMIN=-22.3 ksi el 201 joint 6 bottom LC 2',
+        'BP-1 Corner TMAX=13.6 ksi el 201 joint 6 bottom LC 2',
+        'BP-1 Corner MX=-1.85 kip-in/in el 1 joint 5 LC 1',
+        'BP-1 Corner MY=-1.1 kip-in/in el 201 joint 6 LC 2',
+        'BP-1 Corner MXY=0.14 kip-in/in el 201 joint 6 LC 1') -join "`n")
     # the results have not changed: they are not read again
     $was = (Get-Item -LiteralPath $csv).LastWriteTimeUtc
     $o = Invoke-CfCli staad -Workbook $wb
     Assert-Equal (& $said $o 'stresses *') 0 ($o -join "`n")
     Assert-Equal (Get-Item -LiteralPath $csv).LastWriteTimeUtc $was
-    # results that print no element stresses: said, and the model is on the list of what waits
+    # a file kept before the centres and the corners were told apart (no Point column) is read again
+    [IO.File]::WriteAllText($csv, "Kind,Quantity,Value,Unit,Element,Joint,Face,Load Case,Text`r`nvalue,`"Von Mises, top`",20.9,ksi,201,6,top,2,`r`n")
+    $o = Invoke-CfCli staad -Workbook $wb
+    Assert-Equal (& $said $o 'stresses 1 model(s): reading the plate stresses of their results') 1 ($o -join "`n")
+    Assert-Equal @([CalcFlow.Csv]::ReadTable($csv) | Where-Object { $_['Kind'] -eq 'value' -and $_['Point'] }).Count 16
+    # a real output as the model's results (the probe's, STAAD.Pro 2025): the reading agrees with STAAD's own maxima
+    Start-Sleep -Milliseconds 1100
+    Copy-Item -LiteralPath (Join-Path (Join-Path (Join-Path (Join-Path $script:Repo 'scripts') 'lib') 'probes') 'plate-stress-probe.anl') -Destination $anlFile -Force
+    (Get-Item -LiteralPath $anlFile).LastWriteTime = Get-Date
+    $o = Invoke-CfCli staad -Workbook $wb
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o "  ${t}_BP-1.std: what was read agrees with STAAD's own maxima (5 tables)") 1 ($o -join "`n")
+    $rows = & $modelRows
+    Assert-Equal "$($rows[0]['STAAD says'])|$($rows[0]['Von Mises max, centre (ksi)'])|$($rows[0]['Von Mises max, corner (ksi)'])|$($rows[0]['Stress check'])|$($rows[0]['Stress note'])|$($rows[0]['Next step'])" "ended normally, 0 errors, 2 warnings|34.34|37.45|agrees with STAAD's own maxima (5 tables)||"
+    # results that print no element stresses: none is listed, a note says so, and the model does not wait
     Start-Sleep -Milliseconds 1100
     $text = [IO.File]::ReadAllText((Join-Path $script:Fixtures 'plate-demo.anl'))
     [IO.File]::WriteAllText($anlFile, $text.Substring(0, $text.IndexOf('PRINT ELEMENT STRESSES ALL')) + "FINISH`r`n`r`n             *********** END OF THE STAAD.Pro RUN ***********`r`n")
     $o = Invoke-CfCli staad -Workbook $wb
-    Assert-Equal (& $said $o "  ${t}_BP-1.std: the file prints no element stresses: the model needs PRINT ELEMENT STRESSES*") 1 ($o -join "`n")
-    Assert-Equal (& $said $o '  BP-1: Its results give no plate stress: the file prints no element stresses*') 1 ($o -join "`n")
+    Assert-Equal (& $said $o "  ${t}_BP-1.std: the model prints no element stresses*no plate stress is reported") 1 ($o -join "`n")
+    Assert-Equal (& $said $o '  BP-1: Its results give no plate stress*') 0 ($o -join "`n")
     $rows = & $modelRows
-    Assert-Equal "$($rows[0]['Von Mises max (ksi)'])|$($rows[0]['Stress note'])" '|'
-    Assert-Match $rows[0]['Next step'] '^Its results give no plate stress: the file prints no element stresses'
+    Assert-Equal "$($rows[0]['Von Mises max, centre (ksi)'])|$($rows[0]['Von Mises max, corner (ksi)'])|$($rows[0]['Stress check'])|$($rows[0]['Next step'])" '|||'
+    Assert-Match $rows[0]['Stress note'] '^the model prints no element stresses .* no plate stress is reported$'
     # results with no shell elements at all (a model that is no plate model): a note, and nothing waits for it
     Start-Sleep -Milliseconds 1100
     [IO.File]::WriteAllText($anlFile, " made-up results`r`n   *********** END OF THE STAAD.Pro RUN ***********`r`n")
@@ -216,6 +239,6 @@ Test 'the largest plate stresses of a model are read from its results, kept unti
     Assert-Equal (& $said $o "  ${t}_BP-1.std: the file has no shell elements*") 1 ($o -join "`n")
     Assert-Equal (& $said $o '  BP-1: Its results give no plate stress*') 0 ($o -join "`n")
     $rows = & $modelRows
-    Assert-Equal "$($rows[0]['Von Mises max (ksi)'])|$($rows[0]['Next step'])" '|'
+    Assert-Equal "$($rows[0]['Von Mises max, centre (ksi)'])|$($rows[0]['Next step'])" '|'
     Assert-Match $rows[0]['Stress note'] '^the file has no shell elements .* it is not a plate model, or its input is not echoed$'
 }

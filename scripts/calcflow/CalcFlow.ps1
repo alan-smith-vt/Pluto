@@ -229,7 +229,9 @@ function Invoke-CfStaad($P, $Settings) {
 # The largest plate results of each model whose results are there and ended well. They are read from the model's
 # .anl by the Pluto lib's plate reader (AnlPlateReader: the original plate parsers) and kept in
 # data\models\<model>.stress.csv; a model is read again only when its .anl is newer than that file.
-# A plate model whose results give no stress is a problem (the model waits: Next step); results with no shell
+# What a model prints is what is listed: the largest over the element centres, over the corners, both, or none
+# (a note). What was read is held against the maxima STAAD prints under each table (Stress check). A model that
+# cannot be read (a joint given twice ...) is a problem (the model waits: Next step); results with no shell
 # elements at all are a note, since a model that is no plate model has nothing to wait for.
 function Update-CfModelStress($P) {
     $todo = @([CalcFlow.Models]::Build($P.Set, $P.Library, $P.Work, $P.Rev, $false) | Where-Object { [CalcFlow.Models]::StressDue($P.Work, $_) })
@@ -241,19 +243,30 @@ function Update-CfModelStress($P) {
     $inv = [Globalization.CultureInfo]::InvariantCulture
     foreach ($m in $todo) {
         $values.Clear(); $problems.Clear(); $notes.Clear()
+        $check = ''
         try {
             Import-PlutoLib
             $r = [AnlPlateReader]::Read($m.Anl)
             foreach ($x in $r.Largest) {
-                $values.Add([string[]]@($x.Quantity, $x.Value.ToString('R', $inv), $x.Unit, $x.Element.ToString($inv), $x.Joint.ToString($inv), $x.Face, $x.LoadCase.ToString($inv)))
+                $values.Add([string[]]@($x.Point, $x.Quantity, $x.Value.ToString('R', $inv), $x.Unit, $x.Element.ToString($inv), $x.Joint.ToString($inv), $x.Face, $x.LoadCase.ToString($inv)))
             }
             foreach ($x in $r.Problems) { if ($r.PlateModel) { $problems.Add($x) } else { $notes.Add($x) } }
             foreach ($x in $r.Notes) { $notes.Add($x) }
+            if ($r.Largest.Count -gt 0) {
+                $tables = '{0} table' -f $r.TablesChecked
+                if ($r.TablesChecked -ne 1) { $tables += 's' }
+                if ($r.TablesChecked -eq 0) { $check = 'STAAD printed no maxima' }
+                elseif ($r.TablesAgree -eq $r.TablesChecked) { $check = "agrees with STAAD's own maxima ($tables)" }
+                else { $check = 'differs: see Stress note' }
+            }
         }
         catch { $problems.Add("the file could not be read: $($_.Exception.Message)") }
-        [CalcFlow.Models]::WriteStress($P.Work, $m, $values, $problems, $notes)
+        [CalcFlow.Models]::WriteStress($P.Work, $m, $values, $problems, $notes, $check)
         foreach ($x in $problems) { Write-Host ("  {0}: {1}" -f $m.StdName, $x) -ForegroundColor Yellow }
-        foreach ($x in $notes) { Write-Host ("  {0}: {1}" -f $m.StdName, $x) }
+        $color = 'Yellow'
+        if ($check -notlike 'differs*') { $color = 'Gray' }
+        foreach ($x in $notes) { Write-Host ("  {0}: {1}" -f $m.StdName, $x) -ForegroundColor $color }
+        if ($check) { Write-Host ("  {0}: what was read {1}" -f $m.StdName, $check) }
     }
 }
 
