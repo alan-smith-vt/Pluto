@@ -162,9 +162,11 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   model's `.std` and `.anl` said by every run and listed in the summary. Increment 3 is built (2026-12-02): STAAD
   is run on the models that are written (`Run STAAD` = Manual or Automatic on Start, the `staad` verb and its
   launcher), by Bentley's documented engine command; it ran on the user's STAAD, by hand and Automatic. Increment
-  4 (the largest plate stress) has begun: `scripts/lib/probes/plate-stress-probe.std` is a made-up plate that prints
-  STAAD's element stress tables, for the user to run; the reader is written when its `.anl` is back. To report per
-  model: von Mises (top and bottom), the principal stresses, the bending moments per unit width.
+  4 is built (2026-12-02): a model's largest von Mises (top and bottom), principal stresses and bending moments per
+  unit width are read from its `.anl` by the **original plate parser** of `scripts/lib`
+  ([[vault/arms/staad-plate-results|staad-plate-results]]), extended to keep STAAD's printed values, and listed in
+  the summary. **It is tested on a file laid out by hand only:** `scripts/lib/probes/plate-stress-probe.std` is the
+  made-up plate for the user to run once, whose `.anl` is to be the real sample.
 - **What the user's plate templates showed (2026-12-01),** mended on their word: no label is read from a hidden
   row or column; a table's results are found past its typed, blank and hidden columns; a cell with the input fill
   that holds a formula is offered greyed and typed over only when its Source says so; a column deleted from a
@@ -177,9 +179,10 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   with a note, where the list depends on another cell).
   A table with a title is labelled by it on Template Cells too (Label cell and Label), not by its first heading.
   The user's run of these worked.
-- **Waiting on the user:** the probe's `.anl` (README beside it), and the output commands of one real plate model
-  the macro writes (which stress print it has, if any).
-- **Next:** the plate stress reader on `pipestress`; a way to link a related calc sheet by hand; section dimensions
-  looked up from the shape.
+- **Waiting on the user:** the probe's `.anl` (README beside it); the output commands of one real plate model the
+  macro writes (which stress print it has, if any); one real model's largest von Mises against STAAD's own
+  post-processing; a look at the viewer or a section cut on a plate model, since their parser was extended.
+- **Next:** the probe's `.anl` as a test of the plate reading; a way to link a related calc sheet by hand; section
+  dimensions looked up from the shape.
 
 Last sessions: [[vault/handoffs/handoff-2026-12-02|handoff-2026-12-02]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-01|handoff-2026-12-01]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-30|handoff-2026-11-30]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-25|handoff-2026-11-25]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-24b|handoff-2026-11-24b]] (STAAD results in the viewer), [[vault/handoffs/handoff-2026-11-24|handoff-2026-11-24]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-23|handoff-2026-11-23]] (`pipestress`).
