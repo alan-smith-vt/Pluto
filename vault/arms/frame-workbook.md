@@ -14,6 +14,7 @@ the CAESAR [[vault/arms/pipe-workbook|pipe-workbook]]:
 - edit in Excel;
 - every save rebuilds the viewer preview (supports, pinned ends, links, loads);
 - a launcher writes the `.s2k` for SAP, another the `.std` for STAAD.Pro;
+- a launcher opens the model in SAP, another runs STAAD's analysis on it ([[vault/arms/staad-run|staad-run]]);
 - an existing SAP model round-trips through it.
 
 The model: [[vault/format/frame-model|frame-model]]. The decision: [[vault/decisions/2026-11-05-frame-model|2026-11-05-frame-model]].
@@ -314,7 +315,8 @@ The whole picture, CAESAR and STAAD included, with the commands for each job:
 >   - `<base> - preview.cmd` (`-Preview -Watch`);
 >   - `<base> - s2k.cmd` (`-S2k -Preview`);
 >   - `<base> - open in SAP.cmd` (`-S2k -Preview -Open`);
->   - `<base> - std.cmd` (`-Std`).
+>   - `<base> - std.cmd` (`-Std`);
+>   - `<base> - run STAAD.cmd` (`-Std -RunStaad`, 2026-12-03).
 >
 >   The Start sheet links them and gives each command.
 > - `-Json`: writes `<base>.frame.json`.
@@ -327,6 +329,14 @@ The whole picture, CAESAR and STAAD included, with the commands for each job:
 >   stamped for that SAP's version (`SapSession.OpenStamped`), saved beside it as `.sdb`. SAP's joint, frame and link
 >   counts are compared with the model's; a difference is a warning (a table SAP did not read). It imports only: run
 >   the cases in SAP (or `Run-Sap.ps1 -Open <s2k> -Stamp -Run -Results <file>`, [[vault/arms/sap-controller|sap-controller]]).
+> - `-RunStaad` (production machine; implies `-Std`; not with `-Watch`): runs STAAD.Pro's analysis on the `.std` just
+>   written, waits for it, and says how it ended, read from `<base>.anl` ([[vault/arms/staad-run|staad-run]]):
+>   - the engine is found under `<Program Files>\Bentley\Engineering\STAAD.Pro*`; `-StaadProgram <path or folder>`
+>     or the environment variable `PLUTO_STAAD` names it elsewhere;
+>   - `-StaadOptions` (default `/s`) and `-StaadSeconds` (default 1800) are the options after the model's name and
+>     the time a run may take;
+>   - a run that did not start, did not end in time, wrote no results or has an error is the runner's error. The
+>     `.std` and every other output are written first.
 > - `-Watch` (with an `.xlsx`): every save rebuilds the outputs (`-Preview` when none is given). A save that does not
 >   build leaves the last good outputs. Every input is opened shared: Excel keeps an open workbook locked for writing,
 >   and the first production run's live preview failed on it ("being used by another process", 2026-11-05) because

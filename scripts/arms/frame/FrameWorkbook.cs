@@ -46,6 +46,7 @@ public sealed class FrameWorkbookRun : WbRun
     public string S2kCmd { get { return Name + " - s2k.cmd"; } }
     public string OpenCmd { get { return Name + " - open in SAP.cmd"; } }
     public string StdCmd { get { return Name + " - std.cmd"; } }
+    public string RunStaadCmd { get { return Name + " - run STAAD.cmd"; } }
 
     public static FrameWorkbookRun For(string xlsxPath, string repoRoot, string sourcePath)
     {
@@ -69,6 +70,9 @@ public sealed class FrameWorkbookRun : WbRun
         done.Add(WriteLauncher(StdCmd, LauncherText("Build-Frame.ps1", "the STAAD.Pro .std", "write the .std",
             new[] { "Writing " + Echo(Out) + ".std for STAAD.Pro from " + Echo(Name) + ".xlsx (what STAAD cannot hold exactly is refused, each item named) ..." }, "-Std",
             new[] { "In STAAD.Pro: File, Open, " + Echo(Out) + ".std" })));
+        done.Add(WriteLauncher(RunStaadCmd, LauncherText("Build-Frame.ps1", "STAAD.Pro's analysis of the model", "run STAAD",
+            new[] { "Writing " + Echo(Out) + ".std from " + Echo(Name) + ".xlsx and running STAAD.Pro's analysis on it (STAAD's own window shows the run and closes at its end) ..." },
+            "-Std -RunStaad", new string[0])));
         return done;
     }
 }
@@ -1045,16 +1049,19 @@ public static class FrameWorkbook
                        "Runs \"" + run.OpenCmd + "\": writes " + run.Out + ".s2k, then imports it in a SAP2000 of its own, stamped for its version, and saves " + run.Out + ".sdb. Its report compares SAP's joint, frame and link counts with the model's."),
             new WbLink(WbRun.Lit(run.StdCmd), "\u25B6  Write the STAAD .std",
                        "Runs \"" + run.StdCmd + "\": " + run.Out + ".std for STAAD.Pro (File, Open), Y up. What STAAD cannot hold exactly (nonlinear links, partly rigid end zones ...) is refused, each item named in its window."),
+            new WbLink(WbRun.Lit(run.RunStaadCmd), "\u25B6  Run STAAD",
+                       "Runs \"" + run.RunStaadCmd + "\": writes " + run.Out + ".std, then runs STAAD.Pro's analysis on it and waits (STAAD's own window shows the run and closes at its end). Its report says how the run ended: STAAD's errors and warnings, read from " + run.Out + ".anl."),
         };
         if (run.Viewer != null)
             links.Add(new WbLink(WbRun.Lit(run.Viewer), "Open Pluto's viewer", "Then Choose files... and pick " + run.Out + ".bin and " + run.Out + ".features.json together (Chrome or Edge)."));
-        links.Add(new WbLink(run.FolderFormula(), "Open this folder", "The workbook, the four launchers and what they write."));
+        links.Add(new WbLink(run.FolderFormula(), "Open this folder", "The workbook, the five launchers and what they write."));
         var commands = new List<WbCommand>
         {
             new WbCommand("Preview command", run.CommandFormula("-Preview -Watch"), null),
             new WbCommand(".s2k command", run.CommandFormula("-S2k -Preview"), null),
             new WbCommand("Open in SAP command", run.CommandFormula("-S2k -Preview -Open"), null),
             new WbCommand(".std command", run.CommandFormula("-Std"), null),
+            new WbCommand("Run STAAD command", run.CommandFormula("-Std -RunStaad"), null),
             new WbCommand("Refresh command", run.RefreshFormula(),
                           "Brings this workbook to the newest Pluto's layout, over itself, edits kept; the previous file stays beside it as .xlsx.bak. Close the workbook first: Excel holds it while it is open."),
             new WbCommand("Name check", NameCheck(run.Name + ".xlsx"),
