@@ -98,7 +98,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **One calc per calc sheet.** A file's calcs come from which sheet reads which, also when a sheet has a load table: two sheets that do not read one another are two templates, each with its own inputs, load table and results. (A file with a load table used to be one calc: each of its tabs listed the results of every sheet, all in use, and carried the other sheets' typed inputs.) A saved workbook's result rows that belong to another calc sheet are taken off at the next Refresh config, with a note. Linking a related sheet by hand is not built.
 > - **A sheet named with a space at its end.** Sheet names are held without such spaces and a sheet is found by either name. Before, a load table on such a sheet was read and then lost (Load table at blank, the table's columns not on the tab).
 
-> [!info]- A base plate workbook that writes a STAAD model (three of four increments built)
+> [!info]- A base plate workbook that writes a STAAD model (the four increments built; the fourth awaits a real output)
 > The decisions and the whole process are in [[vault/decisions/2026-11-30-calcflow-plate-models|2026-11-30-calcflow-plate-models]]. Built so far: such a workbook runs as an ordinary calc (2026-11-30), and the project lists its models and says what waits for each (2026-12-01).
 > - **Its tab is the sheet with the table of forces.** A calc's load table is said on the Templates row, at a cell of the row's own sheet. Where the table sits on a sheet that another sheet of the calc reads (the anchor checks, read by the sheet that sets up the model), that sheet is made the calc's main sheet, and the inputs of the others are carried on its tab. Only where no other calc reads the table's sheet.
 > - **`Makes a model`** on Templates (Y or blank): proposed as Y for a macro workbook with a sheet named for STAAD. Such a template:
@@ -121,7 +121,15 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 >   - **One model at a time,** each with 30 minutes (`-StaadSeconds`); a run that has not ended is stopped and said to have failed.
 >   - **How a run ended** is read from the `.anl`: STAAD's closing line, and its lines of stars with ERROR or WARNING. The run says it, and the summary's `Models` tab has it in `STAAD says`, also for a model run by hand. Results that hold an error or do not reach their end keep the model on the list of what waits.
 >   - **Not tried on a real STAAD:** whether this command runs on the engineer's version with no window to answer (a licence, a first run), and what the engine leaves behind on a model with errors. That is why the setting starts as Manual.
-> - **Not built yet:** the plate's largest stress.
+> - **The largest plate stresses (2026-12-02).** For a model whose results are up to date and end well, the largest of each is read from its `.anl` and listed in the summary:
+>   - von Mises on the top face and on the bottom face; SMAX the largest, SMIN the smallest and TMAX the largest of both faces; MX, MY and MXY the largest in size, with its sign. Stresses in ksi, moments in kip-in per in, each with its element, its corner joint or the centre, and its load case. In each element's own axes, as STAAD prints them.
+>   - **Read by the original plate parser** of `scripts/lib`, not a new one ([[vault/arms/staad-plate-results|staad-plate-results]]): `AnlPlateReader` runs it over `PRINT ELEMENT STRESSES` and `PRINT ELEMENT JOINT STRESSES`. The command line loads the Pluto lib for it, as for the frame `.anl`.
+>   - **Kept** in `calcflow\data\models\<model>.stress.csv` and read again only when the `.anl` is newer.
+>   - **In the summary:** `Von Mises max (ksi)` and `Stress note` on the `Models` tab, and a tab `Model stresses` with a row per model and quantity. Nothing is compared with a limit: what each is held against is not settled.
+>   - **A plate model whose results print no element stresses** is said so, with the print command it needs, and stays on the list of what waits (`Next step`).
+>   - **Results with no shell elements at all** are a note (`Stress note`), and nothing waits: the model is no plate model. A model whose input echo is switched off reads the same, since every table is found by the command the file echoes.
+>   - **What was read short of everything** is in `Stress note` too: records with no von Mises value, or with no principal stresses.
+>   - **Not confirmed on a real output:** the tests run on a file laid out by hand. `scripts/lib/probes/plate-stress-probe.std`, run once in STAAD, is to settle it.
 
 > [!info]- What the first plate templates showed (2026-12-01)
 > Four things the engineer's own templates brought out, each changed on their word.
