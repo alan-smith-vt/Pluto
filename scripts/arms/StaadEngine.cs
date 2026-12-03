@@ -137,6 +137,11 @@ public static class StaadEngine
         int seconds = Math.Max(1, timeoutSeconds);
         var clock = Stopwatch.StartNew();
         DateTime before = File.GetLastWriteTimeUtc(full);
+        // the results there before the run: a model that did not change keeps its time (Build-Frame leaves such a
+        // .std as it is), so results newer than the model are this run's only when they were written again
+        string anlName = Path.ChangeExtension(name, ".anl");
+        string old = Results(r.Folder, anlName);
+        DateTime? oldTime = old == null ? (DateTime?)null : File.GetLastWriteTimeUtc(old);
         try
         {
             var psi = new ProcessStartInfo();
@@ -164,11 +169,12 @@ public static class StaadEngine
             return r;
         }
         r.Seconds = clock.Elapsed.TotalSeconds;
-        string anlName = Path.ChangeExtension(name, ".anl");
-        string anl = Directory.GetFiles(r.Folder).FirstOrDefault(f => string.Equals(Path.GetFileName(f), anlName, StringComparison.OrdinalIgnoreCase));
-        if (anl == null || File.GetLastWriteTimeUtc(anl) < before)
+        string anl = Results(r.Folder, anlName);
+        DateTime now = anl == null ? DateTime.MinValue : File.GetLastWriteTimeUtc(anl);
+        bool same = anl != null && oldTime.HasValue && now == oldTime.Value;
+        if (anl == null || now < before || same)
         {
-            r.Message = "STAAD ended and wrote no results (" + anlName + " is " + (anl == null ? "not there" : "older than the model") + ")";
+            r.Message = "STAAD ended and wrote no results (" + anlName + " is " + (anl == null ? "not there" : now < before ? "older than the model" : "as it was before the run") + ")";
             return r;
         }
         r.Anl = anl;
@@ -176,6 +182,11 @@ public static class StaadEngine
         r.Ok = r.Verdict.Ok;
         r.Message = r.Verdict.Text;
         return r;
+    }
+
+    static string Results(string folder, string anlName)
+    {
+        return Directory.GetFiles(folder).FirstOrDefault(f => string.Equals(Path.GetFileName(f), anlName, StringComparison.OrdinalIgnoreCase));
     }
 
     public static string Span(int seconds)
