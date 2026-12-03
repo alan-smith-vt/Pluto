@@ -19,6 +19,8 @@ created: 2026-11-18
 - **STAAD's design** is in the frame workbook itself: each member's parameters on its own Frames row, and the
   parameter sets, rows by list and run on three STAAD sheets ([[vault/arms/staad-design|staad-design]]). The separate
   `<model>.design.xlsx` of 2026-11-24 is gone.
+- **STAAD run from the workbook** (2026-12-03, [[vault/arms/staad-run|staad-run]]): the `Run STAAD` launcher writes
+  the `.std`, runs STAAD's analysis engine on it and says how the run ended, as `Open in SAP2000` does for SAP.
 - **SAP <-> workbook <-> STAAD.** The workbook is the master. `-In <SAP export | .std> -Merge <workbook>` reads either
   program's file back and keeps what that program has no place for
   ([[vault/arms/pipe-and-frame-workflow|pipe-and-frame-workflow]]).
@@ -54,6 +56,9 @@ created: 2026-11-18
 Purging it means rewriting the branch's history.
 
 **Waiting on the production machine:**
+- `<base> - run STAAD.cmd` on a real workbook (checked with a stand-in for the engine only): the engine found, its
+  window closing, the verdict matching the `.anl`; then a model STAAD stops on
+  ([[vault/handoffs/handoff-2026-12-03b|handoff-2026-12-03b]]);
 - one thing left from STAAD round 4: at the next SAP import of a `.s2k` made from a `.std`, whether SAP takes
   `DesTypeOpt="User Spec"` (its import log names a value it refuses). The rest of round 4 is settled: units, the
   envelope's place after `PERFORM ANALYSIS`, the triangle, per-case checks into the viewer. Also found: a load in two
@@ -84,6 +89,10 @@ four Frames rows.
 (and `-Std` splits what is left). A warning names any split joint still held to ground, and the user's workbook had
 such frames at seeded support points. Whether those
 points are meant to carry the steel or to stay held is the model's question, in SAP as in STAAD.
+
+**Seen, not settled:** a model picked in the viewer together with its `<base>.build.json` froze the user's browser;
+the same pick is harmless in every run in the session, and the cause is not found
+([[vault/handoffs/handoff-2026-12-03b|handoff-2026-12-03b]]).
 
 **Seen, not settled:** SAP's own rows carry `IncludeSCAn=Yes` (shear center in the analysis) on its channel only, and
 the angle probe showed SAP does not twist single angles. The `.std` notice says SAP twists tees and double angles too,
