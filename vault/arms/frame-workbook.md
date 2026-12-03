@@ -306,7 +306,8 @@ The whole picture, CAESAR and STAAD included, with the commands for each job:
 > - `-Std`: writes `<base>.std` for STAAD.Pro (`FrameStd`, [[vault/format/frame-to-staad|frame-to-staad]]): exact or
 >   refused, every refusal on a `[refuse]` line; notices on `[notice] std:` lines. An existing `.std` is replaced only
 >   when this runner wrote it (the stamp's `std` part) or nothing would change; STAAD saves its own edits into the
->   `.std`, so anything else needs `-Force`.
+>   `.std`, so anything else needs `-Force`. A `.std` that would not change is left as it is (2026-12-03): its time
+>   says when the model last changed, which is how CalcFlow's Run all knows the results beside it are still its own.
 > - `-Xlsx`: writes `<base>.xlsx` and its launchers. **An existing `<base>.xlsx`** is replaced when this runner wrote
 >   it and nobody has saved it since (the stamp's `xlsx` part holds its fingerprint). One with edits asks first:
 >   "Overwrite the workbook?", Keep by default; Overwrite keeps the old one as `<base>.xlsx.bak`. A run with no one to
