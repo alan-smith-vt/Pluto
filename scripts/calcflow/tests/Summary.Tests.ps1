@@ -185,3 +185,16 @@ Test 'a model whose results hold no code check: no member tabs, and the Overview
     }
     finally { $sum.Members = $was }
 }
+
+Test 'as the process goes: a model whose results are just read has its summary already, the members alone, and the Overview says the connections follow' {
+    $early = [CalcFlow.Summary]::ForModel($P.Package, 'R01')
+    Assert-Equal "$($early.NoPlan)|$($early.Members.Members.Count)|$($early.Connections.Count)" 'True|7|0'
+    $sheets = [CalcFlow.Summary]::Sheets($early, '')
+    Assert-Equal (@($sheets | ForEach-Object { $_.Name }) -join ' | ') 'Overview | Members | Member checks'
+    $path = Join-Path $dir 'early.xlsx'
+    [CalcFlow.XlsxWriter]::Write($path, [CalcFlow.XOutSheet[]]@($sheets), $null)
+    $rows = @([CalcFlow.Xlsx]::Read($path).TableRows('tblSummaryOverview'))
+    Assert-Equal (@($rows | ForEach-Object { "$($_['Part']): $($_['What'])=$($_['Value'])" }) -join ' ; ') 'Connections: Connection calcs=not run yet ; Members: Members of the model=7 ; Members: PASS=1 ; Members: FAIL=0 ; Members: NOT DESIGNED=0 ; Members: Not checked=6 ; Members: Largest ratio=0.215'
+    Assert-Match $rows[0]['Where'] '^none is planned for this model yet: choose a connection at the beam ends \(Model Config\), then Run calcs or Run all\.'
+    Assert-Equal ([CalcFlow.XlsxCheck]::Tables($path) + [CalcFlow.XlsxCheck]::Validations($path)).Count 0
+}
