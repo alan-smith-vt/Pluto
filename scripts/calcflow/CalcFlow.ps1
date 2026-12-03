@@ -67,7 +67,9 @@
                     FilledInCalcs\<rev>\ beside the work folder (the filled-in copy that governs each check, named by
                     its template and mark; its stamp is records\<rev>\<calc>\s<step>....calcflow.json in the work folder),
                     data\results\, data\calc-state.csv, then the summary. Refuses a plan whose sources changed.
-    summary         reports\Connection_Summary_<date>.xlsx from the plan and the last runs: -Plan <folder>
+    summary         reports\Design_Summary_<date>.xlsx from the plan and the last runs (cs\Summary.cs: an Overview,
+                    the connections, STAAD's member code checks as read from the frame .anl, the plate models):
+                    -Plan <folder>
                     [-Work <folder>] [-Register <register.xlsx>] [-Rev R03]
   -Work defaults to the plan folder's parent, -Rev to the package folder's name.
   The package itself comes from Export-AnlFrame.ps1 (a STAAD .anl -> the package).
@@ -279,6 +281,15 @@ function Write-CfSummary($P) {
     $path = [CalcFlow.Summary]::Write($sum, (Join-Path $P.Work 'reports'), $P.Dir)
     Write-Host ("summary  {0}: {1} member ends -- {2} OK, {3} over the limit, {4} invalid, {5} failed, {6} not run, {7} gaps / blocked, {8} excluded" -f $path, $sum.Connections.Count,
         $sum.Count('OK'), $sum.Count('Over limit'), $sum.Count('Invalid'), $sum.Count('Failed'), $sum.Count('Not run'), ($sum.Count('Gaps') + $sum.Count('Blocked')), $sum.Count('Excluded')) -ForegroundColor Green
+    # the members: STAAD's own code checks of the model (cs\MemberChecks.cs); they do not change the exit code
+    $m = $sum.Members
+    if ($m.Any) {
+        $worst = ''
+        if (-not [double]::IsNaN($m.MaxRatio)) { $worst = '; largest ratio {0} (member {1})' -f $m.MaxRatio.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture), $m.MaxMember }
+        $color = 'Green'
+        if ($m.Fail -gt 0) { $color = 'Red' }
+        Write-Host ("members  {0} of the model, by STAAD's code check: {1} PASS, {2} FAIL, {3} not designed, {4} not checked{5}" -f $m.Members.Count, $m.Pass, $m.Fail, $m.NotDesigned, $m.NotChecked, $worst) -ForegroundColor $color
+    }
     Show-CfModels $sum
     return $sum
 }

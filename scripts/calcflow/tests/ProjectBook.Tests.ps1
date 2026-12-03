@@ -213,7 +213,7 @@ Test 'calcs: check, then LibreOffice fills and calculates each mark; two marks o
     Assert-Equal $recB.Sheet('Rect. Fillet Weld Group').Get(5, 1).Value '0.5'
     $bp = @([CalcFlow.Csv]::ReadTable((Join-Path $work 'data/results/J1-M1A__s1.csv')))
     Assert-True (@($bp | Where-Object { $_['Valid'] -ne 'Y' }).Count -eq 0) 'the base plate converged in every case'
-    Assert-True (@(Get-ChildItem -LiteralPath (Join-Path $work 'reports') -Filter 'Connection_Summary_*.xlsx').Count -ge 1) 'the summary'
+    Assert-True (@(Get-ChildItem -LiteralPath (Join-Path $work 'reports') -Filter 'Design_Summary_*.xlsx').Count -ge 1) 'the summary'
 }
 
 # ---- a template that takes a table of load rows: one copy per mark, its rows from the beam ends that call the mark
@@ -299,7 +299,7 @@ Test 'calcs on a load table: each row gets its DCR, the unused rows are cleared,
     Assert-True ($s.Get(7, 0) -eq $null -or $s.Get(7, 0).IsEmpty) 'row 8 is empty'
     Assert-True ($s.Get(7, 3) -eq $null -or $s.Get(7, 3).IsEmpty) 'its forces too'
     # the summary: each beam end shows its own DCR
-    $sum = [CalcFlow.Xlsx]::Read(@(Get-ChildItem -LiteralPath (Join-Path $work 'reports') -Filter 'Connection_Summary_*.xlsx')[0].FullName)
+    $sum = [CalcFlow.Xlsx]::Read(@(Get-ChildItem -LiteralPath (Join-Path $work 'reports') -Filter 'Design_Summary_*.xlsx')[0].FullName)
     $conn = @($sum.TableRows('tblSummaryConnections') | Where-Object { $_['Type'] })
     Assert-Equal (@($conn | ForEach-Object { "$($_['Connection'])=$($_['Calc'])" }) -join ' ') 'J2-M2A=SB-1 J2-M7A=SB-2 J3-M2B=SB-2 J5-M5B=SB-1'
     Assert-True (@($conn | ForEach-Object { [double]$_['Row DCR'] } | Sort-Object -Unique).Count -ge 3) 'the beam ends have their own DCRs'

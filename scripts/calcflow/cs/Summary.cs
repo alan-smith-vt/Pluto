@@ -1,10 +1,18 @@
-// Summary.cs -- the structure's connection DCRs in one workbook, written without Excel:
-//   reports\Connection_Summary_<date>.xlsx
+// Summary.cs -- a project's design results in one workbook, written without Excel:
+//   reports\Design_Summary_<date>.xlsx   (Connection_Summary_<date>.xlsx until 2026-12-03, when it held the
+//                                         connections only)
+//     Overview     the counts of everything below, each line a link to its tab: connections by status and the
+//                  largest DCR; members by STAAD's status and the largest ratio; the plate models and their largest
+//                  von Mises stress
 //     Connections  one row per member end with a Type (and every Excluded one): its calc, status, largest DCR, the
 //                  check and case that govern, one column per check, its records. A group's connections each show the
 //                  DCRs of their own demand rows.
 //     Joints       the worst connection at each joint, and how many are OK / over the limit / invalid / not run
 //     Calcs        one row per calc step: its last run (engine, rev, cases, invalid, failed), its largest DCR
+//     Members      one row per member of the model: STAAD's code check that governs it (MemberChecks.cs); a member's
+//                  status is STAAD's own, as printed
+//     Member checks  one row per member per CHECK CODE command (the rows of Model_Data.xlsx's Code Check tab)
+//     Models, Model stresses   the STAAD models written from calcs, and their largest plate results (Models.cs)
 //     Problems     the plan's problems and every invalid or failed step
 // Status ladder (the first that applies): Excluded -> Gaps / Blocked (the plan) -> Failed -> Not run (never, inputs
 // changed since, or last run on another revision) -> Invalid -> Over limit (a DCR above the register's DcrLimit, or a
@@ -47,6 +55,8 @@ namespace CalcFlow
         // the calcs a STAAD model is written from (a template that makes a model), with the state of each model's files
         public readonly List<ModelRow> Models = new List<ModelRow>();
         public string ModelsDir = "";
+        // STAAD's member code checks of the plan's model (none: its results hold no code check)
+        public MemberCheckSet Members = new MemberCheckSet();
 
         public int Count(string status) { return Connections.Count(c => c.Status == status); }
     }
@@ -186,14 +196,18 @@ namespace CalcFlow
             // the models: where each goes and how its files stand (the folder is made for the engineer to save into)
             res.ModelsDir = Models.Dir(workDir, rev);
             res.Models.AddRange(Models.Build(plan, lib, workDir, rev, true));
+            // the members: STAAD's code checks of the model the plan was made from
+            res.Members = MemberChecks.Load(plan.Source("package"));
             return res;
         }
 
-        // reports\Connection_Summary_<date>.xlsx (a second one the same day while the first is open: _2, _3 ...)
+        public const string FileStem = "Design_Summary_";
+
+        // reports\Design_Summary_<date>.xlsx (a second one the same day while the first is open: _2, _3 ...)
         public static string Write(SummaryResult r, string reportsDir, string planFolder)
         {
             Directory.CreateDirectory(reportsDir);
-            string stem = "Connection_Summary_" + DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            string stem = FileStem + DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             string path = Path.Combine(reportsDir, stem + ".xlsx");
             for (int i = 2; SharedFile.IsLocked(path); i++) path = Path.Combine(reportsDir, stem + "_" + i.ToString(CultureInfo.InvariantCulture) + ".xlsx");
             XlsxWriter.Write(path, Sheets(r, planFolder), null);
@@ -294,6 +308,30 @@ namespace CalcFlow
             cs.Width(Array.IndexOf(ccols, "Why"), 60);
             sheets.Add(cs);
 
+            // Members, Member checks: STAAD's code checks, where the model's results hold any
+            if (r.Members.Any)
+            {
+                string[] mc = MemberChecks.MemberColumns;
+                XOutSheet mem = WorkbookTables.Sheet(MembersTab, "tblSummaryMembers", mc, r.Members.Members,
+                    "one row per member of the model, with STAAD's code check that governs it: the largest ratio over every CHECK CODE of the file. Status is STAAD's own, as printed (FAIL where any check of the member says so); nothing is judged here. '" + MemberChecks.NotChecked + "' = the file holds no code check result of the member. Check is the number of the governing CHECK CODE command, Checks how many checked the member, Failed how many of them say FAIL (tab " + MemberChecksTab + " has each).",
+                    c => c == "Member" ? ColumnKind.Key : c == "Section" || c == "Code" || c == "Note" ? ColumnKind.Reference : ColumnKind.Tool);
+                foreach (string n in new[] { "Member", "LC", "Check", "Checks", "Failed" }) WorkbookTables.Numbers(mem, Array.IndexOf(mc, n), "0");
+                WorkbookTables.Numbers(mem, Array.IndexOf(mc, "Ratio"), "0.000");
+                WorkbookTables.Numbers(mem, Array.IndexOf(mc, "Location"), "0.###");
+                MemberStatuses(mem, Range(Array.IndexOf(mc, "Status"), r.Members.Members.Count));
+                mem.Width(Array.IndexOf(mc, "Note"), 60);
+                sheets.Add(mem);
+
+                string[] kc = MemberChecks.CheckColumns;
+                XOutSheet chk = WorkbookTables.Sheet(MemberChecksTab, "tblSummaryMemberChecks", kc, r.Members.Checks,
+                    "one row per member per CHECK CODE command, as STAAD printed it (the rows of " + ModelData.FileName + "'s Code Check tab). Governs = Y marks a member's largest ratio over the checks in the file. Ratio, Critical, LC and Location are the governing ones of that check; FX to MZ are the forces of that case in STAAD's axes, in the units beside them.",
+                    c => c == "Member" || c == "Check" ? ColumnKind.Key : ColumnKind.Reference);
+                foreach (string n in new[] { "Member", "Check", "LC" }) WorkbookTables.Numbers(chk, Array.IndexOf(kc, n), "0");
+                foreach (string n in new[] { "Ratio", "Location", "FX", "FY", "FZ", "MX", "MY", "MZ" }) WorkbookTables.Numbers(chk, Array.IndexOf(kc, n), "0.###");
+                MemberStatuses(chk, Range(Array.IndexOf(kc, "Status"), r.Members.Checks.Count));
+                sheets.Add(chk);
+            }
+
             // Models: only where a template makes one
             if (r.Models.Count > 0)
             {
@@ -356,7 +394,118 @@ namespace CalcFlow
             Palette.Severities(ps, "A3:A" + (2 + Math.Max(1, prows.Count)).ToString(CultureInfo.InvariantCulture));
             ps.Width(3, 100);
             sheets.Add(ps);
+            sheets.Insert(0, Overview(r, new HashSet<string>(sheets.Select(x => x.Name), StringComparer.OrdinalIgnoreCase)));
             return sheets;
+        }
+
+        public const string OverviewTab = "Overview", MembersTab = "Members", MemberChecksTab = "Member checks";
+
+        // Overview: the counts behind every other tab, a line each, its Part a link to the tab. A count that is bad
+        // news (over the limit, failed, a FAIL of STAAD's, a reading that differs) is red when it is not zero.
+        static XOutSheet Overview(SummaryResult r, HashSet<string> tabs)
+        {
+            string[] cols = { "Part", "What", "Value", "Where" };
+            var rows = new List<Dictionary<string, string>>();
+            var links = new List<string>();
+            var looks = new List<string[]>();
+            Action<string, string, string, string, string, string[]> add = (part, tab, what, count, where, look) =>
+            {
+                var d = Row();
+                d["Part"] = part; d["What"] = what; d["Value"] = count; d["Where"] = where;
+                rows.Add(d); links.Add(tabs.Contains(tab) ? tab : ""); looks.Add(look);
+            };
+            Func<int, string[], string[]> when = (n, look) => n > 0 ? look : null;
+
+            // connections
+            const string con = "Connections";
+            add(con, con, "Beam ends with a connection", Int(r.Connections.Count), "", null);
+            add(con, con, "OK", Int(r.Count("OK")), "", when(r.Count("OK"), Palette.Good));
+            add(con, con, "Over limit", Int(r.Count("Over limit")), "a DCR above " + Csv.Num(r.Limit), when(r.Count("Over limit"), Palette.Bad));
+            add(con, con, "Invalid", Int(r.Count("Invalid")), "", when(r.Count("Invalid"), Palette.Bad));
+            add(con, con, "Failed", Int(r.Count("Failed")), "", when(r.Count("Failed"), Palette.Bad));
+            add(con, con, "Not run", Int(r.Count("Not run")), "", when(r.Count("Not run"), Palette.Caution));
+            add(con, con, "Gaps / Blocked", Int(r.Count("Gaps") + r.Count("Blocked")), "", when(r.Count("Gaps") + r.Count("Blocked"), Palette.Caution));
+            add(con, con, "Excluded", Int(r.Count("Excluded")), "", null);
+            ConnectionStatus top = r.Connections.Where(c => !double.IsNaN(c.Max)).OrderByDescending(c => c.Max).FirstOrDefault();
+            if (top != null)
+                add(con, con, "Largest DCR", Csv.Num(top.Max), top.Conn.Connection + (top.GoverningCheck.Length > 0 ? " (" + top.GoverningCheck + (top.GoverningCase.Length > 0 ? ", case " + top.GoverningCase : "") + ")" : ""), top.Max > r.Limit ? Palette.Bad : null);
+
+            // members
+            MemberCheckSet m = r.Members;
+            if (!m.Any) add(MembersTab, "", "Members STAAD checked", "0", "the model's results hold no member code check (no CHECK CODE result was read)", null);
+            else
+            {
+                add(MembersTab, MembersTab, "Members of the model", Int(m.Members.Count), "", null);
+                add(MembersTab, MembersTab, MemberChecks.Passing, Int(m.Pass), "", when(m.Pass, Palette.Good));
+                add(MembersTab, MembersTab, MemberChecks.Failing, Int(m.Fail), "STAAD's own status, as printed", when(m.Fail, Palette.Bad));
+                add(MembersTab, MembersTab, MemberChecks.NotDesigned, Int(m.NotDesigned), "", when(m.NotDesigned, Palette.Caution));
+                add(MembersTab, MembersTab, MemberChecks.NotChecked, Int(m.NotChecked), "the file holds no code check result of them", when(m.NotChecked, Palette.Caution));
+                if (!double.IsNaN(m.MaxRatio))
+                    add(MembersTab, MembersTab, "Largest ratio", Csv.Num(m.MaxRatio), "member " + m.MaxMember + (m.MaxCritical.Length > 0 ? " (" + m.MaxCritical + (m.MaxCase.Length > 0 ? ", case " + m.MaxCase : "") + ")" : ""), m.MaxStatus == MemberChecks.Failing ? Palette.Bad : null);
+            }
+
+            // plate models
+            if (r.Models.Count > 0)
+            {
+                const string pl = "Plate models", mt = "Models";
+                int waiting = r.Models.Count(x => x.Waiting);
+                add(pl, mt, "Models written from calcs", Int(r.Models.Count), "", null);
+                add(pl, mt, "Waiting", Int(waiting), waiting > 0 ? "the Models tab says what each waits for" : "", when(waiting, Palette.Caution));
+                foreach (string point in new[] { ModelStress.Centre, ModelStress.Corner })
+                {
+                    ModelRow best = null; ModelStress at = null;
+                    foreach (ModelRow x in r.Models)
+                        foreach (ModelStress s in x.Stress)
+                            if (string.Equals(s.Point, point, StringComparison.OrdinalIgnoreCase) && s.Quantity.StartsWith("Von Mises", StringComparison.OrdinalIgnoreCase) && (at == null || s.Value > at.Value)) { best = x; at = s; }
+                    if (at == null) continue;
+                    add(pl, "Model stresses", "Largest von Mises, " + point.ToLowerInvariant() + " (ksi)", Csv.Num(at.Value),
+                        best.Mark + ": " + best.StdName + ", element " + Int(at.Element) + (at.Joint > 0 ? " at joint " + Int(at.Joint) : "") + ", " + at.Face + " face, case " + Int(at.LoadCase), null);
+                }
+                int agree = r.Models.Count(x => x.StressCheck.StartsWith("agrees", StringComparison.OrdinalIgnoreCase)), differ = r.Models.Count(x => x.StressCheck.StartsWith("differs", StringComparison.OrdinalIgnoreCase));
+                if (r.Models.Any(x => x.StressCheck.Length > 0))
+                {
+                    add(pl, mt, "Readings that agree with STAAD's own maxima", Int(agree), "a check of the reading, not of the plate", when(agree, Palette.Good));
+                    add(pl, mt, "Readings that differ from them", Int(differ), differ > 0 ? "the Models tab's Stress note names each" : "", when(differ, Palette.Bad));
+                }
+            }
+
+            // problems
+            int errors = r.Problems.Count(p => p[0] == "Error");
+            add("Problems", "Problems", "Listed", Int(r.Problems.Count), Int(errors) + " error(s), " + Int(r.Problems.Count - errors) + " other(s)", when(errors, Palette.Bad));
+
+            XOutSheet ov = WorkbookTables.Sheet(OverviewTab, "tblSummaryOverview", cols, rows,
+                "Design summary of model " + r.Rev + ", written " + DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + ". A connection's DCR above " + Csv.Num(r.Limit) + " is over the limit; a member's status is STAAD's own; no limit is set against a plate stress. Part is a link to the tab behind the line.",
+                c => c == "Part" ? ColumnKind.Key : c == "Value" ? ColumnKind.Tool : ColumnKind.Reference);
+            WorkbookTables.Numbers(ov, 2, "0.###");
+            for (int i = 0; i < rows.Count; i++)
+            {
+                object[] row = ov.Rows[2 + i];
+                if (links[i].Length > 0)
+                {
+                    XCell was = row[0] as XCell;
+                    XStyle ls = was != null && was.Style != null ? was.Style.Copy() : new XStyle();
+                    ls.Underline = true; ls.Color = "FF0563C1";
+                    string part = rows[i]["Part"];
+                    row[0] = new XCell(new XFormula("HYPERLINK(\"#'" + links[i].Replace("'", "''") + "'!A1\",\"" + part + "\")", part), ls);
+                }
+                // (the value in the middle of its column, clear of the words beside it)
+                XCell value = row[2] as XCell;
+                XStyle vs = value != null && value.Style != null ? value.Style.Copy() : new XStyle();
+                vs.HAlign = "center";
+                if (looks[i] != null) { vs.Fill = looks[i][0]; vs.Color = looks[i][1]; vs.Bold = true; }
+                row[2] = new XCell(value != null ? value.Value : row[2], vs);
+            }
+            ov.Width(0, 16); ov.Width(1, 44); ov.Width(2, 12); ov.Width(3, 80);
+            return ov;
+        }
+
+        // STAAD's status of a member, coloured as on Model_Data.xlsx
+        static void MemberStatuses(XOutSheet s, string range)
+        {
+            Palette.Highlight(s, range, MemberChecks.Failing, Palette.Bad);
+            Palette.Highlight(s, range, MemberChecks.Passing, Palette.Good);
+            Palette.Highlight(s, range, MemberChecks.NotDesigned, Palette.Caution);
+            Palette.Highlight(s, range, MemberChecks.NotChecked, Palette.Caution);
         }
 
         static Dictionary<string, string> Row() { return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); }

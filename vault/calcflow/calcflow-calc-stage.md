@@ -1,12 +1,12 @@
 ---
-title: CalcFlow calc stage (run) and the connection summary
+title: CalcFlow calc stage (run) and the design summary
 status: draft
 created: 2026-11-23
 ---
 
 *↑ [[vault/Pluto Home|Home]] › [[vault/calcflow/CalcFlow map|CalcFlow map]]*
 
-# CalcFlow calc stage and connection summary
+# CalcFlow calc stage and design summary
 
 **`run`** calculates the plan's due calcs and keeps their results. For every calc step, it writes the planned cells into copies of the locked template and has an engine recalculate them. It then reads the DCRs back, checks that each case is valid, and keeps the calculated copy that governs each check as the record. **`summary`** writes the structure's connection DCRs per member end, with a joint rollup, in one generated workbook.
 
@@ -80,7 +80,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 summary -
 > | `data\results\<calc>__s<step>.checks.csv` | per check and connection: Max DCR, Status (NG), LC, Row, valid / invalid cases, Record |
 > | `data\calc-state.csv` | per (calc, step): Template, Rev, Engine, Engine Version, Input Hash, Template Sha256, Last Run, Result (OK / INVALID / FAILED), Cases, Invalid, Failed, Seconds, Records, Carried From, Message |
 > | `..\FilledInCalcs\<rev>\...` and `records\<rev>\<calc>\*.calcflow.json` | above |
-> | `reports\Connection_Summary_<date>.xlsx` | below (written after every run) |
+> | `reports\Design_Summary_<date>.xlsx` | below (written after every run) |
 
 > [!info]- The engines
 > - **LibreOffice** (`LibreOfficeEngine`, any OS):
@@ -98,8 +98,22 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 summary -
 > - **Auto:** Excel when its COM class is registered, else LibreOffice, else a refusal that names both.
 > - **The tests' engine** (`ScriptedEngine`) computes outputs from each copy's cells with a delegate and writes them in as values.
 
-> [!info]- The connection summary (`reports\Connection_Summary_<date>.xlsx`)
-> It is written without Excel, in the CalcFlow colours. A second one written the same day, while the first is open, is saved as `_2`, `_3` and so on.
+> [!info]- The design summary (`reports\Design_Summary_<date>.xlsx`)
+> It is written without Excel, in the CalcFlow colours. A second one written the same day, while the first is open, is saved as `_2`, `_3` and so on. Until 2026-12-03 it was `Connection_Summary_<date>.xlsx` and held the connections only; the engineer asked for STAAD's member code checks in it too, with an overview, and a name to match. Older files in a project's `reports` folder are left where they are.
+> - **Overview** (first, `cs/Summary.cs` `Overview`): a line for each count behind the other tabs, its Part a link to the tab:
+>   - connections: how many beam ends have one, the count of each status, the largest DCR with its connection and check;
+>   - members: how many, the count of PASS, FAIL, NOT DESIGNED and Not checked, the largest ratio with its member, clause and case;
+>   - plate models (where a template makes one): how many, how many wait, the largest von Mises over the centres and over the corners with its model, element and case, and how many readings agree with STAAD's own maxima;
+>   - problems: how many.
+>   - A count that is bad news (over the limit, invalid, failed, a FAIL, a reading that differs, an error) is red when it is not zero.
+> - **Members** (`cs/MemberChecks.cs`): one row per member of the model with STAAD's code check that governs it, the largest ratio over every `CHECK CODE` of the file: Member, Section, Status, Ratio, Critical, LC, Location, Code, Check (the governing command's number), Checks (how many checked it), Failed (how many say FAIL), Note.
+>   - **Status is STAAD's own, as printed** (the engineer, 2026-12-03): FAIL where any check of the member says so, else PASS, else NOT DESIGNED with STAAD's reason. The tool sets no limit against a member's ratio.
+>   - **Every member of the model is listed.** One the file holds no code check result of says `Not checked`: no `CHECK CODE` covers it, or STAAD printed none for it.
+>   - Sorted by member number. The run says the counts in one line (`members  ...`); they do not change its exit code.
+> - **Member checks:** one row per member per `CHECK CODE` command. They are the rows of `Model_Data.xlsx`'s `Code Check` tab, from the same code, so the two cannot differ.
+> - A model whose results hold no code check has neither member tab, and the Overview says so.
+> - **Models, Model stresses:** the STAAD models written from calcs, in [[vault/calcflow/calcflow-workbook|calcflow-workbook]].
+> - **Not written before a connection is chosen:** the summary comes from a plan, and there is none until a beam end has a mark. Until then the member checks are in `Model_Data.xlsx` only.
 > - **Connections:** one row per member end with a Type, and every Excluded one.
 >   - Columns: Connection, Joint, Member, End, Type, Calc, Group, Disposition, Status, Max DCR, Governing Check, Governing Case, Step, **one column per check**, Why, Records, Engine, Rev, Last Run.
 >   - A group's connections each show the DCRs of their own demand rows, and list the calc's records.

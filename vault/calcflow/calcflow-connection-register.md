@@ -92,7 +92,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 plan -Pac
 > - The library's unconfirmed frames.
 
 > [!info]- The DCR summary (built 2026-11-23)
-> `summary` (and every `run`) writes `reports\Connection_Summary_<date>.xlsx` without Excel:
+> `summary` (and every `run`) writes `reports\Design_Summary_<date>.xlsx` without Excel (`Connection_Summary_<date>.xlsx` until 2026-12-03; [[vault/calcflow/calcflow-calc-stage|calcflow-calc-stage]] has its other tabs):
 > - **Connections:** one row per member end with a Type, with its status, Max DCR, governing check and case, **one column per Check**, and its records. A group's connections each show their own demand rows' DCRs.
 > - **Joints:** the worst connection at each joint, and the counts per status.
 > - **Calcs** and **Problems.**

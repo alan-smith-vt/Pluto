@@ -100,7 +100,7 @@ function Get-StartCell([string]$Setting) {
     throw "no setting '$Setting' on Start"
 }
 $said = { param($o, $like) @($o | Where-Object { $_ -like $like }).Count }
-$modelRows = { @([CalcFlow.Xlsx]::Read(@(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/reports') -Filter 'Connection_Summary_*.xlsx' | Sort-Object LastWriteTime)[-1].FullName).TableRows('tblSummaryModels')) }
+$modelRows = { @([CalcFlow.Xlsx]::Read(@(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/reports') -Filter 'Design_Summary_*.xlsx' | Sort-Object LastWriteTime)[-1].FullName).TableRows('tblSummaryModels')) }
 
 Test 'the Start tab has the three settings of STAAD, Manual to start with; the launcher and its step are written once a template makes a model' {
     $o = Invoke-CfCli new -Out $proj -Anl $anl -Templates $lib
@@ -185,7 +185,7 @@ Test 'the largest plate stresses of a model are read from its results, kept unti
     $rows = & $modelRows
     Assert-Equal "$($rows[0]['STAAD says'])|$($rows[0]['Von Mises max, centre (ksi)'])|$($rows[0]['Von Mises max, corner (ksi)'])|$($rows[0]['Next step'])" 'ended normally, 0 errors, 0 warnings|7.25|21.75|' 'the largest of the two faces, over the centres and over the corners, on the Models tab'
     Assert-Equal $rows[0]['Stress check'] 'STAAD printed no maxima' 'the file laid out by hand has none to hold the reading against'
-    $book = [CalcFlow.Xlsx]::Read(@(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/reports') -Filter 'Connection_Summary_*.xlsx' | Sort-Object LastWriteTime)[-1].FullName)
+    $book = [CalcFlow.Xlsx]::Read(@(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/reports') -Filter 'Design_Summary_*.xlsx' | Sort-Object LastWriteTime)[-1].FullName)
     Assert-Equal (@($book.TableRows('tblSummaryModelStresses') | ForEach-Object { "$($_['Connection']) $($_['Point']) $($_['Quantity'])=$($_['Largest']) $($_['Unit']) el $($_['Element']) $($_['At']) $($_['Face']) LC $($_['Load case'])" -replace '  +', ' ' }) -join "`n") (@(
         'BP-1 Centre Von Mises, top=7.25 ksi el 2 centre top LC 1',
         'BP-1 Centre Von Mises, bottom=7.05 ksi el 2 centre bottom LC 1',
@@ -222,6 +222,11 @@ Test 'the largest plate stresses of a model are read from its results, kept unti
     Assert-Equal (& $said $o "  ${t}_BP-1.std: what was read agrees with STAAD's own maxima (5 tables)") 1 ($o -join "`n")
     $rows = & $modelRows
     Assert-Equal "$($rows[0]['STAAD says'])|$($rows[0]['Von Mises max, centre (ksi)'])|$($rows[0]['Von Mises max, corner (ksi)'])|$($rows[0]['Stress check'])|$($rows[0]['Stress note'])|$($rows[0]['Next step'])" "ended normally, 0 errors, 2 warnings|34.34|37.45|agrees with STAAD's own maxima (5 tables)||"
+    # the Overview tab has the plate models' lines: how many, how many wait, the largest von Mises of each point, the check
+    $over = @([CalcFlow.Xlsx]::Read(@(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/reports') -Filter 'Design_Summary_*.xlsx' | Sort-Object LastWriteTime)[-1].FullName).TableRows('tblSummaryOverview') | Where-Object { $_['Part'] -eq 'Plate models' })
+    Assert-Equal (@($over | ForEach-Object { "$($_['What'])=$($_['Value'])" }) -join ' ; ') "Models written from calcs=2 ; Waiting=1 ; Largest von Mises, centre (ksi)=34.34 ; Largest von Mises, corner (ksi)=37.45 ; Readings that agree with STAAD's own maxima=1 ; Readings that differ from them=0"
+    Assert-Equal $over[2]['Where'] "BP-1: ${t}_BP-1.std, element 3, top face, case 1"
+    Assert-Equal $over[3]['Where'] "BP-1: ${t}_BP-1.std, element 1 at joint 2, bottom face, case 1"
     # results that print no element stresses: none is listed, a note says so, and the model does not wait
     Start-Sleep -Milliseconds 1100
     $text = [IO.File]::ReadAllText((Join-Path $script:Fixtures 'plate-demo.anl'))

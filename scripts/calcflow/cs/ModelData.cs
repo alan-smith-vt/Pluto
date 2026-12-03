@@ -213,34 +213,13 @@ namespace CalcFlow
         // ---- the other printed tables: code check, member information and properties, section displacements
         static void Printed(AnalysisPackage pkg, List<Dictionary<string, string>> prints, List<XOutSheet> sheets, ModelDataResult res)
         {
-            var command = new Dictionary<string, Dictionary<string, string>>();
-            foreach (var p in prints) command[V(p, "Order")] = p;
-
-            List<Dictionary<string, string>> checks = Optional(pkg, "codechecks.csv");
-            if (checks.Count > 0)
+            // (the rows are MemberChecks': the design summary's Member checks tab lists the same)
+            MemberCheckSet memberChecks = MemberChecks.Load(pkg.Folder);
+            if (memberChecks.Any)
             {
-                res.CodeCheckRows = checks.Count;
-                // a member's largest ratio over every CHECK CODE of the file
-                var worst = new Dictionary<string, Dictionary<string, string>>();
-                foreach (var r in checks)
-                {
-                    double ratio, old;
-                    if (!double.TryParse(V(r, "Ratio"), NumberStyles.Float, Inv, out ratio)) continue;
-                    Dictionary<string, string> w;
-                    if (!worst.TryGetValue(V(r, "Member"), out w) || !double.TryParse(V(w, "Ratio"), NumberStyles.Float, Inv, out old) || ratio > old) worst[V(r, "Member")] = r;
-                }
-                string[] cols = { "Member", "Check", "Command", "Load list", "Code", "Profile", "Status", "Ratio", "Governs", "Critical", "LC", "Location",
-                    "Axial", "FX", "FY", "FZ", "MX", "MY", "MZ", "Force unit", "Length unit", "Note" };
-                var rows = checks.OrderBy(r => Key(V(r, "Member"))).ThenBy(r => Key(V(r, "Print"))).Select(r =>
-                {
-                    Dictionary<string, string> c, w;
-                    command.TryGetValue(V(r, "Print"), out c);
-                    return Row("Member", V(r, "Member"), "Check", V(r, "Print"), "Command", c == null ? "" : V(c, "Command"), "Load list", c == null ? "" : V(c, "LoadList"),
-                        "Code", V(r, "Code"), "Profile", V(r, "Profile"), "Status", V(r, "Status"), "Ratio", V(r, "Ratio"),
-                        "Governs", worst.TryGetValue(V(r, "Member"), out w) && ReferenceEquals(w, r) ? "Y" : "", "Critical", V(r, "Critical"), "LC", V(r, "LC"),
-                        "Location", V(r, "Location"), "Axial", V(r, "Axial"), "FX", V(r, "FX"), "FY", V(r, "FY"), "FZ", V(r, "FZ"), "MX", V(r, "MX"), "MY", V(r, "MY"), "MZ", V(r, "MZ"),
-                        "Force unit", V(r, "Force unit"), "Length unit", V(r, "Length unit"), "Note", V(r, "Note"));
-                }).ToList();
+                res.CodeCheckRows = memberChecks.Checks.Count;
+                string[] cols = MemberChecks.CheckColumns;
+                List<Dictionary<string, string>> rows = memberChecks.Checks;
                 XOutSheet cs = Small("Code Check", "tblCodeCheck", cols, rows,
                     "one row per member per CHECK CODE command, as STAAD printed it. Governs = Y marks a member's largest ratio over the checks in the file. Ratio, Critical, LC and Location are the governing ones of that check; FX to MZ are the forces of that case in STAAD's axes, in the units beside them (FX is printed without its sign: Axial says C or T). The older layouts print FX, MY and MZ only",
                     new[] { "Member", "Check" }, new[] { "Member", "Check", "LC" }, new[] { "Ratio", "Location", "FX", "FY", "FZ", "MX", "MY", "MZ" });

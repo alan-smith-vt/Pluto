@@ -130,7 +130,7 @@ namespace CalcFlow
                 WriteLauncher(dir, CheckLauncher, LauncherText(script, "check", "Check",
                     new[] { "Reads the saved workbook and the model, and lists what is missing or does not fit.", "Nothing is calculated." })),
                 WriteLauncher(dir, RunLauncher, LauncherText(script, "calcs", "Run calcs",
-                    new[] { "Checks the saved workbook, then fills and calculates the connection calcs that are due", "and writes the connection summary." })),
+                    new[] { "Checks the saved workbook, then fills and calculates the connection calcs that are due", "and writes the design summary: the connections, STAAD's member checks, the plate models." })),
                 WriteLauncher(dir, RefreshLauncher, LauncherText(script, "refresh", "Refresh config",
                     new[] { "Rebuilds the workbook around the model and the templates folder as they are now,", "keeping everything you have filled in. The workbook as it was is kept beside it." })),
                 WriteLauncher(dir, AllLauncher, LauncherText(script, "all", "Run all",
@@ -165,7 +165,7 @@ namespace CalcFlow
                 new object[] { "Model Config: a connection at each beam end", "One row per beam. Choose a mark in Connection I and Connection J where a calc is needed, and correct Frames into (the member that end connects to). Then run Refresh config (below) when a template has no tab yet (a library of more than 20 templates gets a tab for the ones in use), or takes values per beam end: its tab of beam ends is listed from this tab." },
                 new object[] { "Load Cases: which cases count", "Use = Y on the load cases the calcs take." },
                 new object[] { go(CheckLauncher, "Check"), "Reads this workbook and the model and lists what is missing or does not fit, tab by tab. Nothing is calculated." },
-                new object[] { go(RunLauncher, "Run calcs"), "Checks, then fills a copy of each template per connection, calculates it, reads the results back and writes the connection summary (calcflow\\reports). The filled-in copies are kept beside this workbook, in " + CalcRunner.FilledFolder + "\\<the .anl's name>, named by the template and the mark." }
+                new object[] { go(RunLauncher, "Run calcs"), "Checks, then fills a copy of each template per connection, calculates it, reads the results back and writes the design summary (calcflow\\reports, Design_Summary_<date>.xlsx): the connections, STAAD's member code checks, and the plate models. The filled-in copies are kept beside this workbook, in " + CalcRunner.FilledFolder + "\\<the .anl's name>, named by the template and the mark." }
             };
             for (int i = 0; i < steps.Count; i++)
             {

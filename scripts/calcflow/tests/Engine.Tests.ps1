@@ -46,7 +46,7 @@ function Test-CfEngine([string]$Engine, [string]$Name, [double]$Tolerance) {
     $o = Invoke-CfCli run -Plan $P.Plan -Engine $Engine
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-True (@($o | Where-Object { $_ -like '*every calc step is up to date*' }).Count -eq 1) ($o -join "`n")
-    Assert-True (Test-Path -LiteralPath (Join-Path (Join-Path $P.Work 'reports') ('Connection_Summary_' + (Get-Date -Format 'yyyy-MM-dd') + '.xlsx'))) 'summary'
+    Assert-True (Test-Path -LiteralPath (Join-Path (Join-Path $P.Work 'reports') ('Design_Summary_' + (Get-Date -Format 'yyyy-MM-dd') + '.xlsx'))) 'summary'
 }
 
 Test 'LibreOffice calculates the fixture project: the DCRs, the solver checks, the records, nothing due the second time' {
