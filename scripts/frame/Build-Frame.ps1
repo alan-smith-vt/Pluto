@@ -39,8 +39,9 @@
 #                   SAP2000 <version>\Property Libraries\Sections): a file SAP's library has gets its full path here,
 #                   a file or shape it has not refuses the .s2k (SAP would make the section a General one of all ones).
 #         -Xlsx     <base>.xlsx, the frame workbook, and its launchers ("<base> - preview.cmd", "<base> - s2k.cmd",
-#                   "<base> - open in SAP.cmd", "<base> - std.cmd"). A frame SAP's automatic mesh joins to joints on its
-#                   span is split there first (FrameMesh), as SAP's analysis meshes it: the pieces keep its section,
+#                   "<base> - open in SAP.cmd", "<base> - std.cmd", "<base> - run STAAD.cmd"). A frame SAP's
+#                   automatic mesh joins to joints on its span is split there first (FrameMesh), as SAP's analysis
+#                   meshes it: the pieces keep its section,
 #                   insertion point, offsets, releases at its ends, loads, groups and STAAD design values; [split]
 #                   lines name them, and every output of the run takes them. So each Frames row is one STAAD member.
 #                   -In <name>.xlsx -Xlsx -Out <new> does it for a workbook that got a joint on a frame's span since.
@@ -67,6 +68,17 @@
 #                   -Open <s2k> -Stamp -NewInstance -KeepOpen in a separate PowerShell (the SAP controller), stamped for
 #                   that SAP's version and saved beside it as .sdb; SAP's joint, frame and link counts are compared with
 #                   the model's. Not with -Watch.
+#   -RunStaad       (with -Std, which it turns on; production machine) runs STAAD.Pro's analysis on the .std just
+#                   written and waits for it: "<SProStaad.exe>" STAAD "<base>.std" /s in the model's folder, STAAD's
+#                   engine as Bentley documents it (StaadEngine; no STAAD.Pro window is driven, the engine's own log
+#                   window shows the run and closes at its end). Then how the run ended, read from <base>.anl: STAAD's
+#                   closing line, and its lines of stars with ERROR or WARNING, counted and shown. A run that did not
+#                   start, did not end in time, wrote no results or has an error is this runner's error. Not with
+#                   -Watch. The engine is looked for under <Program Files>\Bentley\Engineering\STAAD.Pro* (the
+#                   newest); elsewhere, -StaadProgram <its path, or a folder it is under> or the environment variable
+#                   PLUTO_STAAD names it. -StaadOptions: what follows the model's name (default /s).
+#                   -StaadSeconds: how long a run may take before it is stopped (default 1800).
+#                     ... -File scripts\frame\Build-Frame.ps1 -In "<project dir>\rack.xlsx" -Std -RunStaad
 #   -Merge <master> with -In <SAP's .s2k> or -In <a .std>: the file's model, with what its program has no place for
 #                   taken from the master (the frame workbook or .frame.json the file was written from; FrameMerge):
 #                   from an .s2k the master's STAAD design (its frames' values by label) and STAAD load / envelope
@@ -139,7 +151,11 @@ param(
     [string]$ProbeCheck,
     [string]$ProbeFile,
     [string]$Merge,
-    [switch]$NewDesign
+    [switch]$NewDesign,
+    [switch]$RunStaad,
+    [string]$StaadProgram,
+    [string]$StaadOptions,
+    [int]$StaadSeconds = 1800
 )
 $ErrorActionPreference = "Stop"
 # the console report (scripts\lib\Console.ps1): Say, Lines, Head, Result, Summary, Fail, Q; this runner's notice phases
@@ -258,6 +274,9 @@ if ($In) {
     if ($Watch -and -not ($S2k -or $Std -or $Json -or $Preview)) { $Preview = $true }
     if ($Open -and $Watch) { Fail "Build-Frame: -Open is not for -Watch (it would start SAP on every save)" }
     if ($Open) { $S2k = $true }
+    if ($RunStaad -and $Watch) { Fail "Build-Frame: -RunStaad is not for -Watch (it would run STAAD on every save)" }
+    if ($RunStaad -and $StaadSeconds -lt 1) { Fail "Build-Frame: -StaadSeconds is how long a STAAD run may take, in seconds: 1 or more" }
+    if ($RunStaad) { $Std = $true }
     if ($NewDesign -and -not ($Xlsx -or $Std)) { Fail "Build-Frame: -NewDesign goes with -Xlsx (the starter in the workbook's STAAD sheets) or -Std (in that .std only)" }
     if ($Merge) {
         if ($kind -ne "s2k" -and $kind -ne "std") { Fail "Build-Frame: -Merge takes -In <SAP's .s2k> or -In <a .std>: the file whose model wins, the master filling in what its program has no place for" }
@@ -672,14 +691,46 @@ function Build-Once {
             $binFile, $px.Supports, $px.Links, $px.Loads, $px.FramesReleased, $px.FramesTurned, $script:sw.Elapsed.TotalSeconds)
         Write-Stamp $null ("{""model"":" + (Q $hash) + ",""input"":" + (Q $inPath) + ",""inputSha256"":" + (Q $inSha) + ",""written"":" + (Q $now) + "}")
     }
+    $staadJson = "null"; $staadTail = ""
+    if ($RunStaad) {
+        # STAAD's engine on the .std just written, waited for (StaadEngine); every other output is written by now
+        $script:step = "running STAAD"
+        $prog = $(if ($StaadProgram) { $StaadProgram } else { $env:PLUTO_STAAD })
+        $engine = [StaadEngine]::Find($prog)
+        if (-not $engine) {
+            $where = $(if ($prog) { "is not at {0}" -f $prog } else { "was not found under <Program Files>\Bentley\Engineering\STAAD.Pro*" })
+            throw (New-Object InvalidOperationException(("STAAD's engine ({0}) {1}: pass -StaadProgram <its full path, or a folder it is under>, or set the environment variable PLUTO_STAAD to it. {2} is written: it can be run in STAAD.Pro itself." -f [StaadEngine]::Program, $where, $stdFile)))
+        }
+        $opts = $(if ($StaadOptions) { $StaadOptions } else { [StaadEngine]::DefaultOptions })
+        Say "staad" ("running STAAD.Pro's analysis: ""{0}"" {1} (its own window shows the run; stopped if not ended after {2}) ..." -f $engine, [StaadEngine]::Arguments($stdFile, $opts), [StaadEngine]::Span($StaadSeconds))
+        $sr = [StaadEngine]::Run($engine, $opts, $stdFile, $StaadSeconds)
+        $v = $sr.Verdict
+        if ($v) {
+            $shown = 8
+            foreach ($l in @($v.ErrorLines | Select-Object -First $shown)) { Say "staad" ("  " + $l) "31" }
+            if ($v.Errors -gt $shown) { Say "staad" ("  ... and {0} more error line(s) in the .anl" -f ($v.Errors - $shown)) "31" }
+            foreach ($l in @($v.WarningLines | Select-Object -First $shown)) { Say "staad" ("  " + $l) "33" }
+            if ($v.Warnings -gt $shown) { Say "staad" ("  ... and {0} more warning line(s) in the .anl" -f ($v.Warnings - $shown)) "33" }
+        }
+        if (-not $sr.Ok) {
+            $at = $(if ($sr.Anl) { " See {0}." -f $sr.Anl } else { "" })
+            $how = $(if ($sr.Message.StartsWith("STAAD")) { $sr.Message } else { "STAAD " + $sr.Message })
+            throw (New-Object InvalidOperationException(("{0} ({1:0} s).{2} {3} is written." -f $how, $sr.Seconds, $at, $stdFile)))
+        }
+        Say "staad" ("STAAD {0} ({1:0} s): {2}" -f $sr.Message, $sr.Seconds, $sr.Anl) "32"
+        Say "staad" ("its results in Pluto's viewer: scripts\staad\Run-StaadFrame.ps1 -Anl ""{0}""" -f $sr.Anl)
+        $staadJson = "{""ok"":true,""ended"":true,""errors"":" + $v.Errors + ",""warnings"":" + $v.Warnings + ",""anl"":" + (Q $sr.Anl) + ",""program"":" + (Q $engine) + ",""seconds"":" + ([Math]::Round($sr.Seconds, 1)).ToString([Globalization.CultureInfo]::InvariantCulture) + "}"
+        $staadTail = "; STAAD " + $sr.Message
+    }
     $res = "RESULT {""input"":" + (Q $inPath) + ",""kind"":" + (Q $kind) + ",""model"":" + (Q $hash)
     $res += ",""identical"":" + $(if ($identical -eq $null) { "null" } elseif ($identical) { "true" } else { "false" })
     $res += ",""s2k"":" + $(if ($S2k) { Q $s2kFile } else { "null" }) + ",""std"":" + $(if ($Std) { Q $stdFile } else { "null" }) + ",""xlsx"":" + $(if ($Xlsx -and $xlsxGo -ne "keep") { Q ($outBase + ".xlsx") } else { "null" }) + ",""json"":" + $(if ($Json) { Q $jsonFile } else { "null" })
     $res += ",""bin"":" + $(if ($Preview) { Q $binFile } else { "null" }) + ",""sidecar"":" + $(if ($Preview) { Q $scFile } else { "null" })
+    $res += ",""staad"":" + $staadJson
     $res += ",""notices"":" + ($notes.Count + $stdNotes.Count) + ",""counts"":" + (Q $counts) + "}"
     $nOut = $outs.Count - $(if ($Xlsx -and $xlsxGo -eq "keep") { 1 } else { 0 })
     $first = $(if ($outs.Count -eq 0) { "a report only: no file asked for" } elseif ($nOut -eq 0) { "nothing written" } else { "{0} file{1} written" -f $nOut, $(if ($nOut -eq 1) { "" } else { "s" }) })
-    Result ($res.Substring(7)) $first (", {0:0.0} s" -f $script:sw.Elapsed.TotalSeconds)
+    Result ($res.Substring(7)) $first ((", {0:0.0} s" -f $script:sw.Elapsed.TotalSeconds) + $staadTail)
 }
 
 if (-not $Watch) {
