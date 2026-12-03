@@ -248,7 +248,8 @@ def load_tables(model: TankModel) -> list[tuple[str, list[str]]]:
             _row(LoadPat="DEAD", DesignType="Dead", SelfWtMult=1),
             _row(LoadPat="HYDRO", DesignType="Live", SelfWtMult=0)] + (
             [_row(LoadPat="SETTLE", DesignType="Other", SelfWtMult=0)] if settle else []) + (
-            [_row(LoadPat="DEAD_WALL", DesignType="Dead", SelfWtMult=0)] if dead_wall else [])),
+            [_row(LoadPat="DEAD_WALL", DesignType="Dead", SelfWtMult=0)] if dead_wall else []) + [
+            _row(LoadPat=p.name, DesignType="Other", SelfWtMult=0) for p in s.point_loads]),
         ("JOINT PATTERN DEFINITIONS", [_row(Pattern="HYDRO")]),
         ("JOINT PATTERN ASSIGNMENTS", [
             _row(Joint=j, Pattern="HYDRO", Value=model.hydro_value(j))
@@ -281,6 +282,20 @@ def load_tables(model: TankModel) -> list[tuple[str, list[str]]]:
         out.append(("JOINT LOADS - FORCE", rows))
     else:
         raise ValueError(f"unknown load_mode {s.load_mode!r}")
+    if s.point_loads:
+        # [[point_loads]]: radial force on one wall joint (positive outward), global components.
+        rows = []
+        for k, p in enumerate(s.point_loads):
+            j = model.point_load_joint(k)
+            x, y, _ = model.joints[j]
+            r = math.hypot(x, y)
+            rows.append(_row(Joint=j, LoadPat=p.name, CoordSys="GLOBAL",
+                             F1=p.force * x / r, F2=p.force * y / r, F3=0, M1=0, M2=0, M3=0))
+        tables = [t for t, _ in out]
+        if "JOINT LOADS - FORCE" in tables:
+            out[tables.index("JOINT LOADS - FORCE")][1].extend(rows)
+        else:
+            out.append(("JOINT LOADS - FORCE", rows))
     if settle:
         # Ground displacement on the fixed ground joints: the soil surface moves,
         # the gap above each joint opens where it drops away. Field names per the
@@ -312,7 +327,12 @@ def load_tables(model: TankModel) -> list[tuple[str, list[str]]]:
         if settle:
             cases.append(_row(Case="NL_SETTLE", Type="NonStatic", InitialCond="NL_HYDRO"))
             assigns.append(_row(Case="NL_SETTLE", LoadType="Load pattern", LoadName="SETTLE", LoadSF=1))
+        for p in s.point_loads:
+            # Each point load continues from the product state on its own.
+            cases.append(_row(Case=f"NL_{p.name}", Type="NonStatic", InitialCond="NL_HYDRO"))
+            assigns.append(_row(Case=f"NL_{p.name}", LoadType="Load pattern", LoadName=p.name, LoadSF=1))
     nl_cases = ("NL_DEAD", "NL_HYDRO", "NL_SETTLE") if settle else ("NL_DEAD", "NL_HYDRO")
+    nl_cases += tuple(f"NL_{p.name}" for p in s.point_loads) if model.gap else ()
     buckle = model.gap and s.buckling
     if buckle:
         # LinBuckling from the end state of a nonlinear case; only the listed

@@ -44,6 +44,17 @@ class Dent:
     height: float      # ft, footprint up the wall
 
 
+@dataclass(frozen=True)
+class PointLoad:
+    """A concentrated force on one wall joint, normal to the wall (radial).
+    Its own load pattern `name`, run as nonlinear case NL_<name> continuing
+    from NL_HYDRO, so the product state and product + point stay separate."""
+    name: str
+    angle_deg: float
+    elevation: float   # ft above the wall base; snapped to the nearest wall row
+    force: float       # kip, positive = outward (away from the axis), negative = inward
+
+
 @dataclass
 class TankSpec:
     # [geometry]
@@ -162,6 +173,8 @@ class TankSpec:
     top_stiffener_toes: str = "out"       # "out": web on the shell, flanges point outward | "in": flange tips on the shell
     # [[dents]]  wall imperfections applied to the joint coordinates
     dents: tuple[Dent, ...] = ()
+    # [[point_loads]]  radial point forces on wall joints, one pattern + NL case each
+    point_loads: tuple[PointLoad, ...] = ()
     # [settlement]  ground displacement on the ground joints (plate GROUND + RINGWALL_GROUND)
     # from a surface w(x, y); needs foundation "gap". Pattern SETTLE, nonlinear case
     # NL_SETTLE continuing from NL_HYDRO (the gaps open where the ground drops away).
@@ -356,6 +369,21 @@ class TankSpec:
                 raise ValueError(f"dents[{k}]: depth must be non-zero")
             if not 0.0 <= d.elevation <= self.height:
                 raise ValueError(f"dents[{k}]: elevation {d.elevation:g} is off the wall (0 .. {self.height:g})")
+        names = [p.name for p in self.point_loads]
+        if len(set(names)) != len(names):
+            raise ValueError(f"point_loads: names must be unique ({names})")
+        for k, p in enumerate(self.point_loads, 1):
+            if not p.name.isidentifier() or p.name.upper() in ("DEAD", "HYDRO", "SETTLE", "DEAD_WALL"):
+                raise ValueError(f"point_loads[{k}]: name {p.name!r} must be a new identifier")
+            if self.foundation != "gap":
+                raise ValueError(f"point_loads[{k}]: needs foundation.mode = 'gap' (runs from NL_HYDRO)")
+            if p.force == 0:
+                raise ValueError(f"point_loads[{k}]: force must be non-zero")
+            if not 0.0 < p.elevation < self.height:
+                raise ValueError(f"point_loads[{k}]: elevation {p.elevation:g} is off the wall (0 .. {self.height:g})")
+            step = 360.0 / self.n_theta
+            if abs(p.angle_deg / step - round(p.angle_deg / step)) > 1e-6:
+                raise ValueError(f"point_loads[{k}]: angle {p.angle_deg:g} is not on a spoke (every {step:g} deg)")
         if isinstance(self.buckling_loads, (list, str)):
             self.buckling_loads = (self.buckling_loads,) if isinstance(self.buckling_loads, str) else tuple(self.buckling_loads)
         if self.buckling:
@@ -446,6 +474,7 @@ CONFIG_MAP = {
     },
     "dents": {"angle_deg": "angle_deg", "elevation": "elevation", "depth": "depth",
               "width": "width", "height": "height"},
+    "point_loads": {"name": "name", "angle_deg": "angle_deg", "elevation": "elevation", "force": "force"},
     "settlement": {
         "profile": "settlement",
         "depth": "settlement_depth",
@@ -498,6 +527,9 @@ def spec_from_dict(raw: dict) -> tuple[TankSpec, str, str]:
         if section == "dents":
             fields["dents"] = _dents_from_list(values)
             continue
+        if section == "point_loads":
+            fields["point_loads"] = _point_loads_from_list(values)
+            continue
         if not isinstance(values, dict):
             raise ValueError(f"[{section}] must be a table of key = value entries")
         for key, value in values.items():
@@ -529,6 +561,24 @@ def _dents_from_list(values) -> tuple[Dent, ...]:
         if missing:
             raise ValueError(f"dents[{k}] needs {', '.join(missing)}")
         out.append(Dent(*(float(row[key]) for key in keys)))
+    return tuple(out)
+
+
+def _point_loads_from_list(values) -> tuple[PointLoad, ...]:
+    """[[point_loads]] rows -> PointLoad tuple, rejecting unknown / missing keys."""
+    if not isinstance(values, list):
+        raise ValueError("[[point_loads]] must be an array of tables")
+    keys = list(CONFIG_MAP["point_loads"])
+    out = []
+    for k, row in enumerate(values, 1):
+        unknown = set(row) - set(keys)
+        if unknown:
+            raise ValueError(f"unknown key(s) in point_loads[{k}]: {sorted(unknown)}")
+        missing = [key for key in keys if key not in row]
+        if missing:
+            raise ValueError(f"point_loads[{k}] needs {', '.join(missing)}")
+        out.append(PointLoad(str(row["name"]), float(row["angle_deg"]),
+                             float(row["elevation"]), float(row["force"])))
     return tuple(out)
 
 
