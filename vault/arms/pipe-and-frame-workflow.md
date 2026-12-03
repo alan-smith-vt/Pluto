@@ -59,7 +59,8 @@ spreadsheets) is not part of this pipeline; see STAAD in the [[vault/arms/Arms m
 >
 > A workbook written with `-Xlsx` (or `-NewWorkbook`) gets launchers beside it, linked from its Start sheet:
 > - CAESAR workbook: `<base> - preview.cmd` (`-Preview -Watch`) and `<base> - cii.cmd` (`-Cii -Preview`);
-> - frame workbook: `<base> - preview.cmd`, `<base> - s2k.cmd`, `<base> - open in SAP.cmd` and `<base> - std.cmd`.
+> - frame workbook: `<base> - preview.cmd`, `<base> - s2k.cmd`, `<base> - open in SAP.cmd`, `<base> - std.cmd` and
+>   `<base> - run STAAD.cmd` (writes the `.std` and runs STAAD's analysis on it, [[vault/arms/staad-run|staad-run]]).
 
 > [!info]- Edit an existing CAESAR job, and send it back
 > 1. `... scripts\caesar\Build-Pipe.ps1 -In "<project dir>\job.cii" -Xlsx`. The import checks that writing the model
