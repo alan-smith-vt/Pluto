@@ -343,6 +343,11 @@ namespace CalcFlow
             var clock = Stopwatch.StartNew();
             string dir = Path.GetDirectoryName(m.Std), name = Path.GetFileName(m.Std);
             DateTime before = File.GetLastWriteTimeUtc(m.Std);
+            // the results there before the run: a model that did not change keeps its time, so results newer than
+            // the model are this run's only when they were written again (as StaadEngine, scripts/arms)
+            string anlName = Path.ChangeExtension(name, ".anl");
+            string old = Results(dir, anlName);
+            DateTime? oldTime = old == null ? (DateTime?)null : File.GetLastWriteTimeUtc(old);
             try
             {
                 var psi = new ProcessStartInfo();
@@ -368,10 +373,12 @@ namespace CalcFlow
                 return r;
             }
             r.Seconds = clock.Elapsed.TotalSeconds;
-            string anl = Directory.GetFiles(dir).FirstOrDefault(f => string.Equals(Path.GetFileName(f), Path.ChangeExtension(name, ".anl"), StringComparison.OrdinalIgnoreCase));
-            if (anl == null || File.GetLastWriteTimeUtc(anl) < before)
+            string anl = Results(dir, anlName);
+            DateTime now = anl == null ? DateTime.MinValue : File.GetLastWriteTimeUtc(anl);
+            bool same = anl != null && oldTime.HasValue && now == oldTime.Value;
+            if (anl == null || now < before || same)
             {
-                r.Message = "STAAD ended and wrote no results (" + Path.ChangeExtension(name, ".anl") + " is " + (anl == null ? "not there" : "older than the model") + ")";
+                r.Message = "STAAD ended and wrote no results (" + anlName + " is " + (anl == null ? "not there" : now < before ? "older than the model" : "as it was before the run") + ")";
                 return r;
             }
             m.Anl = anl;
@@ -379,6 +386,12 @@ namespace CalcFlow
             r.Ok = v.Ok;
             r.Message = v.Text;
             return r;
+        }
+
+        // the results of a model in its folder, whatever the case of the name STAAD gave them (null: none)
+        public static string Results(string dir, string anlName)
+        {
+            return Directory.GetFiles(dir).FirstOrDefault(f => string.Equals(Path.GetFileName(f), anlName, StringComparison.OrdinalIgnoreCase));
         }
 
         static string Span(int seconds)

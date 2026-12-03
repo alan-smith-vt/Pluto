@@ -41,6 +41,9 @@ namespace CalcFlow
         // follows the model's name on its command line
         public const string StaadLauncher = "Run STAAD.cmd";
         public const string RunStaadSetting = "Run STAAD", StaadProgramSetting = "STAAD program", StaadOptionsSetting = "STAAD options";
+        // every step that is due, in order (cs/Flow.cs): from the frame workbook the model is kept in, when one is named
+        public const string AllLauncher = "Run all.cmd";
+        public const string FrameSetting = "Frame workbook";
 
         // the workbook and its launchers in dir; script: the full path of CalcFlow.ps1. pkg (the model read from the
         // .anl) fills Model Config and Load Cases, harvest (the templates learned) the schedule tabs; either may be
@@ -111,14 +114,14 @@ namespace CalcFlow
         // models: a template of the workbook makes a STAAD model, so there is a launcher to run STAAD on them
         public static string[] WriteLaunchers(string dir, string script, bool models)
         {
-            var list = new List<string>(Four(dir, script));
+            var list = new List<string>(Always(dir, script));
             if (models)
                 list.Add(WriteLauncher(dir, StaadLauncher, LauncherText(script, "staad", "Run STAAD",
                     new[] { "Runs STAAD on each model that is written and has no results yet, or older ones,", "and says how each run ended. The models are the .std files in FilledInCalcs, STD Models." })));
             return list.ToArray();
         }
 
-        static string[] Four(string dir, string script)
+        static string[] Always(string dir, string script)
         {
             return new[]
             {
@@ -129,7 +132,9 @@ namespace CalcFlow
                 WriteLauncher(dir, RunLauncher, LauncherText(script, "calcs", "Run calcs",
                     new[] { "Checks the saved workbook, then fills and calculates the connection calcs that are due", "and writes the connection summary." })),
                 WriteLauncher(dir, RefreshLauncher, LauncherText(script, "refresh", "Refresh config",
-                    new[] { "Rebuilds the workbook around the model and the templates folder as they are now,", "keeping everything you have filled in. The workbook as it was is kept beside it." }))
+                    new[] { "Rebuilds the workbook around the model and the templates folder as they are now,", "keeping everything you have filled in. The workbook as it was is kept beside it." })),
+                WriteLauncher(dir, AllLauncher, LauncherText(script, "all", "Run all",
+                    new[] { "Does every step that is due, in order, and stops where you are needed:", "the STAAD model from the frame workbook, its analysis, the reading of its results,", "the workbook brought up to date, then the calcs and the summary." }))
             };
         }
 
@@ -148,6 +153,9 @@ namespace CalcFlow
             s.Add(new XCell("Steel connection calcs from one STAAD analysis output. Work down the steps. Save this workbook before you click a link: a step reads the saved file.", Palette.Note()));
             s.Add();
             s.Add(new XCell("Step", Palette.Header(ColumnKind.Key)), new XCell("Do this", Palette.Header(ColumnKind.Key)), new XCell("What happens", Palette.Header(ColumnKind.Key)));
+            const string all = "Does every step below that is due, in order, and stops where you are needed, saying what waits. With a " + FrameSetting + " below: writes the STAAD model (.std) from it when it has changed, runs STAAD on it, and reads its results. Then: Post-process .ANL when the results are new, Refresh config when the model or the templates changed, Check, Run calcs. The first run stops for you to choose a connection at the beam ends (Model Config). Run it again after each change: a step that is not due is not done again.";
+            s.Add(new XCell("All at once", step), go(AllLauncher, "Run all"), new XCell(all + blocked, body));
+            s.RowHeights[s.Rows.Count - 1] = 82;
             var steps = new List<object[]>
             {
                 new object[] { "Run the analysis in STAAD.Pro", "With your usual output commands at the end of the input (member forces, support reactions ...). CalcFlow reads the .anl it writes." },
@@ -183,6 +191,7 @@ namespace CalcFlow
                 s.Add(new XCell(k, Palette.Data(ColumnKind.Key)), new XCell(v, Palette.Data(ColumnKind.Input)), new XCell(n, Palette.Data(ColumnKind.Reference)));
                 Hints.Range(s, Xlsx.Ref(s.Rows.Count - 1, 1), k, n);
             };
+            setting(FrameSetting, saved(FrameSetting, ""), "For Run all: the frame workbook the STAAD model is written from (Pluto's frame workbook, the .xlsx the model is kept in). A name without a folder is looked for beside this workbook. Blank: Run all starts from the " + AnlSetting + " below.");
             setting(AnlSetting, saved(AnlSetting, ""), "The STAAD .anl to read. Leave blank to be asked for it each time. A name without a folder is looked for beside this workbook.");
             setting(TemplatesSetting, saved(TemplatesSetting, ""), "The folder that holds the calc template workbooks.");
             Palette.When(s, "B" + s.Rows.Count, "B" + s.Rows.Count + "=\"\"", Palette.Need);      // no template tab can be made without it
@@ -192,10 +201,10 @@ namespace CalcFlow
             // (its note is on the cell already: the same validation takes the two choices)
             XValidation pick = s.Validations.First(x => x.Sqref == "B" + s.Rows.Count);
             pick.List = "\"Manual,Automatic\""; pick.Strict = true;
-            setting(StaadProgramSetting, saved(StaadProgramSetting, ""), "The full path of STAAD's engine, " + Staad.Engine + " (in the STAAD\\SProStaad folder of the installation). Blank: looked for under Program Files\\Bentley\\Engineering, the newest.");
+            setting(StaadProgramSetting, saved(StaadProgramSetting, ""), "The full path of STAAD's engine, " + Staad.Engine + " (in the STAAD\\SProStaad folder of the installation). Blank: the environment variable " + Flow.StaadVariable + " when it is set (the frame workbook's own Run STAAD launcher reads it too), else looked for under Program Files\\Bentley\\Engineering, the newest.");
             setting(StaadOptionsSetting, saved(StaadOptionsSetting, "/s"), "What follows the model's name on STAAD's command line. /s: the engine's window closes at the end of the run. /h: the engine runs hidden.");
             var t = new XOutTable();
-            t.Name = "tblStart"; t.Top = top; t.Left = 0; t.Right = 2; t.Bottom = top + 7; t.Style = Palette.TableStyle;
+            t.Name = "tblStart"; t.Top = top; t.Left = 0; t.Right = 2; t.Bottom = top + 8; t.Style = Palette.TableStyle;
             s.Tables.Add(t);
 
             // ---- what the colours of a cell say (cs/Needs.cs sets them from what is chosen on the tabs)

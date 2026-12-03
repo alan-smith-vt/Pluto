@@ -1547,6 +1547,27 @@ namespace CalcFlow
             return notes;
         }
 
+        // how many beam ends of Model Config have a connection (Run all stops for them to be chosen while there is none)
+        public static int MarkedEnds(string workbook)
+        {
+            XWorkbook wb = Xlsx.Read(workbook, 64);
+            int n = 0;
+            foreach (var b in OldTab(wb, ModelConfig))
+            {
+                if (V(b, "Connection I").Length > 0) n++;
+                if (V(b, "Connection J").Length > 0) n++;
+            }
+            return n;
+        }
+
+        // a template some connection uses takes support reactions (so the model's results have to hold them)
+        public static bool TakesReactions(string workbook)
+        {
+            XWorkbook wb = Xlsx.Read(workbook, 64);
+            var used = new HashSet<string>(OldTab(wb, ConnectionLib).Where(c => V(c, "Connection").Length > 0).Select(c => V(c, "Template")), StringComparer.OrdinalIgnoreCase);
+            return OldTab(wb, TemplatesTab).Any(t => used.Contains(V(t, "Template")) && Same(V(t, "Forces"), SupportReaction));
+        }
+
         // a column whose label or name is one of the six force names takes that force, unless its unit says it is
         // something else (Fy (ksi) is a yield strength); the rest are typed
         public static string GuessSource(string label, string cell, string unit)

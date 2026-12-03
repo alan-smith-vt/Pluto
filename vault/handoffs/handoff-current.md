@@ -110,7 +110,7 @@ which was taken from the channel; no probe has run a tee or a double angle in SA
 CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a seeded model back as a `.cii`. See
 "Possible later" in [[vault/decisions/2026-11-12-caesar-to-sap|2026-11-12-caesar-to-sap]].
 
-**Branch `CalcFlow`** (0 behind `pipestress`; 2026-11-25). Steel connection calcs set up and run from one STAAD
+**Branch `CalcFlow`** (0 behind `pipestress`; 2026-12-03). Steel connection calcs set up and run from one STAAD
 `.anl` ([[vault/calcflow/CalcFlow map|CalcFlow map]]):
 - **Built:** harvest and the calc library; the connection register and `plan`; `run` (Excel or LibreOffice, a record
   per check per revision) and `summary`; and the front door: `CalcFlow.xlsx` (Start links, Model Config per beam, Connection
@@ -188,10 +188,23 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   with a note, where the list depends on another cell).
   A table with a title is labelled by it on Template Cells too (Label cell and Label), not by its first heading.
   The user's run of these worked.
-- **Waiting on the user:** the probe's `.anl` (README beside it); the output commands of one real plate model the
+- **Run all (2026-12-03):** one launcher takes a project from the frame workbook to the connection summary, each
+  step only when it is due, and stops where the user is needed
+  ([[vault/decisions/2026-12-03-calcflow-run-all|2026-12-03-calcflow-run-all]]; "Run all" in
+  [[vault/calcflow/calcflow-workbook|calcflow-workbook]]). `Frame workbook` on Start names the model's frame
+  workbook: its `.std` is written when it changed (`Build-Frame.ps1 -Std`), checked for the prints CalcFlow reads,
+  and run in STAAD when its results are older; then the results are read, the workbook refreshed, and the calcs
+  run once a beam end has a connection. Increment 1 of 3. **Tested with a made-up program for STAAD's engine only;
+  not run in Windows PowerShell 5.1, with Excel or with STAAD.** Not built: the master workbook copied per project
+  with its `Setup.cmd` (increment 2), and the plate model's `.std` written through the template's macro (increment 3).
+- **Two classes run STAAD:** `StaadEngine` (`scripts/arms`, for the frame workbook's own launcher) and CalcFlow's
+  `Staad` (`scripts/calcflow/cs/Models.cs`). They hold the same code, because CalcFlow's C# is compiled apart from
+  the lib; a change to one goes to the other.
+- **Waiting on the user:** a try of Run all on a real frame workbook; the probe's `.anl` (README beside it); the output commands of one real plate model the
   macro writes (which stress print it has, if any); one real model's largest von Mises against STAAD's own
   post-processing; a look at the viewer or a section cut on a plate model, since their parser was extended.
-- **Next:** the probe's `.anl` as a test of the plate reading; a way to link a related calc sheet by hand; section
-  dimensions looked up from the shape.
+- **Next:** increment 2 of Run all (verbs `master` and `setup`), then increment 3 (the macro stage); the probe's
+  `.anl` as a test of the plate reading. On hold at the user's word: a way to link a related calc sheet by hand.
+  Not planned: section dimensions looked up from the shape.
 
-Last sessions: [[vault/handoffs/handoff-2026-12-02|handoff-2026-12-02]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-01|handoff-2026-12-01]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-30|handoff-2026-11-30]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-25|handoff-2026-11-25]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-24b|handoff-2026-11-24b]] (STAAD results in the viewer), [[vault/handoffs/handoff-2026-11-24|handoff-2026-11-24]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-23|handoff-2026-11-23]] (`pipestress`).
+Last sessions: [[vault/handoffs/handoff-2026-12-03|handoff-2026-12-03]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-03b|handoff-2026-12-03b]] (`pipestress`), [[vault/handoffs/handoff-2026-12-02|handoff-2026-12-02]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-01|handoff-2026-12-01]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-30|handoff-2026-11-30]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-25|handoff-2026-11-25]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-24b|handoff-2026-11-24b]] (STAAD results in the viewer), [[vault/handoffs/handoff-2026-11-24|handoff-2026-11-24]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-23|handoff-2026-11-23]] (`pipestress`).
