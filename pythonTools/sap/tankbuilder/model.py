@@ -292,6 +292,13 @@ class TankModel:
                 moved[jid] = f
             self.dent_joints[n] = moved
 
+    def point_load_joint(self, k: int) -> int:
+        """Wall joint for point_loads[k]: its spoke, the wall row nearest its elevation."""
+        p = self.spec.point_loads[k]
+        i = round(p.angle_deg / (360.0 / self.spec.n_theta))
+        ring = min(range(len(self.z_levels)), key=lambda r: abs(self.z_levels[r] - p.elevation))
+        return self.joint_id(ring, i)
+
     def dent_areas(self, dent_index: int) -> list[int]:
         """Wall shells with at least one corner the dent moved."""
         moved = self.dent_joints.get(dent_index, {})
