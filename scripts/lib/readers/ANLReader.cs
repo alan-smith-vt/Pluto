@@ -530,6 +530,10 @@ public abstract class AnlBlockParser
 
 			byte b = targetBuf[start];
 			if (b == (byte)'*') continue; // skip lines that start with comment
+			// A comment in STAAD's echo of the input has the echo number before its star ("  12. * A PLATE OF 16 BY
+			// 12 ..."). It was taken for a data line, and one with the right count of numbers in it was read as a
+			// row (found on a probe's real output, 2026-12-03: a second joint 12). It is a comment here too.
+			if (IsEchoedComment(targetBuf, start, len)) continue;
 
 			bool isData = ((b >= (byte)'0' && b <= (byte)'9') || (b == (byte)'-'));
 			bool isJoint = acceptJ && (b == (byte)'J');
@@ -541,6 +545,18 @@ public abstract class AnlBlockParser
 			// (the line is passed over as before; a parser may look at it on the way)
 			OnSkippedLine(targetBuf, start, len);
 		}
+	}
+
+	// The line is STAAD's echo of a comment: digits, a dot, blanks, then a star. A data row never is (the echo number
+	// of a command is followed by the command, a number of a table by blanks and more numbers).
+	private static bool IsEchoedComment(byte[] buf, int start, int len)
+	{
+		int i = start;
+		while (i < len && buf[i] >= (byte)'0' && buf[i] <= (byte)'9') i++;
+		if (i == start || i >= len || buf[i] != (byte)'.') return false;
+		i++;
+		while (i < len && (buf[i] == (byte)' ' || buf[i] == (byte)'\t')) i++;
+		return i < len && buf[i] == (byte)'*';
 	}
 
 	// A line SkipToNextDataLine passes over: neither a data line nor a comment. Nothing is done with it here.
