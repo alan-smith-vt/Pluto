@@ -27,6 +27,8 @@
                     [-StaadProgram <SProStaad.exe>] [-StaadOptions /s] [-StaadSeconds 1800]. The launcher
                     "Run STAAD.cmd" runs it. Run calcs does the same when Run STAAD on the Start tab is Automatic.
     post-process    reads the STAAD .anl and tabulates it: -Workbook <CalcFlow.xlsx> [-Anl <file>] [-NoOpen]
+                    It also writes the design summary as far as the process has got (calcflow\reports): STAAD's
+                    member code checks, before any connection step.
                     The .anl is -Anl, else the workbook's "Anl file" setting, else you are asked for it (a file dialog).
                     -> the analysis package in <workbook folder>\calcflow\package\<anl name>\ and Model_Data.xlsx
                     beside the workbook (members, joints, supports, load cases, all end forces, enveloped end forces),
@@ -281,17 +283,54 @@ function Write-CfSummary($P) {
     $path = [CalcFlow.Summary]::Write($sum, (Join-Path $P.Work 'reports'), $P.Dir)
     Write-Host ("summary  {0}: {1} member ends -- {2} OK, {3} over the limit, {4} invalid, {5} failed, {6} not run, {7} gaps / blocked, {8} excluded" -f $path, $sum.Connections.Count,
         $sum.Count('OK'), $sum.Count('Over limit'), $sum.Count('Invalid'), $sum.Count('Failed'), $sum.Count('Not run'), ($sum.Count('Gaps') + $sum.Count('Blocked')), $sum.Count('Excluded')) -ForegroundColor Green
-    # the members: STAAD's own code checks of the model (cs\MemberChecks.cs); they do not change the exit code
-    $m = $sum.Members
-    if ($m.Any) {
-        $worst = ''
-        if (-not [double]::IsNaN($m.MaxRatio)) { $worst = '; largest ratio {0} (member {1})' -f $m.MaxRatio.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture), $m.MaxMember }
-        $color = 'Green'
-        if ($m.Fail -gt 0) { $color = 'Red' }
-        Write-Host ("members  {0} of the model, by STAAD's code check: {1} PASS, {2} FAIL, {3} not designed, {4} not checked{5}" -f $m.Members.Count, $m.Pass, $m.Fail, $m.NotDesigned, $m.NotChecked, $worst) -ForegroundColor $color
-    }
+    Show-CfMembers $sum
     Show-CfModels $sum
     return $sum
+}
+
+# the members of a summary in one line: STAAD's own code checks of the model (cs\MemberChecks.cs). They do not change
+# the exit code.
+function Show-CfMembers($Sum) {
+    $m = $Sum.Members
+    if (-not $m.Any) { return }
+    $worst = ''
+    if (-not [double]::IsNaN($m.MaxRatio)) { $worst = '; largest ratio {0} (member {1})' -f $m.MaxRatio.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture), $m.MaxMember }
+    $color = 'Green'
+    if ($m.Fail -gt 0) { $color = 'Red' }
+    Write-Host ("members  {0} of the model, by STAAD's code check: {1} PASS, {2} FAIL, {3} not designed, {4} not checked{5}" -f $m.Members.Count, $m.Pass, $m.Fail, $m.NotDesigned, $m.NotChecked, $worst) -ForegroundColor $color
+}
+
+# The summary as far as the process has got, written when a model's results are read (new, post-process): STAAD's
+# member checks are known then, before any connection step, so they are in the summary from then on.
+# Whole: the results are the ones read last and the plan was theirs, as it stood, before they were read again (the
+# reading writes the package anew, with its time, so the plan cannot be asked afterwards). The whole summary is then
+# written as it stands, so that reading the same results again after calcs ran loses nothing.
+# Returns the file written ('' none: the results hold no member code check and there is no plan to summarise).
+function Write-CfModelSummary([string]$ProjectDir, $Pkg, [bool]$Whole) {
+    $work = Join-Path $ProjectDir 'calcflow'
+    $planDir = Join-Path $work 'plan'
+    $rev = [IO.Path]::GetFileName($Pkg.Folder)
+    if ($Whole -and (Test-Path -LiteralPath (Join-Path $planDir 'calcs.csv'))) {
+        $set = [CalcFlow.PlanSet]::Load($planDir)
+        $same = $set.Source('package') -and ([IO.Path]::GetFullPath($set.Source('package')).TrimEnd('\', '/') -eq $Pkg.Folder.TrimEnd('\', '/'))
+        $regPath = $set.Source('register')
+        if ($same -and $regPath -and (Test-Path -LiteralPath $regPath)) {
+            $lib = [CalcFlow.Library]::Load($set.Source('library'))
+            if ($lib.ErrorCount -eq 0) {
+                [void](Write-CfSummary ([pscustomobject]@{ Dir = $planDir; Set = $set; Work = $work; Library = $lib; Rev = $rev }))
+                return ''
+            }
+        }
+    }
+    $sum = [CalcFlow.Summary]::ForModel($Pkg.Folder, $rev)
+    if (-not $sum.Members.Any) {
+        Write-Host 'summary  not written yet: the results hold no member code check, and no calc has run for this model'
+        return ''
+    }
+    $path = [CalcFlow.Summary]::Write($sum, (Join-Path $work 'reports'), '')
+    Write-Host ("summary  {0}: STAAD's member checks, before any connection step (Run calcs writes it again, in full)" -f $path) -ForegroundColor Green
+    Show-CfMembers $sum
+    return $path
 }
 
 # the engine: Excel (through the Recalc-Workbooks stage, a Windows PowerShell 5.1 child) or LibreOffice
@@ -638,6 +677,9 @@ switch ($Verb) {
             Write-Host ("         In {0}: name your connections on Connection Lib and fill in their rows on the template tabs," -f [IO.Path]::GetFileName($wb))
             Write-Host '         choose one at the beam ends on Model Config (Connection I, Connection J), and mark the load cases on Load Cases.'
             Write-Host '         Save, then run Run all again: it carries on from here.'
+            $sums = @()
+            if (Test-Path -LiteralPath (Join-Path (Join-Path $dir 'calcflow') 'reports')) { $sums = @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $dir 'calcflow') 'reports') -Filter ([CalcFlow.Summary]::FileStem + '*.xlsx') | Sort-Object LastWriteTime) }
+            if ($sums.Count -gt 0) { Write-Host ("         STAAD's member checks are in the summary already: {0}" -f $sums[-1].FullName) }
             if (-not $NoOpen -and (Test-CfWindows) -and [Environment]::UserInteractive) { Invoke-Item -LiteralPath $wb }
             exit 0
         }
@@ -681,6 +723,7 @@ switch ($Verb) {
         if ($pkg) {
             $md = [CalcFlow.ModelData]::Write($pkg, $folder)
             Write-Host ("written  {0}" -f $md.Path) -ForegroundColor Green
+            [void](Write-CfModelSummary $folder $pkg $false)
         }
         else { Write-Host 'No -Anl given: Model Config is empty. Post-process an .anl, then copy the beams from Model_Data.xlsx (tab Members).' -ForegroundColor Yellow }
         if (-not $h) { Write-Host 'No -Templates given: there are no schedule tabs yet.' -ForegroundColor Yellow }
@@ -865,6 +908,13 @@ switch ($Verb) {
                 if (-not $anlPath) { Stop-CfArgs "No .anl was chosen. Give one in the dialog, in the workbook's `"Anl file`" setting (Start tab), or with -Anl." }
             }
         }
+        # (asked before the results are read: are they the ones read last, and is the plan theirs as it stands? Then the
+        # summary is written whole below, not the members alone)
+        $whole = $false
+        $planWas = Join-Path (Join-Path $dir 'calcflow') 'plan'
+        if ((Test-Path -LiteralPath $anlPath -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $planWas 'calcs.csv'))) {
+            $whole = (-not [CalcFlow.Flow]::ReadDue($dir, $anlPath)) -and ([CalcFlow.PlanManifest]::Stale($planWas).Count -eq 0)
+        }
         $sw = [Diagnostics.Stopwatch]::StartNew()
         $pkg = Read-CfAnl $anlPath $dir
         $pkgDir = $pkg.Folder
@@ -884,6 +934,8 @@ switch ($Verb) {
         if ($res.ForceSheets -gt 1) { Write-Host ("         All End Forces is on {0} tabs (a tab holds {1:n0} rows)" -f $res.ForceSheets, [CalcFlow.ModelData]::RowsPerSheet) }
         if ($res.NotRead.Count -gt 0) { Write-Host ("         not read yet (listed on the About tab): {0}" -f ($res.NotRead -join '; ')) -ForegroundColor Yellow }
         if ([IO.Path]::GetFileName($res.Path) -ne [CalcFlow.ModelData]::FileName) { Write-Host ("         {0} is open in Excel, so this run wrote a numbered copy." -f [CalcFlow.ModelData]::FileName) -ForegroundColor Yellow }
+        # the summary as far as the process has got: STAAD's member checks are known from here on
+        [void](Write-CfModelSummary $dir $pkg $whole)
         if (-not $NoOpen -and (Test-CfWindows) -and [Environment]::UserInteractive) { Invoke-Item -LiteralPath $res.Path }
         exit 0
     }

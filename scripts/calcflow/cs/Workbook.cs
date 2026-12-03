@@ -126,7 +126,7 @@ namespace CalcFlow
             return new[]
             {
                 WriteLauncher(dir, PostProcessLauncher, LauncherText(script, "post-process", "Post-process .ANL",
-                    new[] { "Reads the STAAD analysis output and writes " + ModelData.FileName + " beside the workbook." })),
+                    new[] { "Reads the STAAD analysis output and writes " + ModelData.FileName + " beside the workbook,", "and the design summary with STAAD's member code checks." })),
                 WriteLauncher(dir, CheckLauncher, LauncherText(script, "check", "Check",
                     new[] { "Reads the saved workbook and the model, and lists what is missing or does not fit.", "Nothing is calculated." })),
                 WriteLauncher(dir, RunLauncher, LauncherText(script, "calcs", "Run calcs",
@@ -159,7 +159,7 @@ namespace CalcFlow
             var steps = new List<object[]>
             {
                 new object[] { "Run the analysis in STAAD.Pro", "With your usual output commands at the end of the input (member forces, support reactions ...). CalcFlow reads the .anl it writes." },
-                new object[] { go(PostProcessLauncher, "Post-process .ANL"), "Reads the .anl and writes " + ModelData.FileName + " beside this workbook (members, joints, supports, load cases, all end forces, enveloped end forces), then opens it." + blocked },
+                new object[] { go(PostProcessLauncher, "Post-process .ANL"), "Reads the .anl and writes " + ModelData.FileName + " beside this workbook (members, joints, supports, load cases, all end forces, enveloped end forces), then opens it. It also starts the design summary (calcflow\\reports) with STAAD's member code checks, before any connection step." + blocked },
                 new object[] { "Connection Lib: name your connections", "Give each connection a name of your own (a mark) and choose its template. On the tab of that template, add a row with the same name and fill in its values: every input of the template is a column of that row. Two marks may share a template (the same detail with other dimensions)." },
                 new object[] { "Templates and Outputs: once per template", "On a template's tab, the Source row says where each column comes from (typed on the row, a force of the beam end, the beam number ...) and the Unit row its unit. On Outputs, mark the results to read back with Use = Y. Template Sheets lists every sheet of every template workbook and the tab that holds its inputs. On any tab, select a cell for a note on what it is and what it takes." },
                 new object[] { "Model Config: a connection at each beam end", "One row per beam. Choose a mark in Connection I and Connection J where a calc is needed, and correct Frames into (the member that end connects to). Then run Refresh config (below) when a template has no tab yet (a library of more than 20 templates gets a tab for the ones in use), or takes values per beam end: its tab of beam ends is listed from this tab." },

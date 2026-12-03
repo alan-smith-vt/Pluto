@@ -108,6 +108,9 @@ Test 'the Start tab has the three settings of STAAD, Manual to start with; the l
     $set = [CalcFlow.EngineerWorkbook]::Settings($wb)
     Assert-Equal "$($set['Run STAAD'])|$($set['STAAD program'])|$($set['STAAD options'])" 'Manual||/s'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $proj 'Run STAAD.cmd'))) 'no template makes a model yet: no launcher for STAAD'
+    # a project made with its model has its summary already: STAAD's member checks, before any connection step
+    Assert-Equal (& $said $o "summary  *Design_Summary_*.xlsx: STAAD's member checks, before any connection step*") 1 ($o -join "`n")
+    Assert-Equal (@([CalcFlow.Xlsx]::Read(@(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/reports') -Filter 'Design_Summary_*.xlsx')[0].FullName).Sheets | ForEach-Object { $_.Name }) -join ' | ') 'Overview | Members | Member checks'
     $b = [CalcFlow.Xlsx]::Read($wb)
     Set-StaadCells @(@('Connection Lib', 'A3', 'BP-1'), @('Connection Lib', 'B3', $t), @('Connection Lib', 'A4', 'BP-2'), @('Connection Lib', 'B4', $t), @('Model Config', 'F4', 'BP-1'), @('Model Config', 'F5', 'BP-2'),
         @($t, 'A6', 'BP-1'), @($t, 'A7', 'BP-2'), @('Templates', ((Get-Col $b 'Templates' 'Makes a model' 2) + '3'), 'Y'))
