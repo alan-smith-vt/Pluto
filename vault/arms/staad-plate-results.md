@@ -34,7 +34,7 @@ All in `scripts/lib/readers/ANLReader.cs`, driven by `StaadModel` (`scripts/lib/
 - `t`: the element's thickness;
 - axes: the element's own, as STAAD prints them (`CoordFrame.Local`), or turned to the reference frame when the caller asks (`TransformToReference`).
 
-How a table is walked: a line that starts with a number is a row. The row and the line after it are one point (SQX SQY MX MY MXY, then VONT VONB SX SY SXY); the next line (TRESCAT TRESCAB) is let go; the lines that start with a word are passed over. In the joint table a corner's first line starts with `JOINT` and its second with the joint's number.
+How a table is walked: a line that starts with a number is a row (a comment in the input echo, which starts with its echo number and then a star, is passed over since 2026-12-03). The row and the line after it are one point (SQX SQY MX MY MXY, then VONT VONB SX SY SXY); the next line (TRESCAT TRESCAB) is let go; the lines that start with a word are passed over. In the joint table a corner's first line starts with `JOINT` and its second with the joint's number.
 
 **Kept since 2026-12-02** (they were read off the table and dropped), on the same record, beside the eight values:
 - `VonT`, `VonB`: the von Mises stress on the top and bottom face;
@@ -49,12 +49,28 @@ Nothing the parser read before has changed: the same lines are consumed in the s
 - `exporters/csv_exporters.cs`: the stress lists as CSV.
 - `postProcessing/DsrCalculators.cs`, `loadCombos.cs`: design checks and combinations on the records.
 - `writers/RawViewerWriter.cs` (`AppendStresses`), `writers/ViewerWriter.cs`: the viewer's per-corner fields ([[vault/format/raw-viewer-writer|raw-viewer-writer]], [[vault/viewer/Viewer overview|Viewer overview]]).
-- **`readers/AnlPlateReader.cs`** (2026-12-02): the same parsers in the same order, with no cache and no step of its own, for a model's largest von Mises, principal stresses and bending moments, each with its element, corner or centre, and load case. CalcFlow reports them for the plate models its calcs write ([[vault/decisions/2026-11-30-calcflow-plate-models|2026-11-30-calcflow-plate-models]]).
+- **`readers/AnlPlateReader.cs`** (2026-12-02): the same parsers in the same order, with no cache and no step of its own, for a model's largest von Mises, principal stresses and bending moments, each with its element, corner or centre, and load case. CalcFlow reports them for the plate models its calcs write ([[vault/decisions/2026-11-30-calcflow-plate-models|2026-11-30-calcflow-plate-models]]). Since 2026-12-03:
+  - the largest over the element centres and the largest over the corners are given apart (`Point`), so a model gives what it prints: centre values, corner values, both, or none with a note;
+  - STAAD's own maxima under each table are read and held against what the parser read from that table (below);
+  - a joint or an element given twice, or an element on a joint that is not there, is said in words.
+
+## Checked on a real output (2026-12-03)
+
+`scripts/lib/probes/plate-stress-probe.anl` is the output of the probe, run by the engineer in STAAD.Pro 2025 (25.00.01). It is the repo's real sample (`scripts/lib/probes/README.md` has what the probe holds).
+
+- **Both tables read as written above,** under kip-inch and newton-millimetre units, with page breaks inside a table, a six-digit element number, triangles and a `LOAD LIST`.
+- **STAAD's own maxima.** Each table ends with "MAXIMUM STRESSES AMONG SELECTED PLATES AND CASES": the largest and smallest principal stress, the largest shear, von Mises and Tresca, each with its plate and case, to seven digits. `AnlPlateReader` reads the block (`ReadPrinted`, from the end of the table's section) and compares, in the table's units (`Check`):
+  - SMAX, SMIN and TMAX over all the table's records with STAAD's three;
+  - von Mises over the table's centre records with STAAD's. Under the corner table STAAD's von Mises and Tresca maxima are still those of the centres, while its principal and shear maxima cover the corners.
+  - A difference beyond 0.005 (the table prints two decimals) is a note that names the table, both values, and STAAD's plate and case. `TablesChecked` and `TablesAgree` count the tables. Tresca and the moments have nothing to be held against.
+  - On the probe, all five tables agree.
+- **A comment inside the echoed joint list was read as a joint.** The probe has one with three numbers in it; STAAD echoes it as `12. * ...`, and four numbers on a line are a joint. `AnlBlockParser.SkipToNextDataLine` now passes over a line that is an echo number, a dot and a star, for every table parser built on it. Still open: the line reader also ends a line at a semicolon, so numbers after a semicolon inside a comment would be read as a row.
 
 ## Not known, and to watch
 
-- **No real output is in the repo.** The parser was written against real files and has run on them; the repo's only sample (`scripts/calcflow/tests/fixtures/plate-demo.anl`, on branch `CalcFlow`) is laid out by hand. `scripts/lib/probes/plate-stress-probe.std` is a made-up model to run once in STAAD: its `.anl` is to be the repo's real sample, and the check that the `TOP :` / `BOTT:` lines read as written here.
+- **One version of STAAD is checked:** STAAD.Pro 2025, on the probe's output. `scripts/calcflow/tests/fixtures/plate-demo.anl` (branch `CalcFlow`) is a smaller file laid out by hand before that output was in.
+- **The viewer and the section cuts have not been run since** the parser was extended (2026-12-02) and since it passes over echoed comments (2026-12-03). Neither change touches a line a model without such comments has.
 - **A force in newtons is converted by 0.2248** (`UnitConvert.ForceFactorToLb`), four digits where the kilonewton has seven (224.8089): a table printed in newtons reads 0.004% low. Left as it is; it is a finding.
 - `StaadModel.AbsEqCases` takes the absolute value of the records of three fixed load case numbers. It is part of what the library was written for, and runs on every model it loads. `AnlPlateReader` does not go through it.
 - **Every section is found by the command the file echoes** (`PRINT ELEMENT STRESSES`, `ELEMENT INCIDENCES SHELL`, ...). A model whose input echo is switched off gives no section at all: `AnlPlateReader` says of it what it says of a model with no shell elements (`PlateModel` false), and cannot tell the two apart.
-- The table is walked by position, not by column heading. A layout that differs (another version of STAAD) would read wrong values without an error; the probe is the check for the version in use.
+- The table is walked by position, not by column heading. A layout that differs (another version of STAAD) would read wrong values; the comparison with STAAD's own maxima is what would show it, for the stresses.
