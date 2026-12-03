@@ -223,7 +223,7 @@ Test 'the second run, with a connection chosen, does none of the steps that are 
     Assert-Equal (& $runs) 1 'STAAD did not run again'
     Assert-Equal ([IO.File]::GetLastWriteTimeUtc($std)) $t0 'the .std was not written again'
     Assert-Equal @(Get-ChildItem -LiteralPath $proj -Filter 'CalcFlow (before refresh *).xlsx').Count 1 'no second refresh'
-    Assert-True (@(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/reports') -Filter 'Connection_Summary_*.xlsx').Count -ge 1) 'the summary'
+    Assert-True (@(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/reports') -Filter 'Design_Summary_*.xlsx').Count -ge 1) 'the summary'
     $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-Equal (& $said $o 'all      * writing *') 0 ($o -join "`n")

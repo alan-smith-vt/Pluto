@@ -192,7 +192,13 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   with a note, where the list depends on another cell).
   A table with a title is labelled by it on Template Cells too (Label cell and Label), not by its first heading.
   The user's run of these worked.
-- **Run all (2026-12-03):** one launcher takes a project from the frame workbook to the connection summary, each
+- **The design summary (2026-12-03):** the summary workbook is `Design_Summary_<date>.xlsx` (it was
+  `Connection_Summary_<date>.xlsx`): an Overview tab first, then the connections as before, STAAD's member code
+  checks on two tabs (`Members`: the governing check of every member, with STAAD's own status; `Member checks`:
+  every check), the plate models, the problems
+  ([[vault/decisions/2026-12-03-calcflow-design-summary|2026-12-03-calcflow-design-summary]]). Nothing new is read:
+  the code checks come from the package, as `Model_Data.xlsx` has them. Not yet seen in Excel.
+- **Run all (2026-12-03):** one launcher takes a project from the frame workbook to the design summary, each
   step only when it is due, and stops where the user is needed
   ([[vault/decisions/2026-12-03-calcflow-run-all|2026-12-03-calcflow-run-all]]; "Run all" in
   [[vault/calcflow/calcflow-workbook|calcflow-workbook]]). `Frame workbook` on Start names the model's frame
@@ -204,13 +210,11 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
 - **Two classes run STAAD:** `StaadEngine` (`scripts/arms`, for the frame workbook's own launcher) and CalcFlow's
   `Staad` (`scripts/calcflow/cs/Models.cs`). They hold the same code, because CalcFlow's C# is compiled apart from
   the lib; a change to one goes to the other.
-- **Waiting on the user:** a try of Run all on a real frame workbook; one real plate model through Run calcs and
+- **Waiting on the user:** a try of Run all on a real frame workbook; a look at the design summary after a Run calcs
+  on a real project; one real plate model through Run calcs and
   Run STAAD (its centre von Mises and `Stress check` on the Models tab); a look at the viewer or a section cut on a
   plate model, since their parser was extended and now passes over echoed comments.
-- **Asked by the user (2026-12-03), to be planned with them:** the summary beyond connections: STAAD's member code
-  check results in it, and where the plate results belong.
-- **Next:** the summary beyond connections (questions first); increment 2 of Run all (verbs `master` and `setup`),
-  then increment 3 (the macro stage). On hold at the user's word: a way to link a related calc sheet by hand.
+- **Next:** increment 2 of Run all (verbs `master` and `setup`), then increment 3 (the macro stage). On hold at the user's word: a way to link a related calc sheet by hand.
   Not planned: section dimensions looked up from the shape.
 
 Last sessions: [[vault/handoffs/handoff-2026-12-03|handoff-2026-12-03]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-03b|handoff-2026-12-03b]] (`pipestress`), [[vault/handoffs/handoff-2026-12-02|handoff-2026-12-02]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-01|handoff-2026-12-01]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-30|handoff-2026-11-30]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-25|handoff-2026-11-25]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-24b|handoff-2026-11-24b]] (STAAD results in the viewer), [[vault/handoffs/handoff-2026-11-24|handoff-2026-11-24]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-23|handoff-2026-11-23]] (`pipestress`).

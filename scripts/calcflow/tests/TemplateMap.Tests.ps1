@@ -785,7 +785,7 @@ Test 'what a calculated label reads in a calc comes back with the ratio: in the 
     Assert-Equal "$($rows[0]['Mode at Modes!C5'])|$($rows[0]['Mode at Modes!D5'])" 'Wide mode|Long mode' 'every row of the results says what the headings read'
     $chk = @([CalcFlow.Csv]::ReadTable((Join-Path $work 'data/results/MT-1__s1.checks.csv')))
     Assert-Equal (@($chk | ForEach-Object { "$($_['Check'])=$($_['Mode'])" }) -join ' | ') 'Interaction ratios (C6)=Wide mode | Interaction ratios (D6)=Long mode'
-    $sum = [CalcFlow.Xlsx]::Read(@(Get-ChildItem -LiteralPath (Join-Path $work 'reports') -Filter 'Connection_Summary_*.xlsx')[0].FullName)
+    $sum = [CalcFlow.Xlsx]::Read(@(Get-ChildItem -LiteralPath (Join-Path $work 'reports') -Filter 'Design_Summary_*.xlsx')[0].FullName)
     $conn = @($sum.TableRows('tblSummaryConnections') | Where-Object { $_['Type'] -eq 'MT-1' })[0]
     Assert-Equal "$($conn['Governing Check'])|$($conn['Governing Mode'])" 'Interaction ratios (C6)|Wide mode'
 }
@@ -889,7 +889,7 @@ Test 'the models a project''s calcs write: Run calcs says which wait and the sum
     $pm = Join-Path $dir 'proj-plate-model'
     $wm = Join-Path $pm 'CalcFlow.xlsx'
     $models = Join-Path $pm 'FilledInCalcs/frame-demo/STD Models'
-    $row = { @([CalcFlow.Xlsx]::Read(@(Get-ChildItem -LiteralPath (Join-Path $pm 'calcflow/reports') -Filter 'Connection_Summary_*.xlsx' | Sort-Object LastWriteTime)[-1].FullName).TableRows('tblSummaryModels'))[0] }
+    $row = { @([CalcFlow.Xlsx]::Read(@(Get-ChildItem -LiteralPath (Join-Path $pm 'calcflow/reports') -Filter 'Design_Summary_*.xlsx' | Sort-Object LastWriteTime)[-1].FullName).TableRows('tblSummaryModels'))[0] }
     $said = { param($o, $like) @($o | Where-Object { $_ -like $like }).Count }
     # nothing is due, and the model still waits: said on every run
     $o = Invoke-CfCli calcs -Workbook $wm -Engine libreoffice
