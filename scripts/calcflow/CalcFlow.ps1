@@ -198,10 +198,42 @@ function Invoke-CfStaad($P, $Settings) {
     return $bad
 }
 
+# The largest plate results of each model whose results are there and ended well. They are read from the model's
+# .anl by the Pluto lib's plate reader (AnlPlateReader: the original plate parsers) and kept in
+# data\models\<model>.stress.csv; a model is read again only when its .anl is newer than that file.
+# A plate model whose results give no stress is a problem (the model waits: Next step); results with no shell
+# elements at all are a note, since a model that is no plate model has nothing to wait for.
+function Update-CfModelStress($P) {
+    $todo = @([CalcFlow.Models]::Build($P.Set, $P.Library, $P.Work, $P.Rev, $false) | Where-Object { [CalcFlow.Models]::StressDue($P.Work, $_) })
+    if ($todo.Count -eq 0) { return }
+    Write-Host ("stresses {0} model(s): reading the plate stresses of their results" -f $todo.Count)
+    $values = New-Object 'System.Collections.Generic.List[string[]]'
+    $problems = New-Object 'System.Collections.Generic.List[string]'
+    $notes = New-Object 'System.Collections.Generic.List[string]'
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    foreach ($m in $todo) {
+        $values.Clear(); $problems.Clear(); $notes.Clear()
+        try {
+            Import-PlutoLib
+            $r = [AnlPlateReader]::Read($m.Anl)
+            foreach ($x in $r.Largest) {
+                $values.Add([string[]]@($x.Quantity, $x.Value.ToString('R', $inv), $x.Unit, $x.Element.ToString($inv), $x.Joint.ToString($inv), $x.Face, $x.LoadCase.ToString($inv)))
+            }
+            foreach ($x in $r.Problems) { if ($r.PlateModel) { $problems.Add($x) } else { $notes.Add($x) } }
+            foreach ($x in $r.Notes) { $notes.Add($x) }
+        }
+        catch { $problems.Add("the file could not be read: $($_.Exception.Message)") }
+        [CalcFlow.Models]::WriteStress($P.Work, $m, $values, $problems, $notes)
+        foreach ($x in $problems) { Write-Host ("  {0}: {1}" -f $m.StdName, $x) -ForegroundColor Yellow }
+        foreach ($x in $notes) { Write-Host ("  {0}: {1}" -f $m.StdName, $x) }
+    }
+}
+
 function Write-CfSummary($P) {
     $regPath = if ($Register) { Get-CfFull $Register } else { $P.Set.Source('register') }
     if (-not $regPath -or -not (Test-Path -LiteralPath $regPath)) { Stop-CfArgs "No register to summarise against ($regPath): give -Register." }
     $reg = [CalcFlow.Register]::Load($regPath)
+    Update-CfModelStress $P
     $sum = [CalcFlow.Summary]::Build($P.Set, $P.Library, $reg, $P.Work, $P.Rev)
     $path = [CalcFlow.Summary]::Write($sum, (Join-Path $P.Work 'reports'), $P.Dir)
     Write-Host ("summary  {0}: {1} member ends -- {2} OK, {3} over the limit, {4} invalid, {5} failed, {6} not run, {7} gaps / blocked, {8} excluded" -f $path, $sum.Connections.Count,

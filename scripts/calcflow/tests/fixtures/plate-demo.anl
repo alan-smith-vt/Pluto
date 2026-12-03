@@ -1,0 +1,220 @@
+                                                                 PAGE NO.    1
+
+
+             ****************************************************        
+             *                                                  *        
+             *           STAAD.Pro                              *        
+             *           A FILE WRITTEN BY HAND FOR A TEST      *        
+             *                                                  *        
+             ****************************************************        
+
+
+     1. STAAD SPACE
+     2. START JOB INFORMATION
+     3. ENGINEER DATE 02-DEC-26
+     4. END JOB INFORMATION
+     5. INPUT WIDTH 79
+     6. UNIT INCHES KIP
+     7. JOINT COORDINATES
+     8. 1 0 0 0; 2 4 0 0; 3 8 0 0; 4 0 0 4; 5 4 0 4; 6 8 0 4; 7 12 0 0
+     9. ELEMENT INCIDENCES SHELL
+    10. 1 1 4 5 2; 2 2 5 6 3
+    11. 201 3 6 7
+    12. ELEMENT PROPERTY
+    13. 1 2 201 THICKNESS 0.75
+    14. DEFINE MATERIAL START
+    15. ISOTROPIC STEEL
+    16. E 29000
+    17. POISSON 0.3
+    18. END DEFINE MATERIAL
+    19. CONSTANTS
+    20. MATERIAL STEEL ALL
+    21. SUPPORTS
+    22. 1 4 7 PINNED
+    23. LOAD 1 LOADTYPE NONE TITLE DOWN
+    24. JOINT LOAD
+    25. 5 FY -10
+    26. LOAD 2 LOADTYPE NONE TITLE UP
+    27. JOINT LOAD
+    28. 5 FY 6
+    29. PERFORM ANALYSIS
+
+
+            P R O B L E M   S T A T I S T I C S
+            -----------------------------------
+
+     NUMBER OF JOINTS          7  NUMBER OF MEMBERS       0
+     NUMBER OF PLATES          3  NUMBER OF SOLIDS        0
+
+
+    30. PRINT ELEMENT STRESSES ALL
+
+
+   ELEMENT STRESSES    FORCE,LENGTH UNITS= KIP  INCH
+   ----------------
+
+          STRESS = FORCE/UNIT WIDTH/THICK, MOMENT = FORCE-LENGTH/UNIT WIDTH
+
+ ELEMENT  LOAD       SQX        SQY          MX          MY          MXY
+                     VONT       VONB         SX          SY          SXY
+                     TRESCAT    TRESCAB
+
+       1     1       0.10       0.05       0.500       0.300       0.050
+                     5.10       5.20        0.10        0.05        0.01
+                     5.50       5.60
+        TOP : SMAX=    5.30 SMIN=    1.10 TMAX=    2.10 ANGLE=  10.0
+        BOTT: SMAX=   -1.00 SMIN=   -5.40 TMAX=    2.20 ANGLE=  10.0
+             2       0.06       0.03      -0.300      -0.180      -0.030
+                     3.10       3.00       -0.06        0.03        0.01
+                     3.30       3.20
+        TOP : SMAX=    1.00 SMIN=   -3.20 TMAX=    2.10 ANGLE= -80.0
+        BOTT: SMAX=    3.10 SMIN=   -0.90 TMAX=    2.00 ANGLE= -80.0
+
+       2     1       0.20       0.10       0.800       1.200       0.070
+                     7.25       7.05        0.20        0.10        0.02
+                     7.90       7.70
+        TOP : SMAX=    7.40 SMIN=    2.20 TMAX=    2.60 ANGLE=  20.0
+        BOTT: SMAX=   -2.10 SMIN=   -7.20 TMAX=    2.55 ANGLE=  20.0
+             2       0.12       0.06      -0.480      -0.720      -0.040
+                     4.35       4.25       -0.12        0.06        0.01
+                     4.70       4.60
+        TOP : SMAX=    1.30 SMIN=   -4.40 TMAX=    2.85 ANGLE= -70.0
+        BOTT: SMAX=    4.30 SMIN=   -1.20 TMAX=    2.75 ANGLE= -70.0
+
+     201     1       0.30       0.15       0.600       0.400       0.090
+                     6.10       6.30        0.30        0.15        0.03
+                     6.60       6.80
+        TOP : SMAX=    6.20 SMIN=    1.50 TMAX=    2.35 ANGLE=  15.0
+        BOTT: SMAX=   -1.40 SMIN=   -6.40 TMAX=    2.50 ANGLE=  15.0
+             2       0.18       0.09      -0.360      -0.240      -0.050
+                     3.70       3.80       -0.18        0.09        0.02
+                     4.00       4.10
+        TOP : SMAX=    0.90 SMIN=   -3.70 TMAX=    2.30 ANGLE= -75.0
+        BOTT: SMAX=    3.80 SMIN=   -0.80 TMAX=    2.30 ANGLE= -75.0
+
+
+
+     STAAD SPACE                                              -- PAGE NO.    2
+
+
+    31. PRINT ELEMENT JOINT STRESSES LIST 1 201
+
+
+   ELEMENT STRESSES    FORCE,LENGTH UNITS= KIP  INCH
+   ----------------
+
+          STRESS = FORCE/UNIT WIDTH/THICK, MOMENT = FORCE-LENGTH/UNIT WIDTH
+
+ ELEMENT  LOAD       SQX        SQY          MX          MY          MXY
+                     VONT       VONB         SX          SY          SXY
+                     TRESCAT    TRESCAB
+
+       1     1       0.10       0.05       0.500       0.300       0.050
+                     5.10       5.20        0.10        0.05        0.01
+                     5.50       5.60
+        TOP : SMAX=    5.30 SMIN=    1.10 TMAX=    2.10 ANGLE=  10.0
+        BOTT: SMAX=   -1.00 SMIN=   -5.40 TMAX=    2.20 ANGLE=  10.0
+    JOINT            0.10       0.05       0.900       0.500       0.080
+       1             9.20       9.40        0.10        0.05        0.01
+        TOP : SMAX=    9.50 SMIN=    2.00 TMAX=    3.75 ANGLE=  12.0
+        BOTT: SMAX=   -1.90 SMIN=   -9.60 TMAX=    3.85 ANGLE=  12.0
+    JOINT            0.10       0.05       0.700       0.400       0.060
+       4             7.10       7.30        0.10        0.05        0.01
+        TOP : SMAX=    7.40 SMIN=    1.60 TMAX=    2.90 ANGLE=  11.0
+        BOTT: SMAX=   -1.50 SMIN=   -7.50 TMAX=    3.00 ANGLE=  11.0
+    JOINT            0.10       0.05      -1.850      -0.950       0.110
+       5            18.40      18.10        0.10        0.05        0.01
+        TOP : SMAX=   19.90 SMIN=    3.90 TMAX=    8.00 ANGLE=  14.0
+        BOTT: SMAX=   -3.80 SMIN=  -19.60 TMAX=    7.90 ANGLE=  14.0
+    JOINT            0.10       0.05       0.600       0.350       0.050
+       2             6.20       6.30        0.10        0.05        0.01
+        TOP : SMAX=    6.40 SMIN=    1.30 TMAX=    2.55 ANGLE=  10.0
+        BOTT: SMAX=   -1.20 SMIN=   -6.50 TMAX=    2.65 ANGLE=  10.0
+             2       0.06       0.03      -0.300      -0.180      -0.030
+                     3.10       3.00       -0.06        0.03        0.01
+                     3.30       3.20
+        TOP : SMAX=    1.00 SMIN=   -3.20 TMAX=    2.10 ANGLE= -80.0
+        BOTT: SMAX=    3.10 SMIN=   -0.90 TMAX=    2.00 ANGLE= -80.0
+    JOINT            0.06       0.03      -0.540      -0.300      -0.050
+       1             5.50       5.60       -0.06        0.03        0.01
+        TOP : SMAX=    1.20 SMIN=   -5.70 TMAX=    3.45 ANGLE= -78.0
+        BOTT: SMAX=    5.80 SMIN=   -1.10 TMAX=    3.45 ANGLE= -78.0
+    JOINT            0.06       0.03      -0.420      -0.240      -0.040
+       4             4.30       4.40       -0.06        0.03        0.01
+        TOP : SMAX=    0.90 SMIN=   -4.50 TMAX=    2.70 ANGLE= -79.0
+        BOTT: SMAX=    4.50 SMIN=   -0.90 TMAX=    2.70 ANGLE= -79.0
+    JOINT            0.06       0.03       1.110       0.570      -0.070
+       5            11.00      10.90       -0.06        0.03        0.01
+        TOP : SMAX=    2.30 SMIN=  -11.80 TMAX=    7.05 ANGLE= -76.0
+        BOTT: SMAX=   11.90 SMIN=   -2.30 TMAX=    7.10 ANGLE= -76.0
+    JOINT            0.06       0.03      -0.360      -0.210      -0.030
+       2             3.70       3.80       -0.06        0.03        0.01
+        TOP : SMAX=    0.80 SMIN=   -3.90 TMAX=    2.35 ANGLE= -80.0
+        BOTT: SMAX=    3.90 SMIN=   -0.70 TMAX=    2.30 ANGLE= -80.0
+
+     201     1       0.30       0.15       0.600       0.400       0.090
+                     6.10       6.30        0.30        0.15        0.03
+                     6.60       6.80
+        TOP : SMAX=    6.20 SMIN=    1.50 TMAX=    2.35 ANGLE=  15.0
+        BOTT: SMAX=   -1.40 SMIN=   -6.40 TMAX=    2.50 ANGLE=  15.0
+    JOINT            0.30       0.15       0.700       0.500       0.100
+       3             7.20       7.40        0.30        0.15        0.03
+        TOP : SMAX=    7.50 SMIN=    1.70 TMAX=    2.90 ANGLE=  16.0
+        BOTT: SMAX=   -1.60 SMIN=   -7.60 TMAX=    3.00 ANGLE=  16.0
+    JOINT            0.30       0.15       1.100       0.800       0.140
+       6            12.60      12.90        0.30        0.15        0.03
+        TOP : SMAX=   13.10 SMIN=    3.00 TMAX=    5.05 ANGLE=  18.0
+        BOTT: SMAX=   -2.90 SMIN=  -13.40 TMAX=    5.25 ANGLE=  18.0
+    JOINT            0.30       0.15       0.300       0.200       0.040
+       7             3.10       3.20        0.30        0.15        0.03
+        TOP : SMAX=    3.20 SMIN=    0.70 TMAX=    1.25 ANGLE=  13.0
+        BOTT: SMAX=   -0.60 SMIN=   -3.30 TMAX=    1.35 ANGLE=  13.0
+             2       0.18       0.09      -0.360      -0.240      -0.050
+                     3.70       3.80       -0.18        0.09        0.02
+                     4.00       4.10
+        TOP : SMAX=    0.90 SMIN=   -3.70 TMAX=    2.30 ANGLE= -75.0
+        BOTT: SMAX=    3.80 SMIN=   -0.80 TMAX=    2.30 ANGLE= -75.0
+    JOINT            0.18       0.09      -0.420      -0.300      -0.060
+       3             4.30       4.40       -0.18        0.09        0.02
+        TOP : SMAX=    1.00 SMIN=   -4.50 TMAX=    2.75 ANGLE= -74.0
+        BOTT: SMAX=    4.60 SMIN=   -0.90 TMAX=    2.75 ANGLE= -74.0
+    JOINT            0.18       0.09      -1.600      -1.100      -0.120
+       6            20.90      21.75       -0.18        0.09        0.02
+        TOP : SMAX=    4.10 SMIN=  -20.80 TMAX=   12.45 ANGLE= -72.0
+        BOTT: SMAX=    4.90 SMIN=  -22.30 TMAX=   13.60 ANGLE= -72.0
+    JOINT            0.18       0.09      -0.180      -0.120      -0.020
+       7             1.90       1.90       -0.18        0.09        0.02
+        TOP : SMAX=    0.40 SMIN=   -1.90 TMAX=    1.15 ANGLE= -77.0
+        BOTT: SMAX=    2.00 SMIN=   -0.40 TMAX=    1.20 ANGLE= -77.0
+
+
+
+    32. UNIT FEET KIP
+    33. PRINT ELEMENT STRESSES LIST 1
+
+
+   ELEMENT STRESSES    FORCE,LENGTH UNITS= KIP  FEET
+   ----------------
+
+          STRESS = FORCE/UNIT WIDTH/THICK, MOMENT = FORCE-LENGTH/UNIT WIDTH
+
+ ELEMENT  LOAD       SQX        SQY          MX          MY          MXY
+                     VONT       VONB         SX          SY          SXY
+                     TRESCAT    TRESCAB
+
+       1     1      14.40       7.20       0.500       0.300       0.050
+                   734.40     748.80       14.40        7.20        1.44
+                   792.00     806.40
+        TOP : SMAX=  763.20 SMIN=  158.40 TMAX=  302.40 ANGLE=  10.0
+        BOTT: SMAX= -144.00 SMIN= -777.60 TMAX=  316.80 ANGLE=  10.0
+             2       8.64       4.32      -0.300      -0.180      -0.250
+                   446.40     432.00       -8.64        4.32        1.44
+                   475.20     460.80
+        TOP : SMAX=  144.00 SMIN= -460.80 TMAX= 4320.00 ANGLE= -80.0
+        BOTT: SMAX=  446.40 SMIN= -129.60 TMAX=  288.00 ANGLE= -80.0
+
+
+    34. FINISH
+
+             *********** END OF THE STAAD.Pro RUN ***********         
+
