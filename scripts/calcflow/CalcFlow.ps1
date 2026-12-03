@@ -4,6 +4,14 @@
 
 .DESCRIPTION
   The front door (2026-11-24) is a workbook: its Start tab links to launchers that run the verbs for you.
+    all             every step that is due, in order, stopping where the engineer is needed (cs\Flow.cs has the
+                    rules): -Workbook <CalcFlow.xlsx>. The launcher "Run all.cmd" runs it.
+                    With "Frame workbook" on the Start tab (Pluto's frame workbook, the .xlsx the model is kept in):
+                    its .std is written when the workbook changed (scripts\frame\Build-Frame.ps1 -Std, a process of
+                    its own), checked for the prints CalcFlow reads, and analysed by STAAD when its results are
+                    missing or older. Without one it starts from the "Anl file" setting (or -Anl). Then post-process
+                    when the results are new, refresh when the model or the templates differ from the workbook,
+                    and calcs. It stops, with exit code 0, while no beam end has a connection: that is the engineer's.
     new             the engineer's workbook and its launchers, once: -Out <project folder> [-Anl <file>]
                     [-Templates <folder>] [-InputFill <colour>: the fill of the cells to fill in when it is not yellow]
                     -> CalcFlow.xlsx: Start (the steps as link cells, the settings), Model Config (one row per beam of
@@ -74,7 +82,7 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory, Position = 0)][ValidateSet('new', 'post-process', 'refresh', 'launchers', 'check', 'calcs', 'excel-check', 'map', 'harvest', 'library-new', 'library-export', 'register-new', 'plan', 'run', 'summary', 'staad')][string]$Verb,
+    [Parameter(Mandatory, Position = 0)][ValidateSet('all', 'new', 'post-process', 'refresh', 'launchers', 'check', 'calcs', 'excel-check', 'map', 'harvest', 'library-new', 'library-export', 'register-new', 'plan', 'run', 'summary', 'staad')][string]$Verb,
     [string[]]$Templates,
     [string]$Library,
     [string]$Harvest,
@@ -165,16 +173,37 @@ function Show-CfModels($Sum) {
     }
 }
 
-# STAAD on the models that are written and wait for it (Models.cs); the count of runs that did not end well.
-# Settings: the Start tab's, where the command line gave none (null: no workbook to read).
-function Invoke-CfStaad($P, $Settings) {
+# STAAD's engine and what follows the model's name: the command line, else the Start tab (Settings; null: no workbook
+# to read), else for the engine the environment variable the frame workbook's own Run STAAD launcher reads
+function Get-CfStaadChoice($Settings) {
     $prog = $StaadProgram
     $opts = $StaadOptions
     if ($Settings) {
         if (-not $prog -and $Settings.ContainsKey([CalcFlow.EngineerWorkbook]::StaadProgramSetting)) { $prog = $Settings[[CalcFlow.EngineerWorkbook]::StaadProgramSetting] }
         if (-not $opts -and $Settings.ContainsKey([CalcFlow.EngineerWorkbook]::StaadOptionsSetting)) { $opts = $Settings[[CalcFlow.EngineerWorkbook]::StaadOptionsSetting] }
     }
+    if (-not $prog) { $prog = [Environment]::GetEnvironmentVariable([CalcFlow.Flow]::StaadVariable) }
     if (-not $opts) { $opts = '/s' }
+    return [pscustomobject]@{ Program = "$prog".Trim(); Options = "$opts".Trim() }
+}
+
+function Show-CfNoEngine([string]$Program) {
+    if ($Program) { Write-Host "staad    STAAD's engine is not at '$Program' ('$([CalcFlow.EngineerWorkbook]::StaadProgramSetting)' on the Start tab, or the environment variable $([CalcFlow.Flow]::StaadVariable)): give the full path of $([CalcFlow.Staad]::Engine)" -ForegroundColor Red }
+    else { Write-Host "staad    STAAD's engine ($([CalcFlow.Staad]::Engine)) was not found under Program Files\Bentley\Engineering: give its full path as '$([CalcFlow.EngineerWorkbook]::StaadProgramSetting)' on the Start tab" -ForegroundColor Red }
+}
+
+# Run all: a line for each step, said before it is done (or that it is not due)
+function Write-CfAll([string]$Text, [string]$Color) {
+    Write-Host ''
+    if ($Color) { Write-Host "all      $Text" -ForegroundColor $Color } else { Write-Host "all      $Text" }
+}
+
+# STAAD on the models that are written and wait for it (Models.cs); the count of runs that did not end well.
+# Settings: the Start tab's, where the command line gave none (null: no workbook to read).
+function Invoke-CfStaad($P, $Settings) {
+    $choice = Get-CfStaadChoice $Settings
+    $prog = $choice.Program
+    $opts = $choice.Options
     $rows = [CalcFlow.Models]::Build($P.Set, $P.Library, $P.Work, $P.Rev, $true)
     if ($rows.Count -eq 0) { Write-Host "staad    no calc of this project writes a STAAD model ('Makes a model' on the Templates tab)"; return 0 }
     $todo = New-Object 'System.Collections.Generic.List[CalcFlow.ModelRow]'
@@ -182,8 +211,7 @@ function Invoke-CfStaad($P, $Settings) {
     if ($todo.Count -eq 0) { Write-Host 'staad    no model waits for STAAD: each is either not written yet, or has its results' -ForegroundColor Green; return 0 }
     $engine = [CalcFlow.Staad]::Find($prog)
     if (-not $engine) {
-        if ($prog) { Write-Host "staad    STAAD's engine is not at '$prog' ('$([CalcFlow.EngineerWorkbook]::StaadProgramSetting)' on the Start tab): give the full path of $([CalcFlow.Staad]::Engine)" -ForegroundColor Red }
-        else { Write-Host "staad    STAAD's engine ($([CalcFlow.Staad]::Engine)) was not found under Program Files\Bentley\Engineering: give its full path as '$([CalcFlow.EngineerWorkbook]::StaadProgramSetting)' on the Start tab" -ForegroundColor Red }
+        Show-CfNoEngine $prog
         Write-Host ("         {0} model(s) wait for STAAD" -f $todo.Count) -ForegroundColor Red
         return $todo.Count
     }
@@ -373,11 +401,15 @@ function Get-CfTemplatesDir([string]$Wb) {
 
 # what changed since the workbook was set up (a template added or changed, beams or load cases new in the model):
 # said as notes that end with what to do. Returns how many.
-function Show-CfDrift([string]$Wb, $Pkg) {
+function Get-CfDrift([string]$Wb, $Pkg) {
     $tdir = Get-CfTemplatesDir $Wb
     $files = $null
     if ($tdir -and (Test-Path -LiteralPath $tdir -PathType Container)) { $files = [string[]](Get-CfTemplateFiles @($tdir)) }
-    $notes = @([CalcFlow.ProjectBook]::Drift($Wb, $Pkg, $tdir, $files))
+    return , @([CalcFlow.ProjectBook]::Drift($Wb, $Pkg, $tdir, $files))
+}
+
+function Show-CfDrift([string]$Wb, $Pkg) {
+    $notes = Get-CfDrift $Wb $Pkg
     foreach ($n in $notes) { Write-Host "[note ] $n" -ForegroundColor Yellow }
     if ($notes.Count -gt 0) { Write-Host '         Start tab, "Refresh config" brings the workbook up to date and keeps what you have filled in.' -ForegroundColor Yellow }
     return $notes.Count
@@ -425,6 +457,181 @@ function Invoke-CfCheck([string]$Wb) {
 }
 
 switch ($Verb) {
+    'all' {
+        Need 'Workbook' $Workbook
+        $wb = Get-CfFull $Workbook
+        if (-not (Test-Path -LiteralPath $wb)) { Stop-CfArgs "No such workbook: $wb" }
+        $dir = Split-Path -Parent $wb
+        Assert-CfOutsideRepo $dir
+        $exe = (Get-Process -Id $PID).Path
+        $set = [CalcFlow.EngineerWorkbook]::Settings($wb)
+        $frameKey = [CalcFlow.EngineerWorkbook]::FrameSetting
+        $anlKey = [CalcFlow.EngineerWorkbook]::AnlSetting
+        $frame = ''
+        if ($set.ContainsKey($frameKey)) { $frame = "$($set[$frameKey])".Trim() }
+        $anlPath = ''
+        if ($frame) {
+            $fwb = $frame
+            if (-not [IO.Path]::IsPathRooted($fwb)) { $fwb = Join-Path $dir $fwb }
+            if (-not (Test-Path -LiteralPath $fwb -PathType Leaf)) { Stop-CfArgs "The frame workbook is not there: $fwb (Start tab, `"$frameKey`")." }
+            $fname = [IO.Path]::GetFileName($fwb)
+            $base = [CalcFlow.Flow]::FrameBase($fwb)
+            $std = $base + '.std'
+            $stdName = [IO.Path]::GetFileName($std)
+            if ([CalcFlow.SharedFile]::IsLocked($fwb)) { Write-Host ("[note ] {0} is open in Excel: the model is read as it was last saved." -f $fname) -ForegroundColor Yellow }
+
+            # ---- the STAAD model, written by the frame workbook's own runner when the workbook changed
+            $why = [CalcFlow.Flow]::StdDue($fwb, $base)
+            if ($why) {
+                Write-CfAll ("the STAAD model: writing {0} from {1} ({2})" -f $stdName, $fname, $why) 'Cyan'
+                $runner = Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'frame') 'Build-Frame.ps1'
+                # (its report only: redirected, it is plain lines. Its error stream is left to the console, as Windows
+                # PowerShell 5.1 turns a redirected error line of a program into an error of this script)
+                $o = & $exe -NoProfile -ExecutionPolicy Bypass -File $runner -In $fwb -Out $base -Std
+                $code = $LASTEXITCODE
+                foreach ($l in @($o)) {
+                    $line = "$l"
+                    if (-not $line.Trim() -or $line -match '^\[(step|load)\s*\]' -or $line -like 'RESULT *') { continue }
+                    Write-Host "  $line"
+                }
+                if ($code -ne 0) {
+                    Write-CfAll ("stopped: {0} was not written. The lines above name what the frame workbook has to change." -f $stdName) 'Red'
+                    if ($why -like 'it was changed*') { Write-Host ("         {0} was edited outside the frame workbook (STAAD.Pro saves its edits into it). To have it written again from the workbook, move or delete it first: its edits are not in the workbook." -f $std) -ForegroundColor Red }
+                    Write-Host '         Then run Run all again.'
+                    exit 1
+                }
+            }
+            else { Write-CfAll ("the STAAD model: {0} is {1}'s, as it was written" -f $stdName, $fname) }
+
+            # ---- what it prints: a model whose results would not hold what is read is not run
+            $missing = @([CalcFlow.Flow]::Missing([CalcFlow.Flow]::Prints($std), [CalcFlow.ProjectBook]::TakesReactions($wb)))
+            if ($missing.Count -gt 0) {
+                Write-CfAll ("stopped: the results of {0} would not hold what CalcFlow reads. STAAD was not run." -f $stdName) 'Red'
+                foreach ($m in $missing) { Write-Host "[fix  ] $m" -ForegroundColor Red }
+                Write-Host ("         Save {0}, then run Run all again." -f $fname)
+                exit 1
+            }
+
+            # ---- STAAD, when the results are missing or older than the model
+            $why = [CalcFlow.Flow]::StaadDue($std)
+            if ($why) {
+                $choice = Get-CfStaadChoice $set
+                # (not $engine: that is the -Engine option of this script, which takes three words only)
+                $staadExe = [CalcFlow.Staad]::Find($choice.Program)
+                if (-not $staadExe) {
+                    Write-CfAll ("stopped: STAAD is to run on {0} ({1}), and its engine was not found." -f $stdName, $why) 'Red'
+                    Show-CfNoEngine $choice.Program
+                    Write-Host ("         Or run {0} in STAAD.Pro yourself; then run Run all again." -f $std)
+                    exit 1
+                }
+                Write-CfAll ("STAAD: analysing {0} ({1}): ""{2}"" STAAD ""{0}"" {3}" -f $stdName, $why, $staadExe, $choice.Options) 'Cyan'
+                $rows = New-Object 'System.Collections.Generic.List[CalcFlow.ModelRow]'
+                $row = New-Object CalcFlow.ModelRow
+                $row.Std = $std; $row.StdName = $stdName
+                $rows.Add($row)
+                $r = ([CalcFlow.Staad]::Run($staadExe, $choice.Options, $rows, $StaadSeconds, $null))[0]
+                $how = $r.Message
+                if (-not $how.StartsWith('STAAD')) { $how = "STAAD $how" }
+                if (-not $r.Ok) {
+                    Write-CfAll ("stopped: {0} ({1:0} s)." -f $how, $r.Seconds) 'Red'
+                    if ($row.Anl) { Write-Host ("         See {0}: its lines of stars with ERROR say what STAAD stopped on." -f $row.Anl) -ForegroundColor Red }
+                    Write-Host ("         Fix the model in {0}, save, then run Run all again." -f $fname)
+                    exit 1
+                }
+                Write-Host ("  {0} ({1:0} s)" -f $how, $r.Seconds) -ForegroundColor Green
+            }
+            else {
+                $v = [CalcFlow.Staad]::Verdict([CalcFlow.Flow]::AnlOf($std))
+                if (-not $v.Ok) {
+                    Write-CfAll ("stopped: the results of {0} did not end well: {1}." -f $stdName, $v.Text) 'Red'
+                    Write-Host ("         See {0}: its lines of stars with ERROR say what STAAD stopped on." -f [CalcFlow.Flow]::AnlOf($std)) -ForegroundColor Red
+                    Write-Host ("         Fix the model in {0}, save, then run Run all again." -f $fname)
+                    exit 1
+                }
+                Write-CfAll ("STAAD: {0} has its results, not older than it ({1})" -f $stdName, $v.Text)
+            }
+            $anlPath = [CalcFlow.Flow]::AnlOf($std)
+        }
+        else {
+            if ($Anl) { $anlPath = Get-CfFull $Anl }
+            elseif ($set.ContainsKey($anlKey) -and "$($set[$anlKey])".Trim()) {
+                $anlPath = "$($set[$anlKey])".Trim()
+                if (-not [IO.Path]::IsPathRooted($anlPath)) { $anlPath = Join-Path $dir $anlPath }
+            }
+            if (-not $anlPath) { Stop-CfArgs "Run all has no model to start from: on the Start tab give `"$frameKey`" (the frame workbook the model is kept in) or `"$anlKey`" (a STAAD .anl), save, and run it again." }
+            if (-not (Test-Path -LiteralPath $anlPath -PathType Leaf)) { Stop-CfArgs "No such .anl: $anlPath (Start tab, `"$anlKey`")." }
+            Write-CfAll ("the model: no frame workbook is named on the Start tab; starting from {0}" -f $anlPath)
+        }
+
+        # ---- the results read, when they are new
+        $anlName = [IO.Path]::GetFileName($anlPath)
+        $why = [CalcFlow.Flow]::ReadDue($dir, $anlPath)
+        $readNow = [bool]$why
+        if ($why) {
+            Write-CfAll ("the results: reading {0} ({1})" -f $anlName, $why) 'Cyan'
+            & $exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath post-process -Workbook $wb -Anl $anlPath -NoOpen
+            if ($LASTEXITCODE -ne 0) {
+                Write-CfAll ("stopped: {0} could not be read. The lines above say why; fix the model, then run Run all again." -f $anlName) 'Red'
+                exit 1
+            }
+        }
+        else { Write-CfAll ("the results: {0} is the one read last, unchanged" -f $anlName) }
+
+        # ---- the workbook brought up to date, when the model or the templates differ from it
+        $pkg = Get-CfCurrentPackage $dir
+        $notes = Get-CfDrift $wb $pkg
+        $left = [CalcFlow.Flow]::Left($dir)
+        $fresh = @($notes | Where-Object { -not $left.Contains("$_".Trim()) })
+        # (a refresh has Excel close the workbook: the run opens it again where it ends)
+        $refreshed = $false
+        $reopen = { if ($refreshed -and -not $NoOpen -and (Test-CfWindows) -and [Environment]::UserInteractive) { Invoke-Item -LiteralPath $wb } }
+        if ($fresh.Count -gt 0) {
+            Write-CfAll ("the workbook: Refresh config ({0} thing(s) changed since it was set up)" -f $notes.Count) 'Cyan'
+            # (the reading of the results has just listed them)
+            if (-not $readNow) { foreach ($n in $notes) { Write-Host "[note ] $n" -ForegroundColor Yellow } }
+            & $exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath refresh -Workbook $wb -NoOpen
+            if ($LASTEXITCODE -ne 0) {
+                Write-CfAll 'stopped: the workbook was not refreshed (the lines above say why). Then run Run all again.' 'Red'
+                exit 1
+            }
+            $refreshed = $true
+            $after = Get-CfDrift $wb $pkg
+            [CalcFlow.Flow]::Leave($dir, [string[]]@($after))
+            foreach ($n in $after) { Write-Host "[note ] the refresh did not settle: $n" -ForegroundColor Yellow }
+        }
+        else {
+            if ($notes.Count -eq 0) { [CalcFlow.Flow]::Leave($dir, $null); Write-CfAll 'the workbook: it holds the model and the templates as they are' }
+            else {
+                Write-CfAll ("the workbook: not refreshed again for {0} thing(s) the last refresh did not settle" -f $notes.Count)
+                foreach ($n in $notes) { Write-Host "[note ] $n" -ForegroundColor Yellow }
+            }
+        }
+
+        # ---- the engineer's part: a connection at the beam ends
+        $ends = [CalcFlow.ProjectBook]::MarkedEnds($wb)
+        if ($ends -eq 0) {
+            Write-CfAll 'waits for you: no beam end has a connection yet.' 'Yellow'
+            Write-Host ("         In {0}: name your connections on Connection Lib and fill in their rows on the template tabs," -f [IO.Path]::GetFileName($wb))
+            Write-Host '         choose one at the beam ends on Model Config (Connection I, Connection J), and mark the load cases on Load Cases.'
+            Write-Host '         Save, then run Run all again: it carries on from here.'
+            if (-not $NoOpen -and (Test-CfWindows) -and [Environment]::UserInteractive) { Invoke-Item -LiteralPath $wb }
+            exit 0
+        }
+
+        # ---- check, the calcs, the models' STAAD when it is Automatic, the summary
+        Write-CfAll ("the calcs: Check, then Run calcs ({0} beam end(s) have a connection)" -f $ends) 'Cyan'
+        $pass = @()
+        if ($PSBoundParameters.ContainsKey('RunStaad')) { $pass += @('-RunStaad', $RunStaad) }
+        if ($StaadProgram) { $pass += @('-StaadProgram', $StaadProgram) }
+        if ($StaadOptions) { $pass += @('-StaadOptions', $StaadOptions) }
+        if ($PSBoundParameters.ContainsKey('StaadSeconds')) { $pass += @('-StaadSeconds', "$StaadSeconds") }
+        & $exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath calcs -Workbook $wb -Engine $Engine @pass
+        $code = $LASTEXITCODE
+        if ($code -eq 0) { Write-CfAll 'done: every step that was due is done. The summary is in calcflow\reports.' 'Green' }
+        else { Write-CfAll 'stopped: the lines above say what to fix. Then run Run all again.' 'Red' }
+        & $reopen
+        exit $code
+    }
     'new' {
         Need 'Out' $Out
         $folder = Get-CfFull $Out

@@ -17,7 +17,8 @@ Test 'new: the workbook (Start tab, a link cell to the launcher, the settings ta
     Assert-Match $text "`r`npause`r`n$"
     Assert-True ($text.IndexOf('powershell.exe" -NoProfile -ExecutionPolicy Bypass -File') -gt 0) 'runs Windows PowerShell'
     $b = [CalcFlow.TemplateBook]::Open($wbPath)
-    $link = $b.Sheet('Start').Get(5, 1)
+    # (the row under Run all and the first step, which is done in STAAD)
+    $link = $b.Sheet('Start').Get(6, 1)
     Assert-Match $link.Formula '^HYPERLINK\("Post-process ANL\.cmd",".*Post-process \.ANL"\)$'
     Assert-Match $link.Value 'Post-process \.ANL$' 'the link shows its label before Excel calculates'
     $set = [CalcFlow.EngineerWorkbook]::Settings($wbPath)
