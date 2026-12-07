@@ -1910,7 +1910,7 @@ public static class StdToFrame
             if ((want == 4 && v.Count != 2) || (want == -1 && v.Count != 1 && v.Count != 3) || (want == -2 && v.Count != 2 && v.Count != 4)) { Refuse(what + " (its numbers)"); return; }
             double clear = m.L - m.ZoneI - m.ZoneJ;
             // on the clear length, to the digits the distance is written with; a hair past its end taken as the end. Past
-            // the far end that is the member's length rounded as the engineer typed it (2.33 on a member 2.3333 long): within
+            // the far end that is the member's length rounded as the engineer typed it (2.67 on a member 2.6667 long): within
             // half a unit of its last digit and half a percent of the length; such a load is said (onto)
             Func<double, double> slack = d => 1e-9 * m.L + Math.Min(HalfUnit(d), 1e-5 * m.L);
             Func<double, bool> inside = d => d >= -slack(d) && d <= clear + 1e-9 * m.L + Math.Min(HalfUnit(d), 0.005 * m.L);
