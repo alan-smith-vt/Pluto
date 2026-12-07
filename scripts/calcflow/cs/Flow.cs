@@ -9,7 +9,8 @@ using System.Text.RegularExpressions;
 // are here, as plain functions on files, so that they are tested without STAAD or Excel:
 //
 //   FrameBase   where the frame workbook's outputs go: beside it, under the name its own launchers write them
-//   FrameWorkbooks   the frame workbooks of a folder (Setup takes the one that is there, or makes a blank one)
+//   FrameWorkbooks   the frame workbooks of a folder (Setup takes the one that is there, or writes one from the
+//                    folder's STAAD model: StdModels)
 //   StdDue      the STAAD model (.std) is to be written again from the frame workbook, and why ("": it is not)
 //   Prints      what a .std prints after its analysis; Missing: the rows to add for what CalcFlow reads
 //   StaadDue    the model has no results, or older ones
@@ -70,6 +71,17 @@ namespace CalcFlow
                 if (n.StartsWith(Path.GetFileNameWithoutExtension(ModelData.FileName), StringComparison.OrdinalIgnoreCase)) continue;
                 if (IsFrameWorkbook(f)) list.Add(f);
             }
+            return list;
+        }
+
+        // the STAAD models (.std) of a folder, by name: where no frame workbook is there yet, Setup writes one from the
+        // project's model
+        public static List<string> StdModels(string folder)
+        {
+            var list = new List<string>();
+            if (!Directory.Exists(folder)) return list;
+            foreach (string f in Directory.GetFiles(folder).OrderBy(x => Path.GetFileName(x), StringComparer.OrdinalIgnoreCase))
+                if (string.Equals(Path.GetExtension(f), ".std", StringComparison.OrdinalIgnoreCase)) list.Add(f);
             return list;
         }
 

@@ -209,9 +209,10 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   writes no plate model: a run that leaves models waiting now says so, in place of "done".
 - **The master workbook and `Setup.cmd` (2026-12-07, increment 2):** `CalcFlow.ps1 master` makes a `CalcFlow.xlsx`
   with no model in a central folder, for what every project shares (templates, marks and their inputs, settings),
-  and `Setup.cmd` beside it. Copied into a project's folder, `Setup.cmd` gives it its frame workbook (the one there,
-  or a blank one named after the folder), a copy of the master with `Frame workbook` set, and every launcher; it
-  writes over nothing ("The master workbook and Setup.cmd" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]]).
+  and `Setup.cmd` beside it; `master -From <a project's CalcFlow.xlsx>` makes it from a workbook that is already
+  set up, without its model. Copied into a project's folder, `Setup.cmd` gives it its frame workbook (the one there,
+  or one written from the `.std` that is there), a copy of the master with `Frame workbook` set, and every launcher;
+  it writes over nothing ("The master workbook and Setup.cmd" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]]).
   **Not yet run on the user's machine.** Not built: the plate model's `.std` written through the template's macro
   (increment 3).
 - **Two classes run STAAD:** `StaadEngine` (`scripts/arms`, for the frame workbook's own launcher) and CalcFlow's

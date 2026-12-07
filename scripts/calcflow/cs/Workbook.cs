@@ -101,6 +101,37 @@ namespace CalcFlow
             return wb;
         }
 
+        // The master made from a project's workbook: everything set up in it that does not depend on a model (the
+        // Templates and Outputs tabs, the marks and their inputs, the sign maps, the settings), without the project's
+        // model (ProjectBook.Sheets, withoutModel) and with no frame workbook or .anl named. The project's workbook is
+        // read as it was last saved and is not changed. harvest: the templates as they are now (null: the template tabs
+        // as the project has them). notes: what is left behind, and what a refresh would say.
+        public static string[] MasterFrom(string source, string dir, string script, HarvestResult harvest, string templatesDir, List<string> notes)
+        {
+            Directory.CreateDirectory(dir);
+            string wb = Path.Combine(dir, FileName);
+            if (File.Exists(wb)) throw new Exception(wb + " exists: the master is yours once written and is never overwritten.");
+            XWorkbook old = Xlsx.Read(source, 2048);
+            Dictionary<string, string> settings = Settings(source);
+            settings[FrameSetting] = "";
+            settings[AnlSetting] = "";
+            if (!string.IsNullOrEmpty(templatesDir)) settings[TemplatesSetting] = templatesDir;
+            List<XOutSheet> tabs = ProjectBook.Sheets(null, harvest, old, templatesDir ?? "", notes, true);
+            Progress.End("tabs");
+            bool models = tabs.Any(x => x.Name == ProjectBook.ModelsTab);
+            var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models) };
+            sheets.AddRange(tabs);
+            var mine = new HashSet<string>(sheets.Select(s => s.Name), StringComparer.OrdinalIgnoreCase);
+            foreach (XSheet s in old.Sheets)
+                if (!mine.Contains(s.Name) && !ProjectBook.WasRenamed(s.Name) && !string.Equals(s.Name, ProjectBook.ModelsTab, StringComparison.OrdinalIgnoreCase) && !string.Equals(s.Name, ProjectBook.ListsTab, StringComparison.OrdinalIgnoreCase)) notes.Add("tab '" + s.Name + "' is not one of CalcFlow's, or belongs to the project's model: it is not in the master");
+            Progress.Begin("write", "Writing the workbook", sheets.Count);
+            XlsxWriter.Write(wb, sheets, null);
+            Progress.End("write");
+            var files = new List<string> { wb };
+            files.AddRange(WriteLaunchers(dir, script, models));
+            return files.ToArray();
+        }
+
         // Setup.cmd beside the master: copied into a project's folder and double-clicked there, it sets the folder up
         // (CalcFlow.ps1 setup) from this master and, where no master is there, this templates folder.
         public static string WriteSetup(string dir, string script, string master, string templatesDir)
@@ -110,7 +141,7 @@ namespace CalcFlow
             sb.Append("rem CalcFlow: sets the folder this file is in up as a project. Written beside the master workbook\n");
             sb.Append("rem (CalcFlow.ps1 master): copy it into a project's folder and double-click it there.\n");
             sb.Append("title CalcFlow - Setup\n");
-            sb.Append("echo " + Echo("Sets this folder up as a project: the frame workbook (a blank one when there is none here),") + "\n");
+            sb.Append("echo " + Echo("Sets this folder up as a project: the frame workbook (written from the STAAD model, the .std, that is here),") + "\n");
             sb.Append("echo " + Echo(FileName + " as a copy of the master, and every launcher. Nothing that is here already is written over.") + "\n");
             sb.Append("echo.\n");
             sb.Append("\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -ExecutionPolicy Bypass -File \"" + Bat(script) +
