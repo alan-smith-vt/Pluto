@@ -620,6 +620,65 @@ written with a notice: plates (element formulation, large on coarse meshes) and 
 >   STAAD gives the same results for a model and for its rewriting is for the engineer's run (support reactions of
 >   the dated copy against the new file).
 
+> [!info]- The comments of a model, and its job information, come back (2026-12-07)
+> A `.std` written from the frame workbook is the tool's own writing of the model, and every comment of the original
+> was dropped, with the job information block. On the engineer's word (the workbook is the editor of a model made in
+> STAAD, and writes over the model's own file) each comment travels with the item whose command it stood before,
+> unseen in the workbook, and is written back above that item's line, as it was: its own text, however long, never
+> reworded or wrapped.
+>
+> | The comment stood before | It travels with | It comes back |
+> |---|---|---|
+> | the first block of the file (everything before `UNIT`) | the model | at the top, after `STAAD SPACE` and the job information, before the tool's own header |
+> | the job information lines | the model | as `START JOB INFORMATION ... END JOB INFORMATION`, as they were |
+> | a joint's line | the first joint on it | above its line in `JOINT COORDINATES` |
+> | a member's line | that member | above its line in `MEMBER INCIDENCES` |
+> | a property line | the first member of its list | above the property line that member is on, over the tool's `SAP section` line |
+> | a material (its `ISOTROPIC` line, or a line in it) | the material | above its `ISOTROPIC` line |
+> | a support line | the first joint of its list | above that joint's support line |
+> | a `CONSTANTS`, offset or release line | the first member of its list | above the line of that block that member is on |
+> | a load's heading | its pattern (a case with no loads of its own: the case) | above its reference load, `LOAD Rn` (the case: `LOAD n`) |
+> | a block heading in a load (`MEMBER LOAD`, `JOINT LOAD`, `SELFWEIGHT` ...) | the load's pattern | above that heading in the same load |
+> | a load line | the first member or joint of the line, in that load | above that member's or joint's line in that load |
+> | a load combination | the combination | above its `LOAD COMBINATION` line |
+> | another block's heading (`MEMBER PROPERTY`, `SUPPORTS`, `PERFORM ANALYSIS`, `FINISH` ...) | the model, by the heading | above the first such heading |
+> | a command after the analysis | the model, by the command's words and which of them it is | above the same command, where the tool writes it again |
+> | the end of the file | the model | after `FINISH` |
+>
+> - **Not written again, not dropped.** A comment whose line the tool does not write (a load of nothing, a support
+>   that restrains nothing) goes to the head of its block; one before a command after the analysis that is not
+>   written again goes right after the analysis; one before a heading the file no longer has goes above `FINISH`.
+> - **How it is read** (`StaadInput`, `scripts/lib/readers/ANLReader.cs`): every command keeps its comment lines as
+>   written (`StaadCommand.Raw`). The ones after a section's last command stand before the next section's own
+>   command, and are handed to it: they were lost before. `StaadInput.Notes` holds each comment with its command, the
+>   load it is in and, for a command after the analysis, which of the file's commands of those words it is.
+>   `StaadInput.Top` is the opening block: what stands before the tool's own header, which starts "Written by Pluto".
+> - **How it is held** (`StdToFrame.NotesIn`; `StaadCarry.Comments` in `FrameStd.cs`): tables of Pluto's own,
+>   `PLUTO STAAD COMMENTS - JOINT | FRAME | MATERIAL | PATTERN | CASE | COMBO`, whose rows are their item's own
+>   (`FrameS2k.OwnerOf`): renamed and deleted with it. `PLUTO STAAD COMMENTS` holds the model's own (`top`, `job`,
+>   `before <SECTION>`, `after <n> <COMMAND>`, `end`). Each row has where the comment stood (`At`), its order in the
+>   file (`Line`) and its text, a double quote written `%22`. They go through the workbook in its hidden base,
+>   unseen, and a SAP export leaves them out with the model's other STAAD tables.
+> - **How it is written** (`FrameStd.Emit`): the writer marks each item's line as it writes it (`MarkAt`), and
+>   `PlaceKept` then puts the comments in above the marked lines, the headings and the commands after the analysis.
+> - **The tool's own comments are not taken for the engineer's** when a file it wrote is read again: its header, a
+>   `SAP section` line (which runs to the command), the shear center banner. So nothing doubles: the written file,
+>   read and written again, is the same file.
+> - **Limits.**
+>   - Placement follows the tool's order: members sharing a section are on one property line, and their comments
+>     stack above it; joint loads on one joint are summed into one line.
+>   - A comment before a line of no one member (`MATERIAL STEEL ALL`) goes with its block's heading.
+>   - An item deleted in the workbook takes its comments with it; a new one has none. Comments are edited in the
+>     `.std`.
+>   - A material no member uses is not in the model, and its comments go with it.
+>   - Plates, groups, envelopes and truss members: their comments go to their block's heading.
+>   - A merge from a SAP file (`-Merge` with an `.s2k`) does not carry them, and says so.
+>   - Characters outside plain ASCII come back as the reader read them (the file is read as UTF-8).
+> - **Seen while testing, not changed:** a file the tool wrote whose prints are all among its own default prints
+>   is read as having none of its own, so the next writing has all the defaults, and the read-back check says the
+>   model is not the file's. It was so before this change.
+> - **Not run in STAAD:** whether STAAD takes a comment at every one of these places.
+
 > [!info]- Merging: SAP's or STAAD's file back into the master (`-Merge`, 2026-11-24)
 > The frame workbook is the master. SAP and STAAD each hold only part of it, so a file one of them saved, read on its
 > own, loses the other's part:
