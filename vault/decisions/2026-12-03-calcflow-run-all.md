@@ -45,8 +45,8 @@ Each step runs only when it is due. The run stops at the first step that needs t
 | 2 | Check what the `.std` prints | always | no member forces (or no support reactions while a template in use takes them): the rows to add are named |
 | 3 | Run STAAD on the frame | its `.anl` is missing or older than the `.std` | STAAD is not found, writes no results, or ends with errors |
 | 4 | Read the `.anl` (`post-process`) | it is not the one read last | the reader lists errors |
-| 5 | Refresh config | the model or the templates differ from the workbook | Excel has `CalcFlow.xlsx` open for longer than the wait |
-| 6 | The engineer's part | no beam end has a mark | always, with exit code 0 |
+| 5 | Refresh config | the model or the templates differ from the workbook, or what was chosen in it needs a refresh: a mark whose template has no tab, a column typed per beam end with no column, a beam end that calls a mark and has no row on the tab of beam ends (2026-12-07) | Excel has `CalcFlow.xlsx` open for longer than the wait |
+| 6 | The engineer's part | no beam end has a mark; or this run's refresh listed beam ends whose cells typed per beam end are blank (2026-12-07) | always, with exit code 0. For the listed beam ends once: the next run goes on with what is there |
 | 7 | Check, then Run calcs | as before | as before |
 | 8 | Write the plate `.std` files | `Write models` = Automatic and a model is missing or out of date | a macro could not be run: the manual step is named |
 | 9 | Run STAAD on the plates | `Run STAAD` = Automatic | as before |

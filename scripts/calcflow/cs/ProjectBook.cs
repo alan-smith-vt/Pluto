@@ -1561,7 +1561,66 @@ namespace CalcFlow
                     else if (given.Any(g => !held.Contains(g[0] + "!" + g[1]))) notes.Add("template " + name + ": its 'Result cells' are not on the " + OutputsTab + " tab yet");
                 }
             }
+            // what the engineer chose in the workbook that a refresh has to follow (the check answers each of these with
+            // "run Refresh config"): a mark of a template that has no tab yet; a column typed per beam end that the
+            // template's tab of beam ends does not hold; a beam end that calls a mark and has no row on that tab
+            List<Dictionary<string, string>> lib = OldTab(wb, ConnectionLib), config = OldTab(wb, ModelConfig);
+            var cellOf = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var c in cellRows) cellOf[V(c, "Template") + "\n" + V(c, "Column")] = c;
+            foreach (var t in templates)
+            {
+                string name = V(t, "Template");
+                if (name.Length == 0) continue;
+                var marks = new HashSet<string>(lib.Where(x => Same(V(x, "Template"), name)).Select(x => V(x, "Connection")).Where(x => x.Length > 0), StringComparer.OrdinalIgnoreCase);
+                if (marks.Count == 0) continue;
+                XSheet s = wb.Sheet(name);
+                if (s == null) { notes.Add("template " + name + " is used by a connection on " + ConnectionLib + " and has no tab yet"); continue; }
+                string[] tabFields, tabUnits, tabCols;
+                int[] tabAt;
+                TabTable(s, t, name, cellOf, new ExpandResult(), out tabFields, out tabUnits, out tabCols, out tabAt);
+                List<string> perEnd = TypedFields(tabFields != null ? string.Join(", ", tabFields) : V(t, "Load table columns"));
+                if (perEnd.Count == 0) continue;
+                string tab = V(t, "Beam ends tab");
+                XSheet es = tab.Length == 0 ? null : wb.Sheet(tab);
+                if (es == null) { notes.Add("template " + name + " has columns typed per beam end (" + string.Join(", ", perEnd.ToArray()) + ") and no tab of beam ends yet"); continue; }
+                var heads = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int c = 0; es.Text(1, c).Trim().Length > 0; c++) heads.Add(es.Text(1, c).Trim());
+                var lacking = perEnd.Where(f => !heads.Contains(f)).ToList();
+                if (lacking.Count > 0) notes.Add(tab + ": no column yet for " + string.Join(", ", lacking.Select(f => "'" + f + "'").ToArray()) + ", typed per beam end");
+                var listed = new HashSet<string>(OldTab(wb, tab).Select(r => V(r, "Beam").Trim() + "|" + (V(r, "End").Trim().ToUpperInvariant() == "J" ? "J" : "I")));
+                var missing = new List<string>();
+                foreach (var b in config)
+                    foreach (string e in new[] { "I", "J" })
+                        if (V(b, "Beam ID").Trim().Length > 0 && marks.Contains(V(b, "Connection " + e)) && !listed.Contains(V(b, "Beam ID").Trim() + "|" + e))
+                            missing.Add(V(b, "Beam ID").Trim() + " " + e);
+                if (missing.Count > 0)
+                    notes.Add(tab + ": " + missing.Count + " beam end(s) that call a connection of this template have no row yet: " + string.Join(", ", missing.Take(15).ToArray()) + (missing.Count > 15 ? " ..." : ""));
+            }
             return notes;
+        }
+
+        // The cells typed per beam end that are still blank, on every template's tab of beam ends: "tab|beam|end|column".
+        // Run all compares the list before and after its refresh: what is new was listed by that refresh, and the
+        // engineer has not had a chance to fill it in.
+        public static List<string> BlankEndCells(string workbook)
+        {
+            var blank = new List<string>();
+            XWorkbook wb = Xlsx.Read(workbook, 64);
+            if (wb.Sheet(TemplatesTab) == null) return blank;
+            foreach (string tab in OldTab(wb, TemplatesTab).Select(t => V(t, "Beam ends tab")).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                XSheet es = wb.Sheet(tab);
+                if (es == null) continue;
+                var cols = new List<string>();
+                for (int c = 0; es.Text(1, c).Trim().Length > 0; c++) cols.Add(es.Text(1, c).Trim());
+                foreach (var r in OldTab(wb, tab))
+                {
+                    if (V(r, "Beam").Trim().Length == 0) continue;
+                    foreach (string f in cols.Where(x => !EndCols.Contains(x, StringComparer.OrdinalIgnoreCase)))
+                        if (V(r, f).Trim().Length == 0) blank.Add(tab + "|" + V(r, "Beam").Trim() + "|" + (V(r, "End").Trim().ToUpperInvariant() == "J" ? "J" : "I") + "|" + f);
+                }
+            }
+            return blank;
         }
 
         // how many beam ends of Model Config have a connection (Run all stops for them to be chosen while there is none)

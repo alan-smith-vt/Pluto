@@ -228,10 +228,12 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   back in the file the workbook writes, each comment above the line of the item it stood before ("The comments of a
   model" in [[vault/format/frame-to-staad|frame-to-staad]]). **Not run in STAAD; the user's model not seen again
   yet:** more refusals may sit behind the first.
-- **Open with the user: the master's template tabs (2026-12-07).** Fields they could not fill in a master are ones
-  whose Source starts as the model's to give: a load table's column the model cannot fill (`Typed per beam end`), or
-  an ordinary cell whose label reads like a force, node, beam, load case or section. Proposed and waiting for their
-  yes: such a table column starts as `Typed here`. Asked for: examples of the ordinary cells. Nothing changed yet.
+- **A project from a master runs to the end (2026-12-07).** The master lists a template's inputs as any workbook
+  does; what is typed per beam end stays empty in it and is filled in the project (the user's word: no special
+  treatment of a master). Run all lists the beam ends of a newly chosen mark itself and waits once for their rows.
+  **Not seen by the user yet.**
+- **Asked for, not started: template tabs hidden until their marks are chosen at beam ends (2026-12-07).** In a
+  project's workbook, the tabs of the templates no beam end calls are to stay in the workbook, hidden. A plan first.
 - **The plate models written by the tool (2026-12-07, increment 3):** with `Write models` = Automatic on Start, the
   run writes each model that waits by running its template's own macro on the mark's filled-in copy, in an Excel
   of its own with macros on for it only, and answers the macro's Save As window and its one-button message
