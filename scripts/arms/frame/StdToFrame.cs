@@ -537,6 +537,7 @@ public static class StdToFrame
         public double[] OffI, OffJ;
         public string Section; public double[] Mods;
         public double Depth, Width, Ax;           // the section's YD / ZD, and AX (the property as written)
+        public bool ByName;                       // its table shape is kept by name: no numbers (FrameStd.ByName)
         public bool[] Rel = new bool[12]; public double[] Pf = new double[12]; public bool HasRel;
     }
 
@@ -548,6 +549,8 @@ public static class StdToFrame
         public readonly SortedDictionary<int, double[]> Joint = new SortedDictionary<int, double[]>();     // SAP F1..M3
         public readonly SortedDictionary<int, double[]> Ground = new SortedDictionary<int, double[]>();    // SAP U1..R3
         public readonly List<string> Point = new List<string>(), Dist = new List<string>(), Temp = new List<string>();
+        // self weight on some members only, or sideways: member -> SAP's gravity multipliers X Y Z (FRAME LOADS - GRAVITY)
+        public readonly SortedDictionary<int, double[]> Gravity = new SortedDictionary<int, double[]>();
     }
 
     sealed class Case { public int Number; public string Name, Type; public bool TypeNeeded; public readonly List<KeyValuePair<string, double>> Loads = new List<KeyValuePair<string, double>>(); }
@@ -657,6 +660,8 @@ public static class StdToFrame
             Head();
             Units();
             foreach (var u in In.Unread) Refuse("not read (FrameStd does not write it): " + u);
+            foreach (string r in In.Repeated) Note(r);
+            foreach (string p in In.EarlyPrints) NoteFor("PRINT commands before the analysis, written after it with the model's other prints (what they print is the same)", p);
             // the commands after the analysis are the model's STAAD design (StaadDesign: the Frames rows' design values and
             // the workbook's STAAD sheets; -Std writes it again; SAP takes none); a Pluto file's own prints are -Std's
             Carried = new List<string>();
@@ -976,7 +981,10 @@ public static class StdToFrame
                 if (!hasNu && hasG) nu = e / (2 * g) - 1;
                 // to STAAD.Pro's own save's 6 digits (1e-5 of the size): it writes E 4.1771e+06 and G 1.60658e+06, each rounded
                 // apart (round 4, 2026-11-24), and a number in E notation reads with no trace of its digits
-                if (hasG && !Close(g, e / (2 * (1 + nu))) && Math.Abs(g - e / (2 * (1 + nu))) > 1e-5 * g) Refuse(who + ": G " + FrameStd.N(g) + " apart from E / (2 (1 + POISSON)) = " + FrameStd.N(e / (2 * (1 + nu))) + " (SAP's isotropic material takes G from E and Poisson's ratio)");
+                // a G of its own: STAAD works with the G it is given, so it is kept as typed (the row's G12, which -Std writes
+                // back; the workbook's Materials sheet shows it). It was refused until 2026-12-07, for SAP's sake.
+                if (hasG && !Close(g, e / (2 * (1 + nu))) && Math.Abs(g - e / (2 * (1 + nu))) > 1e-5 * g)
+                    Note(who + ": G " + FrameStd.N(g) + " kept as the file has it, apart from E / (2 (1 + POISSON)) = " + FrameStd.N(e / (2 * (1 + nu))) + " (-Std writes it back; SAP's isotropic material works out its own G from E and Poisson's ratio)");
                 if (nu < 0 || nu >= 0.5) Refuse(who + ": Poisson's ratio " + FrameStd.N(nu));
                 if (m.Values.ContainsKey("DAMP")) NoteFor("a material's DAMP is not carried (static cases only)", m.Name);
                 bool steel = m.Type != null && Is(m.Type, "STEEL");
@@ -1114,10 +1122,19 @@ public static class StdToFrame
                     if (row == null)
                     {
                         string[] lib = Catalog(t, what);
-                        if (lib[0] == null) { Refuse(who + ": " + what + ", a STAAD table section with no SAP row in the comment above it: " + lib[1]); continue; }
+                        if (lib[0] == null)
+                        {
+                            // no SAP section library on this machine: the shape is kept by name, where its kind can be told
+                            // from the name and nothing here needs its numbers
+                            string kept = Library != null && Library.Length == 0 ? ByNameRow(p.Table, t, what) : null;
+                            if (kept == null) { Refuse(who + ": " + what + ", a STAAD table section with no SAP row in the comment above it: " + lib[1]); continue; }
+                            NoteFor("table shapes kept by name, without their dimensions: SAP's section library is not on this machine (-Std writes the same TABLE line back; the workbook's 3D view draws them as lines; a SAP export needs the library, -SapLibrary)", what);
+                            lib = new[] { kept, null };
+                        }
                         row = lib[0]; name = null;
                     }
                     else row = LocalFile(row, what);
+                    m.ByName = FrameStd.ByNameOf(RowGet(row, "Notes")) != null && RowGet(row, "Area") == null;
                     shape = RowGet(row, "Shape");
                     if (string.IsNullOrEmpty(shape)) { Refuse(who + ": the SAP row of " + what + " has no Shape"); continue; }
                     props = RowProps(row);
@@ -1146,6 +1163,27 @@ public static class StdToFrame
             }
             var modded = Frames.Where(f => f.Mods != null).ToList();
             if (modded.Count > 0) Note("frames whose property is their section's with factors take it as property modifiers (FrameStd folds a frame's modifiers into its PRIS): " + string.Join(", ", modded.Select(f => f.Label).Take(12).ToArray()) + (modded.Count > 12 ? " ..." : ""));
+        }
+
+        // A table shape kept by name (FrameStd.ByName): a catalog row with its kind, its name and STAAD's own line, and no
+        // numbers. Only where the name says the kind and the shape has no axes of its own to turn (not an angle, whose
+        // orientation in STAAD needs I23; not a double angle): W, S, M and HP shapes, a tee cut from a W, channels,
+        // rectangular and round tubes, pipes. null for any other.
+        static string ByNameRow(string table, string[] t, string what)
+        {
+            string n = (t[1] ?? "").Trim().ToUpperInvariant(), shape = null, inFile = n;
+            if (t[0] == "T") { inFile = FrameSapLibrary.TeeName(n); if (inFile != null) shape = "Tee"; }
+            else if (t[0] == "ST")
+            {
+                if (Regex.IsMatch(n, @"^(W|S|M|HP)\d+(\.\d+)?X\d")) shape = "I/Wide Flange";
+                else if (Regex.IsMatch(n, @"^(C|MC)\d+(\.\d+)?X\d")) shape = "Channel";
+                else if (Regex.IsMatch(n, @"^HSST\d")) shape = "Box/Tube";
+                else if (Regex.IsMatch(n, @"^(HSSP|PIP[SXD]?)\d")) shape = "Pipe";
+                else if (Regex.IsMatch(n, @"^HSS[\d./-]+X[\d./-]+X[\d./-]+$")) shape = "Box/Tube";
+                else if (Regex.IsMatch(n, @"^HSS[\d./-]+X[\d./-]+$")) shape = "Pipe";
+            }
+            if (shape == null) return null;
+            return "Shape=" + Q(shape) + "   FromFile=Yes   SectInFile=" + Q(inFile) + "   Notes=" + Q(FrameStd.ByName(table, what));
         }
 
         // a STAAD table shape's SAP row from SAP's section library: { row, null } or { null, why }. t: TableOf's
@@ -1338,6 +1376,14 @@ public static class StdToFrame
 
         // ---------------- trusses: linear axial links
 
+        // whether a SELFWEIGHT block loads a member: one with no LIST loads every member
+        bool SelfWeightCovers(StaadBlock b, int id)
+        {
+            if (!(b.Head.Length > 3 && Is(b.Head[2], "LIST"))) return true;
+            int i = 3;
+            return In.IdList(b.Head, ref i).Contains(id);
+        }
+
         void TrussesIn()
         {
             var used = new HashSet<string>(StringComparer.Ordinal);
@@ -1353,7 +1399,7 @@ public static class StdToFrame
                 if (!MatOf.TryGetValue(t[0], out mat) || !Mats.ContainsKey(mat)) { Refuse(who + ": no material"); continue; }
                 double e = Val(mat, "E"), l = Len(Sub(Pos[t[2]], Pos[t[1]]));
                 if (l < 1e-9) { Refuse(who + ": zero length"); continue; }
-                if (Val(mat, "DENSITY") != 0 && In.Loads.Any(x => x.Blocks.Any(b => b.Name == "SELFWEIGHT"))) Refuse(who + ": its material " + mat + " has a DENSITY under SELFWEIGHT (SAP's links carry no weight)");
+                if (Val(mat, "DENSITY") != 0 && In.Loads.Any(x => x.Blocks.Any(b => b.Name == "SELFWEIGHT" && SelfWeightCovers(b, t[0])))) Refuse(who + ": its material " + mat + " has a DENSITY under SELFWEIGHT (SAP's links carry no weight)");
                 double ke = e * pr[0] / l, hk;
                 if (HeadKe.TryGetValue(t[0], out hk) && Close(pr[0], hk * l / e)) ke = hk;
                 string kt = F(ke), name;
@@ -1713,20 +1759,57 @@ public static class StdToFrame
             {
                 double f;
                 var head = b.Head;
-                // SELFWEIGHT Y -1 LIST <ids>: the same as none when the list holds every member and plate (SAP's self weight is
-                // the whole model's)
+                string said = who + ": SELFWEIGHT " + string.Join(" ", b.Head);
+                // SELFWEIGHT Y -1 LIST <ids>: the same as none when the list holds every member and plate
+                HashSet<int> listed = null;
                 if (head.Length > 3 && Is(head[2], "LIST"))
                 {
                     int i = 3;
                     var ids = new HashSet<int>(In.IdList(head, ref i));
+                    if (i != head.Length) { Refuse(said + " (its list)"); return; }
                     var every = In.Members.Select(x => x[0]).Concat(In.Plates.Select(x => x[0])).ToList();
-                    if (i != head.Length || !every.All(ids.Contains)) { Refuse(who + ": SELFWEIGHT " + string.Join(" ", head) + " (on some members only; SAP's self weight is the whole model's)"); return; }
-                    Note(who + ": SELFWEIGHT ... LIST of every member and plate, read as SELFWEIGHT " + head[0] + " " + head[1]);
+                    if (every.All(ids.Contains)) Note(who + ": SELFWEIGHT ... LIST of every member and plate, read as SELFWEIGHT " + head[0] + " " + head[1]);
+                    else listed = ids;
                     head = head.Take(2).ToArray();
                 }
-                if (head.Length != 2 || !Is(head[0], "Y") || !Num(head[1], out f)) { Refuse(who + ": SELFWEIGHT " + string.Join(" ", b.Head) + " (FrameStd writes SELFWEIGHT Y -f)"); return; }
-                if (p.SelfWeight != 0) { Refuse(who + ": SELFWEIGHT twice"); return; }
-                p.SelfWeight = -f + 0.0;
+                int axis = head.Length == 2 ? Array.FindIndex(new[] { "X", "Y", "Z" }, x => Is(head[0], x)) : -1;
+                if (axis < 0 || !Num(head[1], out f)) { Refuse(said + " (FrameStd writes SELFWEIGHT X | Y | Z f, with or without a LIST)"); return; }
+                if (axis == 1 && listed == null)
+                {
+                    // the whole model, vertical: the pattern's own self weight (SAP's SelfWtMult)
+                    if (p.SelfWeight != 0) { Refuse(who + ": SELFWEIGHT twice"); return; }
+                    p.SelfWeight = -f + 0.0;
+                    return;
+                }
+                // some members only, or sideways: SAP's self weight is the whole model's, downward, so this is SAP's gravity
+                // load on each of those frames (2026-12-07; it was refused). The rows go with their frames.
+                if (f == 0) return;
+                var trussIds = new HashSet<int>(Trusses.Select(q => q[0]));
+                var plateIds = new HashSet<int>(In.Plates.Select(q => q[0]));
+                var on = listed != null ? listed.OrderBy(x => x).ToList() : In.Members.Select(x => x[0]).Where(x => !trussIds.Contains(x)).ToList();
+                if (listed == null && plateIds.Count > 0) { Refuse(said + " (sideways on a model with plates: SAP's gravity load is carried for members only)"); return; }
+                // STAAD (x, y, z) is SAP (x, -z, y)
+                int sapAxis = axis == 0 ? 0 : axis == 1 ? 2 : 1;
+                double sapF = axis == 2 ? -f + 0.0 : f;
+                foreach (int id in on)
+                {
+                    Mem m;
+                    if (plateIds.Contains(id)) { Refuse(said + " (plate " + I(id) + " in its list: SAP's gravity load is carried for members only)"); return; }
+                    if (trussIds.Contains(id))
+                    {
+                        // (a truss member is a SAP link, which carries no weight: with a weight of its own it cannot be in the list)
+                        string tm;
+                        if (MatOf.TryGetValue(id, out tm) && Val(tm, "DENSITY") != 0) { Refuse(said + " (truss member " + I(id) + " in its list: SAP's links carry no weight)"); return; }
+                        continue;
+                    }
+                    if (!FrameOf.TryGetValue(id, out m)) { Refuse(said + " (member " + I(id) + " is not in the model)"); return; }
+                    if (m.ZoneI > 0 || m.ZoneJ > 0) { Refuse(said + " (member " + I(id) + " has rigid end zones: their weight is worked out for the whole model's own self weight only)"); return; }
+                    double[] g;
+                    if (!p.Gravity.TryGetValue(id, out g)) p.Gravity[id] = g = new double[3];
+                    if (g[sapAxis] != 0) { Refuse(said + " (member " + I(id) + " has a self weight in " + head[0].ToUpperInvariant() + " in this load already)"); return; }
+                    g[sapAxis] = sapF;
+                }
+                NoteFor("self weight on some members only, or sideways, read as SAP's gravity load on each of those frames (it goes with the frame; -Std writes the SELFWEIGHT command again)", who + " " + head[0].ToUpperInvariant() + " " + FrameStd.N(f) + (listed == null ? "" : " on " + on.Count.ToString(Inv) + " member(s)"));
                 return;
             }
             foreach (var line in b.Lines)
@@ -1767,6 +1850,7 @@ public static class StdToFrame
             if (p.SelfWeight == 0) return;
             foreach (var m in Frames)
             {
+                if (m.ByName && (m.ZoneI > 0 || m.ZoneJ > 0) && Val(m.Mat, "DENSITY") != 0) { Refuse("member " + I(m.Id) + ": rigid end zones under SELFWEIGHT, on a table shape kept by name: the zones' weight needs its area (SAP's section library is not on this machine: -SapLibrary)"); continue; }
                 double d = Val(m.Mat, "DENSITY"), ax = FrameStd.Printed(m.Ax), q = d * ax * p.SelfWeight;
                 if (q == 0) continue;
                 // the weight's precision: its factors' as written (6 digits each in a file STAAD.Pro saved)
@@ -1825,10 +1909,16 @@ public static class StdToFrame
             for (int k = 2; k < t.Length; k++) { double x; if (!Num(t[k], out x)) { Refuse(what); return; } v.Add(x); }
             if ((want == 4 && v.Count != 2) || (want == -1 && v.Count != 1 && v.Count != 3) || (want == -2 && v.Count != 2 && v.Count != 4)) { Refuse(what + " (its numbers)"); return; }
             double clear = m.L - m.ZoneI - m.ZoneJ;
-            // on the clear length, to the digits the distance is written with; a hair past its end taken as the end
+            // on the clear length, to the digits the distance is written with; a hair past its end taken as the end. Past
+            // the far end that is the member's length rounded as the engineer typed it (1.67 on a member 1.6667 long): within
+            // half a unit of its last digit and half a percent of the length; such a load is said (onto)
             Func<double, double> slack = d => 1e-9 * m.L + Math.Min(HalfUnit(d), 1e-5 * m.L);
-            Func<double, bool> inside = d => d >= -slack(d) && d <= clear + slack(d);
-            Func<double, double> onto = d => Math.Max(0, Math.Min(clear, d));
+            Func<double, bool> inside = d => d >= -slack(d) && d <= clear + 1e-9 * m.L + Math.Min(HalfUnit(d), 0.005 * m.L);
+            Func<double, double> onto = d =>
+            {
+                if (d > clear + slack(d)) NoteFor("member loads typed a hair past the member's end, read as at its end (the distance is the member's length to the digits it is typed with)", who + " member " + I(id) + " at " + FrameStd.N(d) + " of " + FrameStd.N(clear));
+                return Math.Max(0, Math.Min(clear, d));
+            };
             double w1 = v[0], w2 = type == "TRAP" ? v[1] : v[0];
             string cs, dir; double sign;
             if (!Dir(t[1], point, moment, !moment && w1 <= 0 && w2 <= 0 && (w1 < 0 || w2 < 0), out cs, out dir, out sign)) { Refuse(what + " (direction " + t[1] + ")"); return; }
@@ -1982,6 +2072,7 @@ public static class StdToFrame
             table("FRAME LOADS - POINT", Pats.SelectMany(p => p.Point));
             if (!DistFirst) table("FRAME LOADS - DISTRIBUTED", Pats.SelectMany(p => p.Dist));
             table("FRAME LOADS - TEMPERATURE", Pats.SelectMany(p => p.Temp));
+            table("FRAME LOADS - GRAVITY", Pats.SelectMany(p => p.Gravity.Select(kv => "Frame=" + Q(FrameOf[kv.Key].Label) + "   LoadPat=" + Q(p.Name) + "   CoordSys=GLOBAL   MultiplierX=" + F(kv.Value[0]) + "   MultiplierY=" + F(kv.Value[1]) + "   MultiplierZ=" + F(kv.Value[2]))));
             string type = PDelta ? "NonStatic" : "LinStatic";
             // a design type of the case's own is user specified: without DesTypeOpt SAP 24.2 sets its own from the patterns
             // (LOAD 5 LOADTYPE None, of DEAD and LIVE, came back Dead in round 4)

@@ -459,7 +459,8 @@ public static class FrameWorkbook
             var g = s.Rec(FrameSection.General);
             ss.Set(r0, 0, Id(s)); ss.Set(r0, 1, s.Label); ss.Set(r0, 2, s.Shape); ss.Set(r0, 3, s.Material);
             for (int k = 0; k < dimKeys.Length; k++) if (g != null && g.Has(dimKeys[k])) Num(ss, r0, 4 + k, g.Get(dimKeys[k]));
-            if (g != null && g.Yes("FromFile")) ss.Set(r0, 15, (g.Get("FileName") ?? "") + ": " + (g.Get("SectInFile") ?? ""), XlsxBook.ReadOnly);
+            if (FrameStd.IsByName(s)) ss.Set(r0, 15, "by name, no dimensions: " + FrameStd.ByNameOf(g.Get("Notes"))[1], XlsxBook.ReadOnly);
+            else if (g != null && g.Yes("FromFile")) ss.Set(r0, 15, (g.Get("FileName") ?? "") + ": " + (g.Get("SectInFile") ?? ""), XlsxBook.ReadOnly);
             string sm = g == null ? "" : string.Join(", ", Enumerable.Range(0, 8).Where(k => g.Has(secMods[k]) && g.Num(secMods[k], 1) != 1).Select(k => secModNames[k] + " x" + g.Get(secMods[k])).ToArray());
             if (sm.Length > 0) ss.Set(r0, 16, sm, XlsxBook.ReadOnly);
             r0++;
