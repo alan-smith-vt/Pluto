@@ -657,6 +657,8 @@ public static class StdToFrame
             Head();
             Units();
             foreach (var u in In.Unread) Refuse("not read (FrameStd does not write it): " + u);
+            foreach (string r in In.Repeated) Note(r);
+            foreach (string p in In.EarlyPrints) NoteFor("PRINT commands before the analysis, written after it with the model's other prints (what they print is the same)", p);
             // the commands after the analysis are the model's STAAD design (StaadDesign: the Frames rows' design values and
             // the workbook's STAAD sheets; -Std writes it again; SAP takes none); a Pluto file's own prints are -Std's
             Carried = new List<string>();
@@ -976,7 +978,10 @@ public static class StdToFrame
                 if (!hasNu && hasG) nu = e / (2 * g) - 1;
                 // to STAAD.Pro's own save's 6 digits (1e-5 of the size): it writes E 4.1771e+06 and G 1.60658e+06, each rounded
                 // apart (round 4, 2026-11-24), and a number in E notation reads with no trace of its digits
-                if (hasG && !Close(g, e / (2 * (1 + nu))) && Math.Abs(g - e / (2 * (1 + nu))) > 1e-5 * g) Refuse(who + ": G " + FrameStd.N(g) + " apart from E / (2 (1 + POISSON)) = " + FrameStd.N(e / (2 * (1 + nu))) + " (SAP's isotropic material takes G from E and Poisson's ratio)");
+                // a G of its own: STAAD works with the G it is given, so it is kept as typed (the row's G12, which -Std writes
+                // back; the workbook's Materials sheet shows it). It was refused until 2026-12-07, for SAP's sake.
+                if (hasG && !Close(g, e / (2 * (1 + nu))) && Math.Abs(g - e / (2 * (1 + nu))) > 1e-5 * g)
+                    Note(who + ": G " + FrameStd.N(g) + " kept as the file has it, apart from E / (2 (1 + POISSON)) = " + FrameStd.N(e / (2 * (1 + nu))) + " (-Std writes it back; SAP's isotropic material works out its own G from E and Poisson's ratio)");
                 if (nu < 0 || nu >= 0.5) Refuse(who + ": Poisson's ratio " + FrameStd.N(nu));
                 if (m.Values.ContainsKey("DAMP")) NoteFor("a material's DAMP is not carried (static cases only)", m.Name);
                 bool steel = m.Type != null && Is(m.Type, "STEEL");
@@ -1825,10 +1830,16 @@ public static class StdToFrame
             for (int k = 2; k < t.Length; k++) { double x; if (!Num(t[k], out x)) { Refuse(what); return; } v.Add(x); }
             if ((want == 4 && v.Count != 2) || (want == -1 && v.Count != 1 && v.Count != 3) || (want == -2 && v.Count != 2 && v.Count != 4)) { Refuse(what + " (its numbers)"); return; }
             double clear = m.L - m.ZoneI - m.ZoneJ;
-            // on the clear length, to the digits the distance is written with; a hair past its end taken as the end
+            // on the clear length, to the digits the distance is written with; a hair past its end taken as the end. Past
+            // the far end that is the member's length rounded as the engineer typed it (1.67 on a member 1.6667 long): within
+            // half a unit of its last digit and half a percent of the length; such a load is said (onto)
             Func<double, double> slack = d => 1e-9 * m.L + Math.Min(HalfUnit(d), 1e-5 * m.L);
-            Func<double, bool> inside = d => d >= -slack(d) && d <= clear + slack(d);
-            Func<double, double> onto = d => Math.Max(0, Math.Min(clear, d));
+            Func<double, bool> inside = d => d >= -slack(d) && d <= clear + 1e-9 * m.L + Math.Min(HalfUnit(d), 0.005 * m.L);
+            Func<double, double> onto = d =>
+            {
+                if (d > clear + slack(d)) NoteFor("member loads typed a hair past the member's end, read as at its end (the distance is the member's length to the digits it is typed with)", who + " member " + I(id) + " at " + FrameStd.N(d) + " of " + FrameStd.N(clear));
+                return Math.Max(0, Math.Min(clear, d));
+            };
             double w1 = v[0], w2 = type == "TRAP" ? v[1] : v[0];
             string cs, dir; double sign;
             if (!Dir(t[1], point, moment, !moment && w1 <= 0 && w2 <= 0 && (w1 < 0 || w2 < 0), out cs, out dir, out sign)) { Refuse(what + " (direction " + t[1] + ")"); return; }
