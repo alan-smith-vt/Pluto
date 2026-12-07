@@ -41,6 +41,8 @@ namespace CalcFlow
         // follows the model's name on its command line
         public const string StaadLauncher = "Run STAAD.cmd";
         public const string RunStaadSetting = "Run STAAD", StaadProgramSetting = "STAAD program", StaadOptionsSetting = "STAAD options";
+        // the models written by hand (the template's macro, run by the engineer), or by the tool running that macro
+        public const string WriteModelsSetting = "Write models";
         // every step that is due, in order (cs/Flow.cs): from the frame workbook the model is kept in, when one is named
         public const string AllLauncher = "Run all.cmd";
         public const string FrameSetting = "Frame workbook";
@@ -262,8 +264,8 @@ namespace CalcFlow
             if (models)
             {
                 // a template of this workbook writes a STAAD model from its filled-in copy
-                s.Add(new XCell("Models", step), go(StaadLauncher, "Run STAAD"), new XCell("For a template that writes a STAAD model. After Run calcs, write each model from its filled-in copy with the template's macro (the " + ProjectBook.ModelsTab + " tab says where and under what name). Run STAAD then analyses every model that is written and has no results yet, and says how each run ended. With " + RunStaadSetting + " = Automatic below, Run calcs does this too." + blocked, body));
-                s.RowHeights[s.Rows.Count - 1] = 66;
+                s.Add(new XCell("Models", step), go(StaadLauncher, "Run STAAD"), new XCell("For a template that writes a STAAD model. After Run calcs, write each model from its filled-in copy with the template's macro (the " + ProjectBook.ModelsTab + " tab says where and under what name); with " + WriteModelsSetting + " = Automatic below, Run calcs runs the macro for you and saves the model there. Run STAAD then analyses every model that is written and has no results yet, and says how each run ended. With " + RunStaadSetting + " = Automatic below, Run calcs does this too." + blocked, body));
+                s.RowHeights[s.Rows.Count - 1] = 82;
             }
             s.Add();
             int top = s.Rows.Count;
@@ -279,6 +281,9 @@ namespace CalcFlow
             Palette.When(s, "B" + s.Rows.Count, "B" + s.Rows.Count + "=\"\"", Palette.Need);      // no template tab can be made without it
             setting(LimitSetting, saved(LimitSetting, "1.0"), "A DCR above this is flagged in the summary.");
             setting(FillSetting, saved(FillSetting, ""), "Leave blank when the cells to fill in are yellow in your templates. Else the fill colour that marks them, six hex digits (several: with commas), as CalcFlow.ps1 map lists them on its Fills tab. Then run Refresh config.");
+            setting(WriteModelsSetting, saved(WriteModelsSetting, "Manual"), "For a template that makes a STAAD model. Manual: you open each filled-in copy and run its macro. Automatic: Run calcs does it, in an Excel of its own that you will see: it runs the template's macro on the copy, types the model's place into the macro's Save As window and presses OK on its message. The template is not changed. A window it does not know is not answered: that model is left for you, with a log beside the calc records (calcflow\\data\\models). Needs Excel.");
+            XValidation write = s.Validations.First(x => x.Sqref == "B" + s.Rows.Count);
+            write.List = "\"Manual,Automatic\""; write.Strict = true;
             setting(RunStaadSetting, saved(RunStaadSetting, "Manual"), "Manual: Run calcs says which models wait for STAAD, and you run them (or click Run STAAD). Automatic: Run calcs also runs STAAD on every model that is written and has no results yet, or older ones.");
             // (its note is on the cell already: the same validation takes the two choices)
             XValidation pick = s.Validations.First(x => x.Sqref == "B" + s.Rows.Count);
@@ -286,7 +291,7 @@ namespace CalcFlow
             setting(StaadProgramSetting, saved(StaadProgramSetting, ""), "The full path of STAAD's engine, " + Staad.Engine + " (in the STAAD\\SProStaad folder of the installation). Blank: the environment variable " + Flow.StaadVariable + " when it is set (the frame workbook's own Run STAAD launcher reads it too), else looked for under Program Files\\Bentley\\Engineering, the newest.");
             setting(StaadOptionsSetting, saved(StaadOptionsSetting, "/s"), "What follows the model's name on STAAD's command line. /s: the engine's window closes at the end of the run. /h: the engine runs hidden.");
             var t = new XOutTable();
-            t.Name = "tblStart"; t.Top = top; t.Left = 0; t.Right = 2; t.Bottom = top + 8; t.Style = Palette.TableStyle;
+            t.Name = "tblStart"; t.Top = top; t.Left = 0; t.Right = 2; t.Bottom = top + 9; t.Style = Palette.TableStyle;
             s.Tables.Add(t);
 
             // ---- what the colours of a cell say (cs/Needs.cs sets them from what is chosen on the tabs)

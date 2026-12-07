@@ -213,16 +213,24 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   set up, without its model. Copied into a project's folder, `Setup.cmd` gives it its frame workbook (the one there,
   or one written from the `.std` that is there), a copy of the master with `Frame workbook` set, and every launcher;
   it writes over nothing ("The master workbook and Setup.cmd" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]]).
-  **Not yet run on the user's machine.** Not built: the plate model's `.std` written through the template's macro
-  (increment 3).
+  **Not yet run on the user's machine.**
+- **The plate models written by the tool (2026-12-07, increment 3):** with `Write models` = Automatic on Start, the
+  run writes each model that waits by running its template's own macro on the mark's filled-in copy, in an Excel
+  of its own with macros on for it only, and answers the macro's Save As window and its one-button message
+  (`MacroWatcher`). Anything else is not guessed at: that model is left as it was, with a log of what the macro
+  showed, and the manual step stays ("The plate models written by the tool" in
+  [[vault/calcflow/calcflow-workbook|calcflow-workbook]]). `Model macro` on Templates names the macro where the
+  workbook's buttons call more than one. **The stage and the watcher have never run:** tested only with a made-up
+  program in place of Excel and the macro.
 - **Two classes run STAAD:** `StaadEngine` (`scripts/arms`, for the frame workbook's own launcher) and CalcFlow's
   `Staad` (`scripts/calcflow/cs/Models.cs`). They hold the same code, because CalcFlow's C# is compiled apart from
   the lib; a change to one goes to the other.
 - **Seen by the user and good (2026-12-07):** Run all, the design summary after Run calcs on a real project, and a
   real plate model through Run STAAD (centre von Mises, `Stress check` = agrees).
-- **Waiting on the user:** a try of the master and `Setup.cmd`; a look at the viewer or a section cut on a plate
-  model, since their parser was extended and now passes over echoed comments.
-- **Next:** increment 3 of the chain (the plate `.std` through the template's macro). On hold at the user's word: a way to link a related calc sheet by hand.
-  Not planned: section dimensions looked up from the shape.
+- **Waiting on the user:** a try of the master and `Setup.cmd`; a first try of `Write models` = Automatic on one
+  base plate mark (send the model's `.macro.log` if it is not written); a look at the viewer or a section cut on a
+  plate model, since their parser was extended and now passes over echoed comments.
+- **Next:** what the first try of `Write models` shows. On hold at the user's word: a way to link a related calc
+  sheet by hand. Not planned: section dimensions looked up from the shape.
 
 Last sessions: [[vault/handoffs/handoff-2026-12-07|handoff-2026-12-07]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-03|handoff-2026-12-03]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-03b|handoff-2026-12-03b]] (`pipestress`), [[vault/handoffs/handoff-2026-12-02|handoff-2026-12-02]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-01|handoff-2026-12-01]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-30|handoff-2026-11-30]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-25|handoff-2026-11-25]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-24b|handoff-2026-11-24b]] (STAAD results in the viewer), [[vault/handoffs/handoff-2026-11-24|handoff-2026-11-24]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-23|handoff-2026-11-23]] (`pipestress`).

@@ -39,6 +39,11 @@
                     -Workbook <CalcFlow.xlsx>. Writes the calc library text, a register and the plan under
                     <workbook folder>\calcflow\ (all generated). Nothing is calculated.
     calcs           check, then run and summary on the plan: -Workbook <CalcFlow.xlsx> [-Engine ...]
+                    With "Write models" = Automatic on the Start tab (or -WriteModels Automatic), the run also writes
+                    the STAAD models that wait, each by its template's own macro run on the calc's filled-in copy
+                    (stages\Write-Models.ps1: an Excel of its own, macros on for it only; the macro's Save As window
+                    and its one-button messages are answered, anything else is not: that model is left as it was, with
+                    a log in calcflow\data\models). [-ModelSeconds 300]: how long one macro may take. Needs Excel.
     staad           STAAD on the models that are written and have no results yet, or older ones (a template that
                     makes a model; cs\Models.cs), then the summary: -Workbook <CalcFlow.xlsx>
                     [-StaadProgram <SProStaad.exe>] [-StaadOptions /s] [-StaadSeconds 1800]. The launcher
@@ -128,11 +133,16 @@ param(
     [ValidateSet('Manual', 'Automatic')][string]$RunStaad = 'Manual',
     [string]$StaadProgram,
     [string]$StaadOptions,
-    [int]$StaadSeconds = 1800
+    [int]$StaadSeconds = 1800,
+    [ValidateSet('Manual', 'Automatic')][string]$WriteModels = 'Manual',
+    [int]$ModelSeconds = 300,
+    # for the tests: a program run in place of Excel and the macro, as  <program> "<filled-in copy>" "<model>.std"
+    [string]$ModelWriter
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Import-CalcFlow.ps1')
 . (Join-Path $PSScriptRoot 'Stage.ps1')
+. (Join-Path $PSScriptRoot 'ModelWrite.ps1')
 Import-CalcFlowEngine
 # a bar for each long step, drawn only on a console (cs\Progress.cs); an error closes the bar's line before it is said
 [CalcFlow.Progress]::Auto()
@@ -185,7 +195,9 @@ function Open-CfPlan {
 function Show-CfModels($Sum) {
     if ($Sum.Models.Count -eq 0) { return }
     $wait = @($Sum.Models | Where-Object { $_.Waiting })
-    Write-Host ("models   {0} calc(s) make a STAAD model, which you write with the template's macro (the tool does not): {1} waiting, {2} with nothing left to do. The models go in {3}" -f $Sum.Models.Count, $wait.Count, ($Sum.Models.Count - $wait.Count), $Sum.ModelsDir)
+    $who = "which you write with the template's macro (the tool does not)"
+    if ($WriteModels -eq 'Automatic') { $who = "which the tool writes by running the template's macro (Write models = Automatic; one it could not write is yours)" }
+    Write-Host ("models   {0} calc(s) make a STAAD model, {4}: {1} waiting, {2} with nothing left to do. The models go in {3}" -f $Sum.Models.Count, $wait.Count, ($Sum.Models.Count - $wait.Count), $Sum.ModelsDir, $who)
     $n = 0
     foreach ($m in $wait) {
         $n++
@@ -194,6 +206,64 @@ function Show-CfModels($Sum) {
         if ($m.Calc -ne $m.Mark) { $who = "$($m.Mark) ($($m.Calc))" }
         Write-Host ("  {0}: {1}" -f $who, $m.Next) -ForegroundColor Yellow
     }
+}
+
+# The models that wait to be written (the calc ran; its model is missing, or older than the calc), each written from
+# its filled-in copy by the template's own macro: the Write-Models stage, in an Excel of its own. A model that is not
+# written is left as it was, with why and a log; the count of those is returned. -ModelWriter (the tests): a program
+# in place of Excel and the macro.
+function Invoke-CfWriteModels($P) {
+    $rows = [CalcFlow.Models]::Build($P.Set, $P.Library, $P.Work, $P.Rev, $true)
+    $todo = @($rows | Where-Object { $_.NeedsWriting })
+    if ($todo.Count -eq 0) {
+        if ($rows.Count -gt 0) { Write-Host 'models   no model waits to be written: each is written, or its calc has not run yet' -ForegroundColor Green }
+        return 0
+    }
+    $failed = New-Object System.Collections.Generic.List[object]
+    $doneNames = New-Object System.Collections.Generic.List[string]
+    if ($ModelWriter) {
+        Write-Host ("models   {0} model(s) to write from their filled-in copies, by {1} in place of the template's macro" -f $todo.Count, $ModelWriter)
+        foreach ($m in $todo) {
+            $copy = $m.Copy; $std = $m.Std
+            $r = Invoke-CfModelWrite -Std $std -LogPath ([CalcFlow.Models]::MacroLog($P.Work, $m)) -What (" from {0}, by {1}" -f [IO.Path]::GetFileName($copy), $ModelWriter) -Write {
+                param($lines)
+                $o = & $ModelWriter $copy $std 2>&1
+                foreach ($l in @($o)) { $lines.Add("  $l") }
+                if ($LASTEXITCODE -ne 0) { throw "the writer ended with exit code $LASTEXITCODE" }
+            }
+            if ($r.Ok) { $doneNames.Add($m.StdName) } else { $failed.Add([pscustomobject]@{ Name = $m.StdName; Message = $r.Message; Log = $r.Log }) }
+        }
+    }
+    else {
+        $excel = (Test-CfWindows) -and ($null -ne [Type]::GetTypeFromProgID('Excel.Application'))
+        if (-not $excel) {
+            Write-Host ("[note ] Write models = Automatic needs Excel on this machine: {0} model(s) are left for you to write with the template's macro" -f $todo.Count) -ForegroundColor Yellow
+            return 0
+        }
+        Write-Host ("models   {0} model(s) to write from their filled-in copies, each by its template's macro, in an Excel of its own (its windows are answered for you)" -f $todo.Count)
+        $list = @($todo | ForEach-Object { @{ Copy = $_.Copy; Std = $_.Std; Macro = $_.Macro; Log = [CalcFlow.Models]::MacroLog($P.Work, $_) } })
+        $onStep = { param($st) if ($st) { [CalcFlow.Progress]::Hide(); Write-Host "  $st"; [CalcFlow.Progress]::Unhide() } }
+        $r = Invoke-CfStage -Name 'Write-Models' -Plan @{ Models = $list; SecondsPerModel = $ModelSeconds } -WorkDir (Join-Path $P.Work 'run') -TimeoutSeconds ($todo.Count * ($ModelSeconds + 90) + 180) -OnStep $onStep
+        $said = @{}
+        if ($r.Result) {
+            foreach ($n in @($r.Result.Done)) { if ($n) { $doneNames.Add([string]$n); $said[[string]$n] = $true } }
+            foreach ($f in @($r.Result.Failed)) { if ($f) { $failed.Add([pscustomobject]@{ Name = [string]$f.Name; Message = [string]$f.Message; Log = [string]$f.Log }); $said[[string]$f.Name] = $true } }
+        }
+        # (a stage that was stopped, or fell over, says nothing of the models it did not reach)
+        $why = 'the step ended before this model'
+        if ($r.Killed) { $why = "Excel stopped answering while $($r.Step), and was stopped" }
+        elseif ($r.Result -and $r.Result.Message) { $why = [string]$r.Result.Message }
+        foreach ($m in $todo) { if (-not $said.ContainsKey($m.StdName)) { $failed.Add([pscustomobject]@{ Name = $m.StdName; Message = $why; Log = [CalcFlow.Models]::MacroLog($P.Work, $m) }) } }
+    }
+    foreach ($n in $doneNames) { Write-Host "  written  $n" -ForegroundColor Green }
+    foreach ($f in $failed) {
+        Write-Host ("  failed   {0}: {1}" -f $f.Name, $f.Message) -ForegroundColor Red
+        Write-Host ("           It is as it was: write it by hand with the template's macro. What the macro showed is in {0}" -f $f.Log) -ForegroundColor Red
+    }
+    $color = 'Green'
+    if ($failed.Count -gt 0) { $color = 'Red' }
+    Write-Host ("models   {0} model(s): {1} written, {2} not" -f $todo.Count, $doneNames.Count, $failed.Count) -ForegroundColor $color
+    return $failed.Count
 }
 
 # STAAD's engine and what follows the model's name: the command line, else the Start tab (Settings; null: no workbook
@@ -693,6 +763,9 @@ switch ($Verb) {
         if ($StaadProgram) { $pass += @('-StaadProgram', $StaadProgram) }
         if ($StaadOptions) { $pass += @('-StaadOptions', $StaadOptions) }
         if ($PSBoundParameters.ContainsKey('StaadSeconds')) { $pass += @('-StaadSeconds', "$StaadSeconds") }
+        if ($PSBoundParameters.ContainsKey('WriteModels')) { $pass += @('-WriteModels', $WriteModels) }
+        if ($PSBoundParameters.ContainsKey('ModelSeconds')) { $pass += @('-ModelSeconds', "$ModelSeconds") }
+        if ($ModelWriter) { $pass += @('-ModelWriter', $ModelWriter) }
         & $exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath calcs -Workbook $wb -Engine $Engine @pass
         $code = $LASTEXITCODE
         # the models that still wait (a template that makes a STAAD model): writing one is the engineer's, with the
@@ -709,7 +782,14 @@ switch ($Verb) {
         if ($code -ne 0) { Write-CfAll 'stopped: the lines above say what to fix. Then run Run all again.' 'Red' }
         elseif ($waiting -gt 0) {
             Write-CfAll ("waits for you: {0} STAAD model(s) are not written or not analysed yet (the 'models' lines above say what each needs)." -f $waiting) 'Yellow'
-            Write-Host '         Run all does not write a plate model: open its filled-in calc, run the template''s macro and save the .std where its line says.'
+            $k = [CalcFlow.EngineerWorkbook]::WriteModelsSetting
+            if ($WriteModels -eq 'Automatic' -or ($set.ContainsKey($k) -and "$($set[$k])".Trim() -like 'auto*')) {
+                Write-Host '         A model the tool could not write has its reason and its log above: open its filled-in calc, run the template''s macro and save the .std where its line says.'
+            }
+            else {
+                Write-Host '         Run all does not write a plate model: open its filled-in calc, run the template''s macro and save the .std where its line says'
+                Write-Host '         (or set Write models = Automatic on the Start tab, and the run does it).'
+            }
             Write-Host '         Then run Run all again: with Run STAAD = Automatic on the Start tab it analyses them and reads their stresses.'
         }
         else { Write-CfAll 'done: every step that was due is done. The summary is in calcflow\reports.' 'Green' }
@@ -945,6 +1025,10 @@ switch ($Verb) {
         if ($StaadOptions) { $staad += @('-StaadOptions', $StaadOptions) }
         elseif ($set.ContainsKey($k) -and "$($set[$k])".Trim()) { $staad += @('-StaadOptions', "$($set[$k])".Trim()) }
         if ($PSBoundParameters.ContainsKey('StaadSeconds')) { $staad += @('-StaadSeconds', "$StaadSeconds") }
+        $k = [CalcFlow.EngineerWorkbook]::WriteModelsSetting
+        if ($WriteModels -eq 'Automatic' -or ($set.ContainsKey($k) -and "$($set[$k])".Trim() -like 'auto*')) { $staad += @('-WriteModels', 'Automatic') }
+        if ($PSBoundParameters.ContainsKey('ModelSeconds')) { $staad += @('-ModelSeconds', "$ModelSeconds") }
+        if ($ModelWriter) { $staad += @('-ModelWriter', $ModelWriter) }
         & $exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath run -Plan (Join-Path $work 'plan') -Work $work -Engine $Engine @staad
         exit $LASTEXITCODE
     }
@@ -957,7 +1041,10 @@ switch ($Verb) {
         if (-not (Test-Path -LiteralPath (Join-Path $Plan 'calcs.csv'))) { Stop-CfArgs "Nothing has been run yet for $wb. Run calcs first: a model is written from a calc's filled-in copy." }
         $P = Open-CfPlan
         foreach ($w in [CalcFlow.PlanManifest]::Stale($P.Dir)) { Write-Host "[stale] $w (the models are those of the last Run calcs)" -ForegroundColor Yellow }
-        $bad = Invoke-CfStaad $P ([CalcFlow.EngineerWorkbook]::Settings($wb))
+        $start = [CalcFlow.EngineerWorkbook]::Settings($wb)
+        $k = [CalcFlow.EngineerWorkbook]::WriteModelsSetting
+        if ($start.ContainsKey($k) -and "$($start[$k])".Trim() -like 'auto*') { $WriteModels = 'Automatic' }
+        $bad = Invoke-CfStaad $P $start
         [void](Write-CfSummary $P)
         if ($bad -gt 0) { exit 1 }
         exit 0
@@ -1255,6 +1342,8 @@ switch ($Verb) {
         }
         else { Write-Host 'run      every calc step is up to date (-All runs them again)' -ForegroundColor Green }
         # (Run STAAD = Automatic: the models that are written and wait for STAAD are analysed before the summary)
+        # (Write models = Automatic: the models that wait are written by their templates' macros, before STAAD)
+        if ($WriteModels -eq 'Automatic') { $bad += (Invoke-CfWriteModels $P) }
         if ($RunStaad -eq 'Automatic') { $bad += (Invoke-CfStaad $P $null) }
         [void](Write-CfSummary $P)
         if ($bad -gt 0) { exit 1 }

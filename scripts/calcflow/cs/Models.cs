@@ -47,6 +47,7 @@ namespace CalcFlow
         public int Step;
         public string Copy = "";            // the filled-in copy the model is written from (full path; "" not there yet)
         public string StdName = "", Std = "", Anl = "";       // the model's name, its full path, its results' full path
+        public string Macro = "";           // the template's macro that writes it ("" = the one on its buttons)
         public string StdState = "", AnlState = "", Next = "";
         public string AnlSays = "";         // how STAAD's results end ("" no results): ended normally, 0 errors, 2 warnings
         public bool AnlOk;                  // the results are up to date, reach their end and hold no error
@@ -64,6 +65,9 @@ namespace CalcFlow
             return v.Count == 0 ? double.NaN : v.Max();
         }
         public bool Waiting { get { return Next.Length > 0; } }
+        // the calc has run and its model is not written, or was written before the calc ran again: writing it is what
+        // it waits for (by hand, or by the tool when Write models is Automatic)
+        public bool NeedsWriting { get { return Copy.Length > 0 && (StdState == Models.Missing || StdState == Models.Old); } }
         // the model is written and its results are missing or older than it: STAAD is what it waits for
         public bool NeedsStaad { get { return StdState == Models.Current && (AnlState == Models.Missing || AnlState == Models.Old); } }
     }
@@ -114,6 +118,7 @@ namespace CalcFlow
                     m.StdName = FileBase(s.Template, type, calc, s.Step) + ".std";
                     m.Std = Path.Combine(dir, m.StdName);
                     m.Anl = Path.Combine(dir, Path.ChangeExtension(m.StdName, ".anl"));
+                    m.Macro = tpl.ModelMacro;
                     rows.Add(m);
 
                     // the calc's own run comes first: a model is written from its filled-in copy
@@ -174,6 +179,12 @@ namespace CalcFlow
         // over as text; they are read again only when the .anl is newer than the file.
         // (Point since 2026-12-03: the centres and the corners apart. A file kept without it is read again.)
         public static readonly string[] StressHeader = { "Kind", "Point", "Quantity", "Value", "Unit", "Element", "Joint", "Face", "Load Case", "Text" };
+
+        // where what happened when the tool wrote a model is kept: data\models\<model>.macro.log
+        public static string MacroLog(string workDir, ModelRow m)
+        {
+            return Path.Combine(Path.Combine(Path.Combine(workDir, "data"), "models"), Path.GetFileNameWithoutExtension(m.StdName) + ".macro.log");
+        }
 
         public static string StressPath(string workDir, ModelRow m)
         {

@@ -65,7 +65,8 @@ A project with no frame workbook (the `Frame workbook` setting blank) starts at 
      STAAD model that is there (first built as a blank one named after the folder; changed on the engineer's word),
      `CalcFlow.xlsx` copied from the master with `Frame workbook` set (never over an existing one), and every
      launcher.
-3. **The plate `.std` written by the tool** (not built; Windows and Excel only):
+3. **The plate `.std` written by the tool** (built 2026-12-07, never run in Excel; Windows and Excel only; "The plate
+   models written by the tool" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]]):
    - a Start setting `Write models` = Manual (default) or Automatic, and a Templates column `Model macro`;
    - a stage of its own with macros on for that stage only: it opens the filled-in copy, moves an existing `.std`
      aside, runs the macro, and a watcher types the model's path into the Save As window and clicks the one-button
@@ -89,6 +90,17 @@ Of increment 2 (2026-12-07):
 - The master's folder gets the usual launchers besides `Setup.cmd`. Only its Refresh config has work to do there.
 - A frame workbook that has its launchers keeps them; one without gets them written, the workbook itself untouched.
 
+Of increment 3 (2026-12-07):
+- The models are written inside the run, after the calcs and before STAAD, so one Run calcs (or Run all) with both settings on Automatic writes a model and analyses it.
+- A model is due when its calc has run and its `.std` is missing or older than the calc's last run. One that is up to date is not written again.
+- Which macro: `Model macro` on Templates, else the one macro the workbook's buttons call. Several, or none: that model is not written, and the line says to name the macro.
+- That Excel is visible, so that a window the tool does not answer is seen.
+- Save is pressed only when the name box holds the model's full path after it was typed. A box that did not take it stops that model: a model saved under another name is worse than one not written.
+- A model that could not be written fails the run (exit code 1) and the other models go on. It is as it was, the `.std` that was there included.
+- The watcher's times: a dialog judged after half a second without change, 4 seconds for one not understood, 20 seconds for a window to close after its button, 5 minutes for the macro (`-ModelSeconds`).
+- A machine without Excel: a note, and the models stay by hand. No failure.
+- The tests put a made-up program in place of Excel and the macro (`-ModelWriter`).
+
 Of the whole:
 
 - The first master is made by one typed command; every project after that starts from `Setup.cmd`.
@@ -101,6 +113,10 @@ Of the whole:
 ## Not known
 
 - Whether macros may run under automation on the engineer's machine, which kind of Save As window the macro
-  opens, and whether it needs a sheet selected. The first try of increment 3 may fail; the manual step remains.
+  opens (the watcher expects a standard dialog whose name box takes a full path), and whether it needs more than
+  its sheet shown. The first try of increment 3 may fail; the manual step remains, and the model's `.macro.log`
+  says what the macro showed.
+- Increment 3's stage and its watcher have never run: there is no Excel and no Windows in the session. What is
+  tested is everything around them.
 - Nothing of increment 1 has run in Windows PowerShell 5.1, with Excel, or with STAAD: it is tested with a made-up
   program standing for the engine.
