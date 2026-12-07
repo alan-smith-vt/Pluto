@@ -217,7 +217,7 @@ Test 'the second run, with a connection chosen, does none of the steps that are 
     $t0 = [IO.File]::GetLastWriteTimeUtc($std)
     $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
-    Assert-Equal (& $said $o 'all      the STAAD model: rack.std is rack.xlsx''s, as it was written') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      the STAAD model: rack.std and rack.xlsx are one model, nothing to write') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'all      STAAD: rack.std has its results, not older than it (ended normally,*') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'all      the results: rack.anl is the one read last, unchanged') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'all      the workbook: it holds the model and the templates as they are') 1 ($o -join "`n")
@@ -251,28 +251,43 @@ Test 'a frame workbook saved again with the same model gives the same .std: it i
 
 Test 'a model that does not print the member forces stops the run before STAAD, with the row to add; the row back, STAAD runs again and the run goes on' {
     Set-Cells $frame @(@('STAAD run', 'F2', 'PRINT JOINT DISPLACEMENTS LIST ALL'), @('STAAD run', 'B3', ''), @('STAAD run', 'F3', ''))
+    # (the model changed, so its .std is written over: only on a yes, which a run with no window has to be given)
+    $t0 = [CalcFlow.SharedFile]::Sha256($std)
     $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      waits for you: writing over rack.std needs your yes, and there is no window here to ask in.') 1 ($o -join "`n")
+    Assert-Equal ([CalcFlow.SharedFile]::Sha256($std)) $t0 'nothing is written without a yes'
+    $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen -OverwriteModel
     Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
     Assert-Equal (& $said $o 'all      stopped: the results of rack.std would not hold what CalcFlow reads. STAAD was not run.') 1 ($o -join "`n")
     Assert-Equal (& $said $o '`[fix  `] no member forces are printed, and the beam end forces are read from them. On the frame workbook''s STAAD run sheet add a row: Action = PRINT, Text = PRINT MEMBER FORCES ALL') 1 ($o -join "`n")
     Assert-Equal (& $runs) 1 'STAAD was not run on it'
     Set-Cells $frame @(@('STAAD run', 'F2', 'PRINT MEMBER FORCES ALL'), @('STAAD run', 'B3', 'PRINT'), @('STAAD run', 'F3', 'PRINT SUPPORT REACTIONS'))
-    $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen
+    $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen -OverwriteModel
     if ([CalcFlow.LibreOffice]::Find()) { Assert-Equal $LASTEXITCODE 0 ($o -join "`n") }
     Assert-Equal (& $said $o 'all      STAAD: analysing rack.std (its results are older than the model):*') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'all      the results: rack.anl is the one read last, unchanged') 1 'the same results again are not read again'
     Assert-Equal (& $runs) 2
 }
 
-Test 'a .std edited outside the frame workbook is not written over: the run stops and says how to have it written again' {
+Test 'a .std edited outside the frame workbook is written over only on a yes, and is kept first as a dated copy' {
     [IO.File]::AppendAllText($std, "* edited in STAAD`r`n")
     $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen
-    Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-Equal (& $said $o 'all      the STAAD model: writing rack.std from rack.xlsx (it was changed since it was written)') 1 ($o -join "`n")
-    Assert-Equal (& $said $o 'all      stopped: rack.std was not written.*') 1 ($o -join "`n")
-    Assert-Equal (& $said $o '*move or delete it first: its edits are not in the workbook.') 1 ($o -join "`n")
+    Assert-Equal (& $said $o '         This puts the workbook''s model in the place of rack.std, in the tool''s own writing of it. The model as it is now is kept beside it as a dated copy.') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      waits for you: writing over rack.std needs your yes, and there is no window here to ask in.') 1 ($o -join "`n")
     Assert-True ([IO.File]::ReadAllText($std).Contains('* edited in STAAD')) 'the edited file is as it was'
+    Assert-Equal @(Get-ChildItem -LiteralPath $proj -Filter 'rack (before *).std').Count 0
     Assert-Equal (& $runs) 2
+    $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen -OverwriteModel
+    if ([CalcFlow.LibreOffice]::Find()) { Assert-Equal $LASTEXITCODE 0 ($o -join "`n") }
+    $kept = @(Get-ChildItem -LiteralPath $proj -Filter 'rack (before *).std')
+    Assert-Equal $kept.Count 1 ($o -join "`n")
+    Assert-True ([IO.File]::ReadAllText($kept[0].FullName).Contains('* edited in STAAD')) 'the copy is the edited model'
+    Assert-True (-not [IO.File]::ReadAllText($std).Contains('* edited in STAAD')) 'the .std is the workbook''s model again'
+    Assert-Equal (& $said $o 'all      STAAD: analysing rack.std (its results are older than the model):*') 1 ($o -join "`n")
+    Assert-Equal (& $runs) 3
 }
 
 Test 'STAAD''s results with an error stop the run; an engine that is not found is said with where to give it' {
@@ -302,7 +317,7 @@ Test 'the engine is taken from the environment variable the frame workbook''s ow
     finally { Remove-Item Env:PLUTO_STAAD -ErrorAction SilentlyContinue }
     if ([CalcFlow.LibreOffice]::Find()) { Assert-Equal $LASTEXITCODE 0 ($o -join "`n") }
     Assert-Equal (& $said $o 'all      STAAD: analysing rack.std (it has no results yet):*') 1 ($o -join "`n")
-    Assert-Equal (& $runs) 3
+    Assert-Equal (& $runs) 4
 }
 
 Test 'with no frame workbook named, Run all starts from the Anl file and does the rest the same way' {

@@ -12,6 +12,9 @@
                     missing or older. Without one it starts from the "Anl file" setting (or -Anl). Then post-process
                     when the results are new, refresh when the model or the templates differ from the workbook,
                     and calcs. It stops, with exit code 0, while no beam end has a connection: that is the engineer's.
+                    A .std that is there is written over only on a yes, asked in the window every time (a model the
+                    tool did not write is kept first as "<name> (before <date time>).std"); -OverwriteModel says yes
+                    beforehand, and with no window to ask in the run stops there, with exit code 0.
     master          the master workbook, once, in a central folder: -Out <central folder> -Templates <folder>
                     -> CalcFlow.xlsx with no model (the templates, the connection marks and their inputs, the settings
                     do not depend on a model: set them up there, once, and keep it current with its Refresh config)
@@ -24,8 +27,9 @@
     setup           a project's folder set up, by Setup.cmd copied into it: -Out <project folder> [-Master <the master
                     CalcFlow.xlsx>] [-Templates <folder>]. Nothing that is there is written over.
                     1. the frame workbook: the one in the folder; none there, it is written from the STAAD model
-                       (.std) that is in the folder (scripts\frame\Build-Frame.ps1 -In <the .std> -Xlsx: <name>_std.xlsx,
-                       the model itself left as it is); several workbooks or models, or neither, it stops and says;
+                       (.std) that is in the folder, under the model's own name (scripts\frame\Build-Frame.ps1 -In
+                       <name>.std -Xlsx -Out <name>: <name>.xlsx, the model itself left as it is until the workbook
+                       changes); several workbooks or models, or neither, it stops and says;
                     2. CalcFlow.xlsx: a copy of the master with "Frame workbook" set (later changes to the master do not
                        reach it); with no master, made from -Templates as new makes it;
                     3. the launchers: CalcFlow's (Run all.cmd among them) and the frame workbook's own.
@@ -137,7 +141,9 @@ param(
     [ValidateSet('Manual', 'Automatic')][string]$WriteModels = 'Manual',
     [int]$ModelSeconds = 300,
     # for the tests: a program run in place of Excel and the macro, as  <program> "<filled-in copy>" "<model>.std"
-    [string]$ModelWriter
+    [string]$ModelWriter,
+    # all: yes, beforehand, to writing the frame workbook's model over its .std (Run all asks in its window otherwise)
+    [switch]$OverwriteModel
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Import-CalcFlow.ps1')
@@ -508,12 +514,25 @@ function Invoke-CfFrame {
     # 5.1 turns a redirected error line of a program into an error of this script)
     $o = & $exe -NoProfile -ExecutionPolicy Bypass -File $runner @args
     $code = $LASTEXITCODE
+    # (its last RESULT line, for a caller that needs more than the exit code; its own question line is the caller's to word)
+    $script:CfFrameResult = $null
     foreach ($l in @($o)) {
         $line = "$l"
-        if (-not $line.Trim() -or $line -match '^\[(step|load)\s*\]' -or $line -like 'RESULT *') { continue }
+        if ($line -like 'RESULT *') { try { $script:CfFrameResult = $line.Substring(7) | ConvertFrom-Json } catch { } }
+        if (-not $line.Trim() -or $line -match '^\[(step|load|ask)\s*\]' -or $line -like 'RESULT *') { continue }
         Write-Host "  $line"
     }
     return $code
+}
+
+# A yes or no asked in the window: $true, $false, or $null when there is no window to ask in (input or output taken
+# by another program, as in a script or a test).
+function Read-CfYes([string]$Title, [string]$Text, [string]$Yes, [string]$No) {
+    if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { return $null }
+    $choices = [Management.Automation.Host.ChoiceDescription[]]@(
+        (New-Object Management.Automation.Host.ChoiceDescription '&Yes', $Yes),
+        (New-Object Management.Automation.Host.ChoiceDescription '&No', $No))
+    try { return ($Host.UI.PromptForChoice($Title, $Text, $choices, 1) -eq 0) } catch { return $null }
 }
 
 # the project's current model (the last .anl post-processed); stops when there is none
@@ -637,15 +656,35 @@ switch ($Verb) {
             $why = [CalcFlow.Flow]::StdDue($fwb, $base)
             if ($why) {
                 Write-CfAll ("the STAAD model: writing {0} from {1} ({2})" -f $stdName, $fname, $why) 'Cyan'
-                $code = Invoke-CfFrame -In $fwb -Out $base -Std
+                $force = @()
+                if ($OverwriteModel) { $force = @('-Force') }
+                $code = Invoke-CfFrame -In $fwb -Out $base -Std @force
+                if ($code -eq 3) {
+                    # a .std that is there is written over only on a yes, every time (the runner wrote nothing)
+                    $copy = $script:CfFrameResult -and $script:CfFrameResult.copy
+                    $text = "This puts the workbook's model in the place of {0}, in the tool's own writing of it." -f $stdName
+                    if ($copy) { $text += ' The model as it is now is kept beside it as a dated copy.' }
+                    Write-Host "         $text"
+                    $yes = Read-CfYes ("Write over {0}?" -f $stdName) $text ("Write {0} from {1}" -f $stdName, $fname) 'Keep the .std as it is: Run all stops here'
+                    if ($yes) { $code = Invoke-CfFrame -In $fwb -Out $base -Std -Force }
+                    elseif ($null -eq $yes) {
+                        Write-CfAll ("waits for you: writing over {0} needs your yes, and there is no window here to ask in." -f $stdName) 'Yellow'
+                        Write-Host '         Run all asks in its own window (Run all.cmd); from a script, add -OverwriteModel.'
+                        exit 0
+                    }
+                    else {
+                        Write-CfAll ("waits for you: {0} was not written over, at your word. It is not the workbook's model as it is saved now." -f $stdName) 'Yellow'
+                        Write-Host ("         Run Run all again and answer yes, or take the change back out of {0}." -f $fname)
+                        exit 0
+                    }
+                }
                 if ($code -ne 0) {
                     Write-CfAll ("stopped: {0} was not written. The lines above name what the frame workbook has to change." -f $stdName) 'Red'
-                    if ($why -like 'it was changed*') { Write-Host ("         {0} was edited outside the frame workbook (STAAD.Pro saves its edits into it). To have it written again from the workbook, move or delete it first: its edits are not in the workbook." -f $std) -ForegroundColor Red }
                     Write-Host '         Then run Run all again.'
                     exit 1
                 }
             }
-            else { Write-CfAll ("the STAAD model: {0} is {1}'s, as it was written" -f $stdName, $fname) }
+            else { Write-CfAll ("the STAAD model: {0} and {1} are one model, nothing to write" -f $stdName, $fname) }
 
             # ---- what it prints: a model whose results would not hold what is read is not run
             $missing = @([CalcFlow.Flow]::Missing([CalcFlow.Flow]::Prints($std), [CalcFlow.ProjectBook]::TakesReactions($wb)))
@@ -928,7 +967,13 @@ switch ($Verb) {
             }
             $stdName = [IO.Path]::GetFileName($stds[0])
             Write-Host ("frame    none is here: writing it from the STAAD model {0}, which is left as it is" -f $stdName)
-            if ((Invoke-CfFrame -In $stds[0] -Xlsx) -ne 0) {
+            # under the model's own name: <name>.std gives <name>.xlsx, whose .std is the model itself
+            $ownBase = Join-Path $folder ([IO.Path]::GetFileNameWithoutExtension($stds[0]))
+            if (Test-Path -LiteralPath $ownBase -PathType Container) {
+                Write-Host ("stopped  a folder named {0} is here, where the frame workbook's files would be named. Rename one of the two, then run Setup again." -f [IO.Path]::GetFileName($ownBase)) -ForegroundColor Red
+                exit 1
+            }
+            if ((Invoke-CfFrame -In $stds[0] -Xlsx -Out $ownBase) -ne 0) {
                 Write-Host ("stopped  the frame workbook was not written from {0}: the lines above say what in the model it cannot take." -f $stdName) -ForegroundColor Red
                 exit 1
             }
@@ -938,7 +983,8 @@ switch ($Verb) {
                 exit 1
             }
             $frameName = [IO.Path]::GetFileName($made[0])
-            Write-Host ("frame    {0}: the model from here on. Run all writes its own .std from it ({1}.std) and leaves {2} alone." -f $frameName, [IO.Path]::GetFileNameWithoutExtension($frameName), $stdName)
+            Write-Host ("frame    {0}: the model from here on. {1} is left as it is until the workbook changes." -f $frameName, $stdName)
+            Write-Host ("         Run all then asks before it writes {0} from the workbook, every time, and keeps a dated copy of a model the tool did not write." -f $stdName)
         }
         # its own launchers, where it has none (a workbook brought here without them): the workbook is not touched
         $framePath = $frameName

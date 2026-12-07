@@ -81,8 +81,15 @@ namespace CalcFlow
             var list = new List<string>();
             if (!Directory.Exists(folder)) return list;
             foreach (string f in Directory.GetFiles(folder).OrderBy(x => Path.GetFileName(x), StringComparer.OrdinalIgnoreCase))
-                if (string.Equals(Path.GetExtension(f), ".std", StringComparison.OrdinalIgnoreCase)) list.Add(f);
+                if (string.Equals(Path.GetExtension(f), ".std", StringComparison.OrdinalIgnoreCase) && !IsKeptCopy(f)) list.Add(f);
             return list;
+        }
+
+        // "<name> (before 2026-12-07 101500).std": a model as it was before the frame workbook wrote over it, kept by the
+        // frame runner. It is not the project's model.
+        public static bool IsKeptCopy(string std)
+        {
+            return Regex.IsMatch(Path.GetFileName(std) ?? "", @" \(before \d{4}-\d{2}-\d{2} \d{6}\)\.std$", RegexOptions.IgnoreCase);
         }
 
         // <folder>\<name> of the frame workbook's outputs. Its own "<name> - std.cmd" says the name (the workbook's,
