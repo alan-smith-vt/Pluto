@@ -191,6 +191,29 @@ public static class FrameStd
         return s == "-0" ? "0" : s;
     }
 
+    // A table shape kept by name (2026-12-07). A shape picked in STAAD has no numbers in the .std: StdToFrame takes them
+    // from SAP's section library. On a machine without it the section is kept by name: a catalog row with its Shape and
+    // SectInFile and no dimensions, and STAAD's own line in its Notes (a field of SAP's own, which goes with the section
+    // through the workbook), "STAAD <table>: <TABLE ...>". -Std writes that line back; what needs the section's numbers
+    // (property modifiers, rigid end zones under self weight, a temperature gradient, an offset to its top or bottom) is
+    // refused, and so is a SAP export (FrameSapLibrary.Check).
+    public const string ByNamePrefix = "STAAD ";
+    public static string ByName(string table, string spec) { return ByNamePrefix + (table ?? "").Trim() + ": " + (spec ?? "").Trim(); }
+    // { table, spec } of a Notes text ByName wrote; null for any other
+    public static string[] ByNameOf(string notes)
+    {
+        string n = (notes ?? "").Trim().Trim('"').Trim();
+        if (!n.StartsWith(ByNamePrefix, StringComparison.Ordinal)) return null;
+        int at = n.IndexOf(": TABLE ", StringComparison.Ordinal);
+        if (at < ByNamePrefix.Length) return null;
+        return new[] { n.Substring(ByNamePrefix.Length, at - ByNamePrefix.Length).Trim(), n.Substring(at + 2).Trim() };
+    }
+    public static bool IsByName(FrameSection s)
+    {
+        var r = s == null ? null : s.Rec(FrameSection.General);
+        return r != null && r.Yes("FromFile") && !r.Has("Area") && ByNameOf(r.Get("Notes")) != null;
+    }
+
     // ids as STAAD lists them: runs of consecutive numbers as "a TO b"
     public static string Condense(IEnumerable<int> ids)
     {
@@ -285,6 +308,9 @@ public static class FrameStd
     internal static string[] StaadTable(Func<string, string> get)
     {
         Func<string, string> g = k => (get(k) ?? "").Trim().Trim('"').Trim();
+        // a shape kept by name (ByName): STAAD's own line, as it was read
+        string[] own = ByNameOf(get("Notes"));
+        if (own != null) return own;
         string n = g("SectInFile").ToUpperInvariant(), shape = g("Shape").ToLowerInvariant();
         Func<string, bool> like = re => System.Text.RegularExpressions.Regex.IsMatch(n, re);
         switch (shape)
@@ -538,6 +564,7 @@ public static class FrameStd
                 fi.Beta = Beta(fi.Ax[0], fi.Ax[1]);
                 if (!Section(fi, who)) continue;
                 Offsets(fi, who);
+                if (fi.P.ByName && (fi.ZoneI > 0 || fi.ZoneJ > 0) && AnySelfWeight) { Refuse(who + ": rigid end zones under self weight, on section " + fi.S.Label + ", which is kept by name: the zones' weight needs its area (SAP's section library was not there when the .std was read)"); continue; }
                 Releases(fi);
                 Frames.Add(fi);
                 FrameOf[f.Label] = fi;
@@ -570,6 +597,7 @@ public static class FrameStd
             for (int k = 0; k < 6; k++)
                 if (fi.Mods[k] <= 0) { Refuse(who + ": property modifier " + FrameMember.ModifierKeys[k] + " = " + N(fi.Mods[k]) + " (STAAD needs a positive property)"); return false; }
             bool mods = fi.Mods.Take(6).Any(x => x != 1);
+            if (p.ByName && fi.Mods.Any(x => x != 1)) { Refuse(who + ": section " + s.Label + " is kept by name, without its numbers (SAP's section library was not there when the .std was read), and a frame's property modifiers need them"); return false; }
             fi.Table = TableName(s, p);
             if (p.Stale) Note("section " + s.Label + ": its row's area and inertias disagree with its dimensions; SAP works them out from the dimensions on import, and so does this file (A " + N(p.A) + ")");
             if (angle && mods) { Refuse(who + ": angle " + s.Label + " with property modifiers (STAAD's table cannot take them, and its PRIS has no I23)"); return false; }
@@ -647,6 +675,7 @@ public static class FrameStd
                     if ((cp == 5 || cp == 11) && both) { }
                     else if (cp == 2 && topBottom && half > 0) fi.Trans = Mul(e2, half);
                     else if (cp == 8 && topBottom && half > 0) fi.Trans = Mul(e2, -half);
+                    else if (fi.P.ByName) Refuse(who + ": cardinal point " + FrameMember.CardinalText(cp) + " on section " + fi.S.Label + ", which is kept by name: the offset needs its depth (SAP's section library was not there when the .std was read)");
                     else Refuse(who + ": cardinal point " + FrameMember.CardinalText(cp) + " on a " + fi.S.Shape + " section (STAAD offsets are written for bottom / middle / top center of sections symmetric about local 3 only)");
                 }
                 string sys = f.JointOffsetSys;
@@ -1197,7 +1226,7 @@ public static class FrameStd
             if (fi.Delta != 0) { Refuse(who + ": a temperature gradient on an angle (STAAD's y / z are its principal axes, SAP's 2 / 3 its legs)"); return; }
             bool two = Is(type, "Gradient2");
             double depth = two ? fi.P.Depth : fi.P.Width;
-            if (depth <= 0) { Refuse(who + ": a gradient on section " + fi.S.Label + ", which has no " + (two ? "t3" : "t2")); return; }
+            if (depth <= 0) { Refuse(who + ": a gradient on section " + fi.S.Label + ", which has no " + (two ? "t3" : "t2") + (fi.P.ByName ? " (it is kept by name: SAP's section library was not there when the .std was read)" : "")); return; }
             // STAAD: the difference top (+y) minus bottom, and side to side along z, over the section's depth / width
             if (two) v[1] += t * depth; else v[2] += t * depth;
         }
@@ -1620,7 +1649,9 @@ public static class FrameStd
                     foreach (var g in block.GroupBy(x => (x.Sec == null ? "" : x.Sec.Label) + "\n" + x.Prop))
                     {
                         var first = g.First();
-                        if (first.Sec != null) comment("SAP section " + first.Sec.Label + (first.Prop.StartsWith("TABLE ", StringComparison.Ordinal) ? ": " + SectionRow(first.Sec) : ""));
+                        // (a shape kept by name has no SAP row to give: read again, it is looked up again, in SAP's library where
+                        // that machine has it)
+                        if (first.Sec != null) comment("SAP section " + first.Sec.Label + (first.Prop.StartsWith("TABLE ", StringComparison.Ordinal) && !IsByName(first.Sec) ? ": " + SectionRow(first.Sec) : ""));
                         line(Condense(g.Select(x => x.Id)) + " " + first.Prop);
                     }
                 }
