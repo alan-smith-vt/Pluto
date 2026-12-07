@@ -3,7 +3,8 @@
 # SAP and STAAD exactly; a model made in STAAD holds things it did not carry: a material line written twice, a PRINT
 # before the analysis, a G of its own, table shapes on a machine with no SAP section library, self weight on some
 # members only or sideways, a load a hair past a member's end. Each is read, said in a note, and written back as STAAD
-# had it; what the workbook still cannot hold is refused in words. The runner writes nothing inside the repo, so
+# had it; what the workbook still cannot hold is refused in words. The model's comments and its job information come
+# back too, each comment above the line of the item it stood before. The runner writes nothing inside the repo, so
 # everything is in a temporary folder outside it. The model and every name and number in it are made up.
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('calcflow-framestaad-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -179,6 +180,153 @@ Test 'a truss member left out of every self weight list is not refused for its d
     $o = Invoke-Frame -In (Set-Model 'truss in.std' $truss.Replace('SELFWEIGHT X 1 LIST 1 TO 3', 'SELFWEIGHT X 1 LIST 1 TO 4')) -Std -Out (Join-Path $tmp 'truss in back')
     Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
     Assert-Equal (& $said $o '`[refuse*member 4 (truss): its material MAT_B has a DENSITY under SELFWEIGHT (SAP''s links carry no weight)') 1 ($o -join "`n")
+}
+
+# ---- the comments of a model, and its job information: each comment travels with the item whose command it stood
+# before, unseen in the workbook, and comes back above that item's line, as it was
+$noted = @'
+* A made-up portal, to try comments on
+* a second line; with a semicolon and a "quote"
+STAAD SPACE
+START JOB INFORMATION
+ENGINEER DATE 01-Jan-26
+JOB NAME Made-up portal
+END JOB INFORMATION
+INPUT WIDTH 79
+* still the opening block
+UNIT FEET KIP
+* before the joints
+JOINT COORDINATES
+* base of the left column
+1 0 0 0; 2 0 10 0;
+* roof level
+3 5 10 0; 4 5 0 0;
+* ---- members ----
+MEMBER INCIDENCES
+* the left column
+1 1 2;
+2 2 3;
+* a long one a long one a long one a long one a long one a long one a long one a long one a long one, to its end
+*
+*   indented   and    spaced
+* the right column
+3 3 4;
+DEFINE MATERIAL START
+* our steel
+ISOTROPIC MAT_A
+E 4.2e+06
+POISSON 0.3
+* its weight
+DENSITY 0.49
+ALPHA 6.5e-06
+END DEFINE MATERIAL
+* properties follow
+MEMBER PROPERTY AMERICAN
+* columns
+1 3 PRIS YD 1 ZD 0.5
+* the beam
+2 PRIS YD 1.2 ZD 0.5
+CONSTANTS
+* all one material
+MATERIAL MAT_A ALL
+* fixed bases
+SUPPORTS
+* both columns
+1 4 FIXED
+* ==== loads ====
+LOAD 1 LOADTYPE Dead TITLE DL
+* the frame's own weight
+SELFWEIGHT Y -1
+* on the beam
+MEMBER LOAD
+* roofing
+2 UNI GY -0.2
+* a load of nothing, kept for later
+1 UNI GX 0
+* the live load
+LOAD 2 LOADTYPE Live TITLE LL
+JOINT LOAD
+* a hoist at the corner
+3 FY -1.5
+* and its trolley, on the same joint
+3 FX 0.2
+* factored
+LOAD COMB 3 COMBO
+1 1.2 2 1.6
+* run it
+PERFORM ANALYSIS
+* joints, for the record
+PRINT JOINT COORDINATES
+* forces for the connections
+PRINT MEMBER FORCES ALL
+* reactions for the base plates
+PRINT SUPPORT REACTIONS
+* the end
+FINISH
+* after the end
+'@
+
+Test 'the comments of a model come back when the workbook writes it again: each above the line of the item it stood before, as it was; the job information too' {
+    $src = Set-Model 'noted.std' $noted
+    $o = Invoke-Frame -In $src -Xlsx -Out (Join-Path $tmp 'noted')
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o '*STAAD''s job information is kept for -Std, which writes it back as it is (ENGINEER DATE 01-Jan-26; JOB NAME Made-up portal)*') 1 ($o -join "`n")
+    $o = Invoke-Frame -In (Join-Path $tmp 'noted.xlsx') -Std -Out (Join-Path $tmp 'noted back')
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $t = @([IO.File]::ReadAllLines((Join-Path $tmp 'noted back.std')))
+    # the line a comment is written above: the next line that is not a comment
+    $above = { param($comment) $i = [Array]::IndexOf($t, $comment); if ($i -lt 0) { return "(not in the file: $comment)" }; $j = $i + 1; while ($j -lt $t.Count -and $t[$j].StartsWith('*')) { $j++ }; return $t[$j] }
+    $pairs = @(
+        @('* before the joints', 'JOINT COORDINATES'), @('* base of the left column', '1 0 0 0'), @('* roof level', '3 5 10 0'),
+        @('* ---- members ----', 'MEMBER INCIDENCES'), @('* the left column', '1 1 2'), @('* the right column', '3 3 4'),
+        @('* our steel', 'ISOTROPIC MAT_A'), @('* its weight', 'ISOTROPIC MAT_A'),
+        @('* properties follow', 'MEMBER PROPERTY AMERICAN'), @('* fixed bases', 'SUPPORTS'), @('* both columns', '1 FIXED'),
+        @('* all one material', 'CONSTANTS'),       # (it stood before MATERIAL ... ALL, a line of no one member: with its block's heading)
+        @('* ==== loads ====', 'LOAD R1 LOADTYPE Dead TITLE DL'), @('* the frame''s own weight', 'SELFWEIGHT Y -1'), @('* on the beam', 'MEMBER LOAD'), @('* roofing', '2 UNI GY -0.2'),
+        @('* the live load', 'LOAD R2 LOADTYPE Live TITLE LL'), @('* a hoist at the corner', '3 FX 0.2 FY -1.5'), @('* and its trolley, on the same joint', '3 FX 0.2 FY -1.5'),
+        @('* factored', 'LOAD COMBINATION 3 COMBO'), @('* run it', 'PERFORM ANALYSIS'),
+        @('* joints, for the record', 'PRINT JOINT COORDINATES'), @('* forces for the connections', 'PRINT MEMBER FORCES ALL'), @('* reactions for the base plates', 'PRINT SUPPORT REACTIONS'),
+        @('* the end', 'FINISH'))
+    foreach ($p in $pairs) { Assert-Equal (& $above $p[0]) $p[1] "$($p[0])`n$($t -join "`n")" }
+    # a property line's comment stands above the tool's own "SAP section" line, which is read as the tool's from there on
+    $i = [Array]::IndexOf($t, '* columns')
+    Assert-Match $t[$i + 1] '^\* SAP section ' ($t -join "`n")
+    Assert-Match $t[$i + 2] '^1 3 PRIS ' ($t -join "`n")
+    # as it was: a semicolon, a double quote, a long line, an empty one, its spacing
+    foreach ($line in '* a second line; with a semicolon and a "quote"', '* a long one a long one a long one a long one a long one a long one a long one a long one a long one, to its end', '*', '*   indented   and    spaced') {
+        Assert-True ([Array]::IndexOf($t, $line) -ge 0) "$line`n$($t -join "`n")"
+    }
+    # the opening block and the job information, at the top; what stood after FINISH, at the end
+    Assert-Equal (($t[0..7]) -join '|') 'STAAD SPACE|START JOB INFORMATION|ENGINEER DATE 01-Jan-26|JOB NAME Made-up portal|END JOB INFORMATION|* A made-up portal, to try comments on|* a second line; with a semicolon and a "quote"|* still the opening block'
+    Assert-Match $t[8] '^\* Written by Pluto ' 'then the tool''s own header'
+    Assert-Equal "$($t[$t.Count - 2])|$($t[$t.Count - 1])" 'FINISH|* after the end'
+    # a comment whose line is not written again (a load of nothing) is at the head of its block
+    Assert-Equal $t[[Array]::IndexOf($t, 'DEFINE REFERENCE LOADS') + 1] '* a load of nothing, kept for later' ($t -join "`n")
+    # every comment once
+    foreach ($c in @($noted -split "`r?`n" | Where-Object { $_.StartsWith('*') })) { Assert-Equal @($t | Where-Object { $_ -eq $c }).Count 1 $c }
+}
+
+Test 'the written file, read and written again, holds the engineer''s comments once and in the same places; a SAP export holds none; a file with no comments gets none' {
+    $o = Invoke-Frame -In (Join-Path $tmp 'noted back.std') -Std -S2k -Out (Join-Path $tmp 'noted again')
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o '`[refuse*') 0 ($o -join "`n")
+    # (the tool's own header, from "Written by Pluto" to INPUT WIDTH, names the file it was written from, and so differs)
+    $mine = {
+        param($path)
+        $all = @([IO.File]::ReadAllLines($path)); $out = @(); $own = $false
+        foreach ($l in $all) { if ($l.StartsWith('* Written by Pluto ')) { $own = $true }; if ($l.StartsWith('INPUT WIDTH')) { $own = $false }; if (-not $own) { $out += $l } }
+        return $out
+    }
+    Assert-Equal ((& $mine (Join-Path $tmp 'noted again.std')) -join "`n") ((& $mine (Join-Path $tmp 'noted back.std')) -join "`n")
+    Assert-True (-not [IO.File]::ReadAllText((Join-Path $tmp 'noted again.s2k')).Contains('PLUTO STAAD')) 'SAP gets none of the model''s STAAD data, the comments among it'
+    # no comments in, none out but the tool's own
+    $bare = (@($noted -split "`r?`n" | Where-Object { -not $_.StartsWith('*') }) -join "`n")
+    $o = Invoke-Frame -In (Set-Model 'bare.std' $bare) -Std -Out (Join-Path $tmp 'bare back')
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $b = @([IO.File]::ReadAllLines((Join-Path $tmp 'bare back.std')))
+    Assert-True (@($b | Where-Object { $_.StartsWith('* Written by Pluto ') }).Count -eq 1) ($b -join "`n")
+    # (outside its header the tool writes one kind of comment here: a section's name above its property line)
+    Assert-Equal @(& $mine (Join-Path $tmp 'bare back.std') | Where-Object { $_.StartsWith('*') -and -not $_.StartsWith('* SAP section ') }).Count 0 ($b -join "`n")
 }
 
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
