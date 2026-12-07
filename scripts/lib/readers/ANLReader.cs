@@ -1933,7 +1933,11 @@ public class AnlGroupParser
 	// A section as STAAD reads its commands (a .std; numbered: an .anl's echo of its input): one entry per command, its
 	// continuation lines (ending "-") joined, ";" separating commands, page breaks and warnings dropped; the comment lines
 	// ("*") just before a command are kept with it. The section's own command is the first entry.
-	public List<StaadCommand> Commands(AnlSection section, bool numbered)
+	public List<StaadCommand> Commands(AnlSection section, bool numbered) { return Commands(section, numbered, null); }
+
+	// tail (when given): the comment lines after the section's last command, as written. They stand before the next
+	// section's own command, which is the next section's first entry: the caller hands them on (StaadInput.Read).
+	public List<StaadCommand> Commands(AnlSection section, bool numbered, List<string> tail)
 	{
 		long length = section.EndOffset - section.StartOffset;
 		byte[] buf = new byte[length];
@@ -1944,6 +1948,7 @@ public class AnlGroupParser
 		}
 		var o = new List<StaadCommand>();
 		var comments = new List<string>();
+		var rawComments = new List<string>();
 		var open = new StringBuilder();
 		foreach (string raw in Encoding.UTF8.GetString(buf).Split('\n'))
 		{
@@ -1952,7 +1957,7 @@ public class AnlGroupParser
 			if (numbered) line = LineNumber.Replace(line, "");
 			line = line.Trim();
 			if (line.Length == 0) continue;
-			if (line[0] == '*') { comments.Add(line.Substring(1).Trim()); continue; }
+			if (line[0] == '*') { comments.Add(line.Substring(1).Trim()); rawComments.Add(line); continue; }
 			string[] parts = line.Split(';');
 			for (int k = 0; k < parts.Length; k++)
 			{
@@ -1964,7 +1969,9 @@ public class AnlGroupParser
 				if (text.Length == 0) continue;
 				var c = new StaadCommand(text);
 				c.Comments.AddRange(comments);
+				c.Raw.AddRange(rawComments);
 				comments.Clear();
+				rawComments.Clear();
 				o.Add(c);
 			}
 		}
@@ -1972,8 +1979,11 @@ public class AnlGroupParser
 		{
 			var c = new StaadCommand(open.ToString().Trim());
 			c.Comments.AddRange(comments);
+			c.Raw.AddRange(rawComments);
+			rawComments.Clear();
 			o.Add(c);
 		}
+		if (tail != null) tail.AddRange(rawComments);
 		return o;
 	}
 
@@ -2018,6 +2028,7 @@ public sealed class StaadCommand
 	public readonly string Text;
 	public readonly string[] Tokens;
 	public readonly List<string> Comments = new List<string>();   // the comment lines just before it, "*" removed
+	public readonly List<string> Raw = new List<string>();        // the same lines as written, "*" and all (kept verbatim)
 
 	public StaadCommand(string text)
 	{
@@ -2025,6 +2036,21 @@ public sealed class StaadCommand
 		// at any kind of blank (a no-break space pasted in looks like a space, and would leave "TYPE STEEL" one word)
 		Tokens = text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
 	}
+}
+
+// Comment lines of a .std with the command they stood before (StaadInput.Notes, 2026-12-07): a model read into the
+// frame workbook and written again keeps the engineer's comments, each with the item of that command (StdToFrame).
+public sealed class StaadNote
+{
+	public string Section;                            // the section the command is in (MEMBER PROPERTY, LOAD, MEMBER LOAD ...)
+	public bool Head;                                 // the command is the section's own (its heading)
+	public string Text;                               // the command, as StaadCommand has it
+	public string[] Tokens;
+	public StaadLoad Load;                            // the load the command belongs to (a load's heading, block or line)
+	public string Material;                           // the material being defined (a line of DEFINE MATERIAL)
+	public bool Output;                               // the command is one of the output and design commands (StaadInput.Output)
+	public int Nth;                                   // (an output command) which of the file's commands of these words it is, from 1
+	public List<string> Lines = new List<string>();   // the comment lines as written
 }
 
 // A command of the form most STAAD data takes: an id list, then what applies to it ("1 2 5 TO 9 PRIS AX 1 ...",
@@ -2120,6 +2146,9 @@ public sealed class StaadInput
 	public bool Finished;                                               // FINISH
 	public readonly List<string> Unread = new List<string>();           // "<command>" or "<section>: <command>"
 	public readonly List<string> EarlyPrints = new List<string>();      // PRINT commands before the analysis (they are in Output too)
+	public readonly List<StaadNote> Notes = new List<StaadNote>();      // the comment lines, each with the command it stood before
+	public readonly List<string> Top = new List<string>();              // the comment lines before the first section that are not Pluto's header, as written
+	public readonly List<string> EndNotes = new List<string>();         // the comment lines after the last command read
 	public readonly List<string> Repeated = new List<string>();         // a material's line written twice with the same content, taken once
 	// output and design commands: every PRINT, and what follows the analysis (LOAD LIST, PARAMETER, CHECK CODE ...) but
 	// its load combinations and FINISH, as written. Not the model: listed, never read as it
@@ -2179,13 +2208,41 @@ public sealed class StaadInput
 		if (firstUnit != null) { s.BaseLength = firstUnit.Length; s.BaseForce = firstUnit.Force; }
 		bool unitsChange = s.Sections.Where(x => x.Name == "UNIT").Select(x => x.Length.ToString() + x.Force.ToString()).Distinct().Count() > 1;
 		var convertedSections = new HashSet<string>();
+		var carry = new List<string>();
+		string noteMaterial = null;
+		var outSeen = new Dictionary<string, int>(StringComparer.Ordinal);
 		foreach (var sec in s.Sections)
 		{
-			var cmds = grp.Commands(sec, false);
-			if (cmds.Count == 0) continue;
+			var tail = new List<string>();
+			var cmds = grp.Commands(sec, false, tail);
+			if (cmds.Count == 0) { carry.AddRange(tail); continue; }
 			var head = cmds[0];
 			var rest = cmds.Skip(1).ToList();
 			string name = sec.Name;
+			// the comments left at the end of the section before stand before this one's command
+			if (carry.Count > 0) { head.Raw.InsertRange(0, carry); carry.Clear(); }
+			carry.AddRange(tail);
+			// every comment is kept with its command (a load's own heading below, once the load is read)
+			bool loadHead = name == "LOAD" && !(head.Tokens.Length > 1 && Is(head.Tokens[1], "LIST"));
+			for (int ci = 0; ci < cmds.Count; ci++)
+			{
+				var c = cmds[ci];
+				if (name == "DEFINE MATERIAL START" && c.Tokens.Length == 2 && Is(c.Tokens[0], "ISOTROPIC")) noteMaterial = c.Tokens[1];
+				if (loadHead) continue;
+				bool output = name == "DEFINE ENVELOPE" || name == "END DEFINE ENVELOPE" ? false
+				            : after ? name != "FINISH" && !(name == "LOAD" && !Is(head.Tokens.Length > 1 ? head.Tokens[1] : "", "LIST"))
+				                    : name.StartsWith("PRINT") || name == "LOAD" || ((name == "PERFORM ANALYSIS" || name == "PDELTA") && ci > 0);
+				int nth = 0;
+				if (output)
+				{
+					string words = System.Text.RegularExpressions.Regex.Replace(c.Text, @"\s+", " ").Trim().ToUpperInvariant();
+					outSeen.TryGetValue(words, out nth);
+					outSeen[words] = ++nth;
+				}
+				if (c.Raw.Count == 0) continue;
+				s.Notes.Add(new StaadNote { Section = name, Head = ci == 0, Text = c.Text, Tokens = c.Tokens, Load = Block.Contains(name) ? load : null,
+				                            Material = name == "DEFINE MATERIAL START" ? noteMaterial : null, Output = output, Nth = nth, Lines = c.Raw.ToList() });
+			}
 			s.kL = UnitConvert.Length(1, sec.Length, s.BaseLength); s.kF = UnitConvert.Force(1, sec.Force, s.BaseForce);
 			bool converts = s.kL != 1 || s.kF != 1;
 			if (converts && !after && Numeric.Contains(name) && convertedSections.Add(name + "|" + s.unitText)) s.Converted.Add(name + " (UNIT " + s.unitText + ")");
@@ -2194,7 +2251,7 @@ public sealed class StaadInput
 			if (name == "END DEFINE ENVELOPE") { s.None(name, rest); continue; }
 			if (after && name != "FINISH")
 			{
-				if (name == "LOAD" && head.Tokens.Length > 1 && (Is(head.Tokens[1], "COMBINATION") || Is(head.Tokens[1], "COMB"))) { s.LoadIn(head, rest, false, true); continue; }
+				if (name == "LOAD" && head.Tokens.Length > 1 && (Is(head.Tokens[1], "COMBINATION") || Is(head.Tokens[1], "COMB"))) { s.NoteLoad(cmds, s.LoadIn(head, rest, false, true)); continue; }
 				if (name == "UNIT" || name.StartsWith("PRINT") || (name == "LOAD" && head.Tokens.Length > 1 && Is(head.Tokens[1], "LIST")) || !Model.Contains(name))
 				{
 					foreach (var c in cmds) s.Output.Add(c.Text);
@@ -2249,6 +2306,7 @@ public sealed class StaadInput
 				case "LOAD":
 					if (head.Tokens.Length > 1 && Is(head.Tokens[1], "LIST")) { load = null; foreach (var c in cmds) s.Output.Add(c.Text); break; }
 					load = s.LoadIn(head, rest, reference, false);
+					s.NoteLoad(cmds, load);
 					break;
 				case "SELFWEIGHT": case "JOINT LOAD": case "MEMBER LOAD": case "TEMPERATURE LOAD": case "REFERENCE LOAD": case "SUPPORT DISPLACEMENT LOAD":
 					s.BlockIn(name, head, rest, load);
@@ -2274,7 +2332,21 @@ public sealed class StaadInput
 			}
 			if (s.Finished) break;
 		}
+		s.EndNotes.AddRange(carry);
 		return s;
+	}
+
+	// the sections that hold a load's data (BlockIn)
+	static readonly HashSet<string> Block = new HashSet<string> { "SELFWEIGHT", "JOINT LOAD", "MEMBER LOAD", "TEMPERATURE LOAD", "REFERENCE LOAD", "SUPPORT DISPLACEMENT LOAD" };
+
+	// a load's own section (LOAD n ..., LOAD COMBINATION n ...): the comments of its heading and of its own lines
+	void NoteLoad(List<StaadCommand> cmds, StaadLoad made)
+	{
+		// (a combination is read into Loads and not handed back: it is the one just added)
+		if (made == null && Loads.Count > 0 && Loads[Loads.Count - 1].Text == cmds[0].Text) made = Loads[Loads.Count - 1];
+		for (int ci = 0; ci < cmds.Count; ci++)
+			if (cmds[ci].Raw.Count > 0)
+				Notes.Add(new StaadNote { Section = "LOAD", Head = ci == 0, Text = cmds[ci].Text, Tokens = cmds[ci].Tokens, Load = made, Lines = cmds[ci].Raw.ToList() });
 	}
 
 	// the comments and commands before the first section
@@ -2288,7 +2360,15 @@ public sealed class StaadInput
 		{
 			string line = raw.Trim();
 			if (line.Length == 0) continue;
-			if (line[0] == '*') { Header.Add(line.Substring(1).Trim()); continue; }
+			if (line[0] == '*')
+			{
+				// Pluto's own header starts "Written by Pluto" and runs to the first section; what stands before it is the
+				// engineer's opening block (a file Pluto did not write: every line)
+				string body = line.Substring(1).Trim();
+				if (Header.Count == 0 && !body.StartsWith("Written by Pluto", StringComparison.Ordinal)) Top.Add(line);
+				else Header.Add(body);
+				continue;
+			}
 			if (Is(line, "START JOB INFORMATION")) { job = true; continue; }
 			if (job) { if (Is(line, "END JOB INFORMATION")) job = false; else JobInformation.Add(line); continue; }
 			foreach (string p in line.Split(';')) if (p.Trim().Length > 0) Preamble.Add(p.Trim());
