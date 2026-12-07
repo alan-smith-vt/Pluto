@@ -297,6 +297,9 @@ public class AnlIndexer
 			if (upper.StartsWith(markers[i]))
 				return markers[i];
 		}
+		// a .std: any other PRINT command starts a section of its own (PRINT JOINT COORDINATES after END DEFINE ENVELOPE
+		// was read as a line of that block, and refused)
+		if (!hasEcho && StartsWithWord(upper, "PRINT")) return "PRINT";
 		if (hasEcho)
 		{
 			for (int i = 0; i < EchoOnlyMarkers.Length; i++)
@@ -2018,7 +2021,8 @@ public sealed class StaadCommand
 	public StaadCommand(string text)
 	{
 		Text = text;
-		Tokens = text.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+		// at any kind of blank (a no-break space pasted in looks like a space, and would leave "TYPE STEEL" one word)
+		Tokens = text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
 	}
 }
 
@@ -2114,6 +2118,8 @@ public sealed class StaadInput
 	public string Analysis;                                             // PERFORM ANALYSIS, PDELTA 30 ANALYSIS SMALLDELTA ...
 	public bool Finished;                                               // FINISH
 	public readonly List<string> Unread = new List<string>();           // "<command>" or "<section>: <command>"
+	public readonly List<string> EarlyPrints = new List<string>();      // PRINT commands before the analysis (they are in Output too)
+	public readonly List<string> Repeated = new List<string>();         // a material's line written twice with the same content, taken once
 	// output and design commands: every PRINT, and what follows the analysis (LOAD LIST, PARAMETER, CHECK CODE ...) but
 	// its load combinations and FINISH, as written. Not the model: listed, never read as it
 	public readonly List<string> Output = new List<string>();
@@ -2261,7 +2267,7 @@ public sealed class StaadInput
 				}
 				case "FINISH": s.Finished = true; break;
 				default:
-					if (name.StartsWith("PRINT")) { foreach (var c in cmds) s.Output.Add(c.Text); break; }
+					if (name.StartsWith("PRINT")) { foreach (var c in cmds) { s.Output.Add(c.Text); s.EarlyPrints.Add(c.Text); } break; }
 					foreach (var c in cmds) s.Unread.Add(c.Text);
 					break;
 			}
@@ -2564,23 +2570,38 @@ public sealed class StaadInput
 			double v;
 			if (Is(t[0], "ISOTROPIC") && t.Length == 2) { m = new StaadMaterial { Name = t[1], Converted = kL != 1 || kF != 1 }; Materials.Add(m); continue; }
 			if (m == null) { Unread.Add("DEFINE MATERIAL: " + c.Text); continue; }
-			if (t.Length == 2 && Number(t[1], out v) && new[] { "E", "POISSON", "G", "DENSITY", "ALPHA", "DAMP" }.Any(x => Is(t[0], x)) && !m.Values.ContainsKey(t[0]))
+			// a line written twice with the same content is taken once (Repeated); one that says something else the
+			// second time is not read, and says why
+			string why = "not a line of a material that is read (E, POISSON, G, DENSITY, ALPHA, DAMP, TYPE, STRENGTH)";
+			if (t.Length == 2 && Number(t[1], out v) && new[] { "E", "POISSON", "G", "DENSITY", "ALPHA", "DAMP" }.Any(x => Is(t[0], x)))
 			{
-				m.Values[t[0]] = Round(v * MaterialFactor(t[0]), t[1]);
-				continue;
+				double val = Round(v * MaterialFactor(t[0]), t[1]), had;
+				if (!m.Values.TryGetValue(t[0], out had)) { m.Values[t[0]] = val; continue; }
+				if (had == val) { Repeated.Add("material " + m.Name + ": " + c.Text + " twice, taken once"); continue; }
+				why = "a second " + t[0].ToUpperInvariant() + " in this material: the first says " + had.ToString("R", Inv);
 			}
-			if (t.Length == 2 && Is(t[0], "TYPE") && m.Type == null) { m.Type = t[1]; continue; }
-			if (Is(t[0], "STRENGTH") && t.Length % 2 == 1)
+			else if (t.Length == 2 && Is(t[0], "TYPE"))
 			{
-				bool ok = true;
+				if (m.Type == null) { m.Type = t[1]; continue; }
+				if (Is(m.Type, t[1])) { Repeated.Add("material " + m.Name + ": " + c.Text + " twice, taken once"); continue; }
+				why = "a second TYPE in this material: the first says " + m.Type;
+			}
+			else if (Is(t[0], "STRENGTH") && t.Length % 2 == 1)
+			{
+				bool ok = true, again = t.Length > 1;
+				var got = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
 				for (int k = 1; k + 1 < t.Length; k += 2)
 				{
-					if (!Number(t[k + 1], out v) || m.Strength.ContainsKey(t[k])) { ok = false; break; }
-					m.Strength[t[k]] = Is(t[k], "RY") || Is(t[k], "RT") ? v : Round(v * kF / (kL * kL), t[k + 1]);   // a stress; RY RT ratios
+					if (!Number(t[k + 1], out v) || got.ContainsKey(t[k])) { ok = false; break; }
+					got[t[k]] = Is(t[k], "RY") || Is(t[k], "RT") ? v : Round(v * kF / (kL * kL), t[k + 1]);   // a stress; RY RT ratios
 				}
-				if (ok) continue;
+				double was;
+				foreach (var kv in got) if (!m.Strength.TryGetValue(kv.Key, out was) || was != kv.Value) again = false;
+				if (ok && again) { Repeated.Add("material " + m.Name + ": " + c.Text + " twice, taken once"); continue; }
+				if (ok && !got.Keys.Any(k => m.Strength.ContainsKey(k))) { foreach (var kv in got) m.Strength[kv.Key] = kv.Value; continue; }
+				why = ok ? "a strength given a second time in this material, with another value" : "its numbers are not read";
 			}
-			Unread.Add("DEFINE MATERIAL " + m.Name + ": " + c.Text);
+			Unread.Add("DEFINE MATERIAL " + m.Name + ": " + c.Text + " (" + why + ")");
 		}
 	}
 
