@@ -548,6 +548,8 @@ public static class StdToFrame
         public readonly SortedDictionary<int, double[]> Joint = new SortedDictionary<int, double[]>();     // SAP F1..M3
         public readonly SortedDictionary<int, double[]> Ground = new SortedDictionary<int, double[]>();    // SAP U1..R3
         public readonly List<string> Point = new List<string>(), Dist = new List<string>(), Temp = new List<string>();
+        // self weight on some members only, or sideways: member -> SAP's gravity multipliers X Y Z (FRAME LOADS - GRAVITY)
+        public readonly SortedDictionary<int, double[]> Gravity = new SortedDictionary<int, double[]>();
     }
 
     sealed class Case { public int Number; public string Name, Type; public bool TypeNeeded; public readonly List<KeyValuePair<string, double>> Loads = new List<KeyValuePair<string, double>>(); }
@@ -1343,6 +1345,14 @@ public static class StdToFrame
 
         // ---------------- trusses: linear axial links
 
+        // whether a SELFWEIGHT block loads a member: one with no LIST loads every member
+        bool SelfWeightCovers(StaadBlock b, int id)
+        {
+            if (!(b.Head.Length > 3 && Is(b.Head[2], "LIST"))) return true;
+            int i = 3;
+            return In.IdList(b.Head, ref i).Contains(id);
+        }
+
         void TrussesIn()
         {
             var used = new HashSet<string>(StringComparer.Ordinal);
@@ -1358,7 +1368,7 @@ public static class StdToFrame
                 if (!MatOf.TryGetValue(t[0], out mat) || !Mats.ContainsKey(mat)) { Refuse(who + ": no material"); continue; }
                 double e = Val(mat, "E"), l = Len(Sub(Pos[t[2]], Pos[t[1]]));
                 if (l < 1e-9) { Refuse(who + ": zero length"); continue; }
-                if (Val(mat, "DENSITY") != 0 && In.Loads.Any(x => x.Blocks.Any(b => b.Name == "SELFWEIGHT"))) Refuse(who + ": its material " + mat + " has a DENSITY under SELFWEIGHT (SAP's links carry no weight)");
+                if (Val(mat, "DENSITY") != 0 && In.Loads.Any(x => x.Blocks.Any(b => b.Name == "SELFWEIGHT" && SelfWeightCovers(b, t[0])))) Refuse(who + ": its material " + mat + " has a DENSITY under SELFWEIGHT (SAP's links carry no weight)");
                 double ke = e * pr[0] / l, hk;
                 if (HeadKe.TryGetValue(t[0], out hk) && Close(pr[0], hk * l / e)) ke = hk;
                 string kt = F(ke), name;
@@ -1718,20 +1728,57 @@ public static class StdToFrame
             {
                 double f;
                 var head = b.Head;
-                // SELFWEIGHT Y -1 LIST <ids>: the same as none when the list holds every member and plate (SAP's self weight is
-                // the whole model's)
+                string said = who + ": SELFWEIGHT " + string.Join(" ", b.Head);
+                // SELFWEIGHT Y -1 LIST <ids>: the same as none when the list holds every member and plate
+                HashSet<int> listed = null;
                 if (head.Length > 3 && Is(head[2], "LIST"))
                 {
                     int i = 3;
                     var ids = new HashSet<int>(In.IdList(head, ref i));
+                    if (i != head.Length) { Refuse(said + " (its list)"); return; }
                     var every = In.Members.Select(x => x[0]).Concat(In.Plates.Select(x => x[0])).ToList();
-                    if (i != head.Length || !every.All(ids.Contains)) { Refuse(who + ": SELFWEIGHT " + string.Join(" ", head) + " (on some members only; SAP's self weight is the whole model's)"); return; }
-                    Note(who + ": SELFWEIGHT ... LIST of every member and plate, read as SELFWEIGHT " + head[0] + " " + head[1]);
+                    if (every.All(ids.Contains)) Note(who + ": SELFWEIGHT ... LIST of every member and plate, read as SELFWEIGHT " + head[0] + " " + head[1]);
+                    else listed = ids;
                     head = head.Take(2).ToArray();
                 }
-                if (head.Length != 2 || !Is(head[0], "Y") || !Num(head[1], out f)) { Refuse(who + ": SELFWEIGHT " + string.Join(" ", b.Head) + " (FrameStd writes SELFWEIGHT Y -f)"); return; }
-                if (p.SelfWeight != 0) { Refuse(who + ": SELFWEIGHT twice"); return; }
-                p.SelfWeight = -f + 0.0;
+                int axis = head.Length == 2 ? Array.FindIndex(new[] { "X", "Y", "Z" }, x => Is(head[0], x)) : -1;
+                if (axis < 0 || !Num(head[1], out f)) { Refuse(said + " (FrameStd writes SELFWEIGHT X | Y | Z f, with or without a LIST)"); return; }
+                if (axis == 1 && listed == null)
+                {
+                    // the whole model, vertical: the pattern's own self weight (SAP's SelfWtMult)
+                    if (p.SelfWeight != 0) { Refuse(who + ": SELFWEIGHT twice"); return; }
+                    p.SelfWeight = -f + 0.0;
+                    return;
+                }
+                // some members only, or sideways: SAP's self weight is the whole model's, downward, so this is SAP's gravity
+                // load on each of those frames (2026-12-07; it was refused). The rows go with their frames.
+                if (f == 0) return;
+                var trussIds = new HashSet<int>(Trusses.Select(q => q[0]));
+                var plateIds = new HashSet<int>(In.Plates.Select(q => q[0]));
+                var on = listed != null ? listed.OrderBy(x => x).ToList() : In.Members.Select(x => x[0]).Where(x => !trussIds.Contains(x)).ToList();
+                if (listed == null && plateIds.Count > 0) { Refuse(said + " (sideways on a model with plates: SAP's gravity load is carried for members only)"); return; }
+                // STAAD (x, y, z) is SAP (x, -z, y)
+                int sapAxis = axis == 0 ? 0 : axis == 1 ? 2 : 1;
+                double sapF = axis == 2 ? -f + 0.0 : f;
+                foreach (int id in on)
+                {
+                    Mem m;
+                    if (plateIds.Contains(id)) { Refuse(said + " (plate " + I(id) + " in its list: SAP's gravity load is carried for members only)"); return; }
+                    if (trussIds.Contains(id))
+                    {
+                        // (a truss member is a SAP link, which carries no weight: with a weight of its own it cannot be in the list)
+                        string tm;
+                        if (MatOf.TryGetValue(id, out tm) && Val(tm, "DENSITY") != 0) { Refuse(said + " (truss member " + I(id) + " in its list: SAP's links carry no weight)"); return; }
+                        continue;
+                    }
+                    if (!FrameOf.TryGetValue(id, out m)) { Refuse(said + " (member " + I(id) + " is not in the model)"); return; }
+                    if (m.ZoneI > 0 || m.ZoneJ > 0) { Refuse(said + " (member " + I(id) + " has rigid end zones: their weight is worked out for the whole model's own self weight only)"); return; }
+                    double[] g;
+                    if (!p.Gravity.TryGetValue(id, out g)) p.Gravity[id] = g = new double[3];
+                    if (g[sapAxis] != 0) { Refuse(said + " (member " + I(id) + " has a self weight in " + head[0].ToUpperInvariant() + " in this load already)"); return; }
+                    g[sapAxis] = sapF;
+                }
+                NoteFor("self weight on some members only, or sideways, read as SAP's gravity load on each of those frames (it goes with the frame; -Std writes the SELFWEIGHT command again)", who + " " + head[0].ToUpperInvariant() + " " + FrameStd.N(f) + (listed == null ? "" : " on " + on.Count.ToString(Inv) + " member(s)"));
                 return;
             }
             foreach (var line in b.Lines)
@@ -1993,6 +2040,7 @@ public static class StdToFrame
             table("FRAME LOADS - POINT", Pats.SelectMany(p => p.Point));
             if (!DistFirst) table("FRAME LOADS - DISTRIBUTED", Pats.SelectMany(p => p.Dist));
             table("FRAME LOADS - TEMPERATURE", Pats.SelectMany(p => p.Temp));
+            table("FRAME LOADS - GRAVITY", Pats.SelectMany(p => p.Gravity.Select(kv => "Frame=" + Q(FrameOf[kv.Key].Label) + "   LoadPat=" + Q(p.Name) + "   CoordSys=GLOBAL   MultiplierX=" + F(kv.Value[0]) + "   MultiplierY=" + F(kv.Value[1]) + "   MultiplierZ=" + F(kv.Value[2]))));
             string type = PDelta ? "NonStatic" : "LinStatic";
             // a design type of the case's own is user specified: without DesTypeOpt SAP 24.2 sets its own from the patterns
             // (LOAD 5 LOADTYPE None, of DEAD and LIVE, came back Dead in round 4)

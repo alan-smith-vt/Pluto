@@ -351,7 +351,10 @@ public static class FrameStd
         public readonly List<string> Member = new List<string>();
         public readonly SortedDictionary<int, double[]> Temp = new SortedDictionary<int, double[]>();
         public readonly SortedDictionary<int, double[]> Disp = new SortedDictionary<int, double[]>();   // STAAD DOFs, NaN = none
-        public bool Empty { get { return SelfWeight == 0 && Joint.Count == 0 && Member.Count == 0 && Temp.Count == 0; } }
+        // SAP's gravity load on a frame (FRAME LOADS - GRAVITY): member -> STAAD's factors in X Y Z; Gravity: its commands
+        public readonly SortedDictionary<int, double[]> GravityOf = new SortedDictionary<int, double[]>();
+        public readonly List<string> Gravity = new List<string>();
+        public bool Empty { get { return SelfWeight == 0 && Joint.Count == 0 && Member.Count == 0 && Temp.Count == 0 && Gravity.Count == 0; } }
     }
 
     sealed class Writer
@@ -445,7 +448,7 @@ public static class FrameStd
             }
             D = FrameS2k.ToDoc(M);
             Ids = new SapLabels(D);
-            AnySelfWeight = M.Patterns.Any(p => p.SelfWeight != 0);
+            AnySelfWeight = M.Patterns.Any(p => p.SelfWeight != 0) || D.GetTable(GravityTable).Count > 0;
             Units();
             Dofs();
             Joints();
@@ -1007,8 +1010,13 @@ public static class FrameStd
             return Len(Sub(Add(a, Mul(u, s)), Add(c, Mul(v, t)))) < 1e-6 * scale;
         }
 
+        // SAP's gravity load on a frame: self weight times a factor in each global direction. STAAD's SELFWEIGHT on a list
+        // of members, or sideways (2026-12-07)
+        const string GravityTable = "FRAME LOADS - GRAVITY";
+
         // ---------------- tables the writer does not read
         static readonly string[] Read = {
+            GravityTable,
             "PROGRAM CONTROL", "ACTIVE DEGREES OF FREEDOM", "JOINT COORDINATES", "JOINT RESTRAINT ASSIGNMENTS", "JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED",
             "JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL", "CONNECTIVITY - FRAME", "FRAME SECTION ASSIGNMENTS", "FRAME SECTION PROPERTIES 01 - GENERAL",
             "FRAME LOCAL AXES ASSIGNMENTS 1 - TYPICAL", "FRAME RELEASE ASSIGNMENTS 1 - GENERAL", "FRAME RELEASE ASSIGNMENTS 2 - PARTIAL FIXITY",
@@ -1093,7 +1101,41 @@ public static class FrameStd
                     else MemberLoad(fi, ld, row, pl, who);
                 }
             }
+            GravityLoads(by);
             return o;
+        }
+
+        // FRAME LOADS - GRAVITY: a frame's self weight times a factor in each global direction, as STAAD's SELFWEIGHT in
+        // that direction on those members. The members of one factor share a command; its LIST is left out when it would
+        // name every member there is (STAAD's SELFWEIGHT with no list loads plates too, so not on a model with plates).
+        void GravityLoads(Dictionary<string, PatternLoads> by)
+        {
+            foreach (var r in D.GetTable(GravityTable))
+            {
+                string frame = Get(r, "Frame") ?? "", pat = Get(r, "LoadPat") ?? "", cs = Get(r, "CoordSys");
+                string who = "gravity load on frame " + frame + " (" + pat + ")";
+                PatternLoads pl; FrameInfo fi;
+                if (!by.TryGetValue(pat, out pl)) { Refuse(who + ": pattern \"" + pat + "\" is not in the model"); continue; }
+                if (!string.IsNullOrEmpty(cs) && !Is(cs, "GLOBAL")) { Refuse(who + ": in coordinate system " + cs + " (STAAD's SELFWEIGHT is in the global axes)"); continue; }
+                if (!FrameOf.TryGetValue(frame, out fi)) { Refuse(who + ": frame \"" + frame + "\" is not written"); continue; }
+                if (fi.ZoneI > 0 || fi.ZoneJ > 0) { Refuse(who + ": the frame has rigid end zones (STAAD's SELFWEIGHT loads the clear length; the zones' weight is worked out for the whole model's own self weight only)"); continue; }
+                // SAP (X, Y, Z) is STAAD (X, Z, -Y)
+                double x = Num(r, "MultiplierX", 0), y = Num(r, "MultiplierY", 0), z = Num(r, "MultiplierZ", 0);
+                double[] g;
+                if (!pl.GravityOf.TryGetValue(fi.Id, out g)) pl.GravityOf[fi.Id] = g = new double[3];
+                g[0] += x; g[1] += z; g[2] += -y + 0.0;
+            }
+            foreach (var pl in by.Values)
+                for (int d = 0; d < 3; d++)
+                {
+                    int axis = d;
+                    foreach (var grp in pl.GravityOf.Where(kv => kv.Value[axis] != 0).GroupBy(kv => N(kv.Value[axis])))
+                    {
+                        var ids = grp.Select(kv => kv.Key).ToList();
+                        bool every = Plates.Count == 0 && Frames.All(f => ids.Contains(f.Id));
+                        pl.Gravity.Add("SELFWEIGHT " + "XYZ"[axis] + " " + grp.Key + (every ? "" : " LIST " + Condense(ids)));
+                    }
+                }
         }
 
         static double[] Six(PatternLoads pl, SortedDictionary<int, double[]> d, int id, double fill)
@@ -1649,6 +1691,7 @@ public static class FrameStd
                     refNo[i] = refNo.Count + 1;
                     o.Add("LOAD R" + refNo[i].ToString(Inv) + " LOADTYPE " + LoadType(pat.DesignType) + " TITLE " + Plain(pat.Label, 60));
                     if (pl.SelfWeight != 0) o.Add("SELFWEIGHT Y " + N(-pl.SelfWeight));
+                    foreach (string g in pl.Gravity) line(g);
                     var jl = pl.Joint.Where(kv => Used.Contains(kv.Key) && kv.Value.Any(x => Math.Abs(x) > 0)).ToList();
                     if (jl.Count > 0)
                     {
