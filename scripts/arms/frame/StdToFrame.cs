@@ -684,6 +684,7 @@ public static class StdToFrame
             GroupsIn();
             LoadsIn();
             if (Refused.Count > 0) throw new StdToFrameRefusal(Grouped());
+            NotesIn();
             string text = Emit();
             if (Carried.Count == 0) return text;
             // the design into the model: its first set's parameters onto the frames they name, the rest by list, in the
@@ -795,7 +796,7 @@ public static class StdToFrame
             if (pre.Count == 0 || !pre[0].StartsWith("STAAD SPACE", StringComparison.OrdinalIgnoreCase))
                 Refuse("the file starts " + (pre.Count == 0 ? "with no STAAD command" : pre[0]) + ", not STAAD SPACE (a space frame)");
             foreach (string p in pre.Skip(1)) if (!p.StartsWith("INPUT WIDTH", StringComparison.OrdinalIgnoreCase)) Refuse("not read (FrameStd does not write it): " + p);
-            if (In.JobInformation.Count > 0) Note("STAAD's job information is a record only, not carried (" + string.Join("; ", In.JobInformation.ToArray()) + ")");
+            if (In.JobInformation.Count > 0) Note("STAAD's job information is kept for -Std, which writes it back as it is (" + string.Join("; ", In.JobInformation.ToArray()) + "); SAP has no place for it");
             var h = In.Header;
             Pluto = h.Count > 0 && h[0].StartsWith("Written by Pluto", StringComparison.Ordinal);
             if (!Pluto) { Note("the file has no Pluto header: labels are STAAD's numbers, names STAAD's, the SAP version " + (string.IsNullOrEmpty(SapVersion) ? "22.0.0" : SapVersion)); return; }
@@ -1376,6 +1377,109 @@ public static class StdToFrame
 
         // ---------------- trusses: linear axial links
 
+        // ---------------- the comments of the file (StaadInput.Notes), each kept with the item of the command it stood
+        // before, so that -Std writes it back above that item's line (StaadCarry.Comments has the tables)
+
+        readonly Dictionary<StaadLoad, string> LoadPattern = new Dictionary<StaadLoad, string>(), LoadCase = new Dictionary<StaadLoad, string>(), LoadCombo = new Dictionary<StaadLoad, string>();
+        readonly SortedDictionary<string, List<string>> NoteRows = new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
+        int NoteLine;
+
+        void Keep(string kind, string keyField, string label, string at, IEnumerable<string> lines)
+        {
+            string table = kind.Length == 0 ? StaadCarry.Comments : StaadCarry.CommentsOf(kind);
+            foreach (string l in lines)
+            {
+                List<string> rows;
+                if (!NoteRows.TryGetValue(table, out rows)) NoteRows[table] = rows = new List<string>();
+                rows.Add((keyField.Length == 0 ? "" : keyField + "=" + Q(label) + "   ") + "At=" + Q(at) + "   Line=" + I(++NoteLine) + "   Text=\"" + StaadCarry.EncText(l) + "\"");
+            }
+        }
+
+        static bool AllStars(string line) { string s = (line ?? "").Trim(); return s.Length >= 20 && s.All(ch => ch == '*'); }
+
+        // the engineer's lines of a command's comments: not the ones FrameStd writes itself (a SAP section's row, which
+        // runs to the command; the shear center banner between its two lines of stars)
+        static List<string> Mine(List<string> raw)
+        {
+            var o = new List<string>();
+            bool banner = false;
+            for (int i = 0; i < raw.Count; i++)
+            {
+                string body = raw[i].Substring(1).Trim();
+                if (banner) { if (AllStars(raw[i])) banner = false; continue; }
+                if (AllStars(raw[i]) && i + 1 < raw.Count && raw[i + 1].Substring(1).Trim().StartsWith("SHEAR CENTER NOT MODELED", StringComparison.Ordinal)) { banner = true; continue; }
+                if (body.StartsWith("SAP section ", StringComparison.Ordinal) || body.StartsWith("SAP area section ", StringComparison.Ordinal)) break;
+                o.Add(raw[i]);
+            }
+            return o;
+        }
+
+        // the first id of a command's list that is a frame's (a joint's): the item its comment goes with
+        string FirstFrame(string[] t, int from)
+        {
+            int i = from;
+            foreach (int id in In.IdList(t, ref i)) { Mem m; if (FrameOf.TryGetValue(id, out m)) return m.Label; }
+            return null;
+        }
+        string FirstJoint(string[] t, int from)
+        {
+            int i = from;
+            foreach (int id in In.IdList(t, ref i)) { string l; if (JointLabel.TryGetValue(id, out l)) return l; }
+            return null;
+        }
+
+        void NotesIn()
+        {
+            Keep("", "", "", "top", In.Top);
+            foreach (string j in In.JobInformation) Keep("", "", "", "job", new[] { j });
+            foreach (var n in In.Notes)
+            {
+                var mine = Mine(n.Lines);
+                if (mine.Count == 0) continue;
+                string sec = n.Section, before = "before " + sec, label;
+                if (n.Output) { Keep("", "", "", "after " + I(n.Nth) + " " + Regex.Replace(n.Text, @"\s+", " ").Trim().ToUpperInvariant(), mine); continue; }
+                if (sec == "LOAD" || n.Load != null)
+                {
+                    // a load's heading and its own lines; the blocks in it and their lines
+                    string pat = null, cas = null, combo = null;
+                    if (n.Load != null) { LoadPattern.TryGetValue(n.Load, out pat); LoadCase.TryGetValue(n.Load, out cas); LoadCombo.TryGetValue(n.Load, out combo); }
+                    bool block = sec != "LOAD";
+                    if (block && !n.Head && pat != null)
+                    {
+                        label = sec == "JOINT LOAD" || sec == "SUPPORT DISPLACEMENT LOAD" ? FirstJoint(n.Tokens, 0) : sec == "MEMBER LOAD" || sec == "TEMPERATURE LOAD" ? FirstFrame(n.Tokens, 0) : null;
+                        if (label != null) { Keep(sec.StartsWith("JOINT") || sec.StartsWith("SUPPORT") ? "JOINT" : "FRAME", sec.StartsWith("JOINT") || sec.StartsWith("SUPPORT") ? "Joint" : "Frame", label, "load " + pat, mine); continue; }
+                    }
+                    if (pat != null) Keep("PATTERN", "LoadPat", pat, block ? "block " + sec : "load", mine);
+                    else if (cas != null) Keep("CASE", "Case", cas, "load", mine);
+                    else if (combo != null) Keep("COMBO", "ComboName", combo, "load", mine);
+                    else Keep("", "", "", "before LOAD", mine);
+                    continue;
+                }
+                if (n.Head) { Keep("", "", "", before, mine); continue; }
+                label = null;
+                string kind = "FRAME", field = "Frame", at = null;
+                int memb = Array.FindIndex(n.Tokens, x => x.StartsWith("MEMB", StringComparison.OrdinalIgnoreCase));
+                switch (sec)
+                {
+                    case "JOINT COORDINATES": kind = "JOINT"; field = "Joint"; at = "joint"; label = FirstJoint(n.Tokens, 0); break;
+                    case "SUPPORTS": kind = "JOINT"; field = "Joint"; at = "support"; label = FirstJoint(n.Tokens, 0); break;
+                    case "MEMBER INCIDENCES": at = "member"; label = FirstFrame(n.Tokens, 0); break;
+                    case "MEMBER PROPERTY": at = "property"; label = FirstFrame(n.Tokens, 0); break;
+                    case "MEMBER OFFSET": at = "offset"; label = FirstFrame(n.Tokens, 0); break;
+                    case "MEMBER RELEASE": at = "release"; label = FirstFrame(n.Tokens, 0); break;
+                    case "CONSTANTS": at = "constants"; label = memb < 0 ? null : FirstFrame(n.Tokens, memb + 1); break;
+                    case "DEFINE MATERIAL START":
+                        // (a material no member uses is not in the model, and its comments go with it)
+                        if (n.Material == null) break;
+                        if (MatOrder.Any(x => Is(x, n.Material))) Keep("MATERIAL", "Material", SapMat(MatOrder.First(x => Is(x, n.Material))), "material", mine);
+                        continue;
+                }
+                if (label != null) Keep(kind, field, label, at, mine);
+                else Keep("", "", "", before, mine);
+            }
+            Keep("", "", "", "end", In.EndNotes);
+        }
+
         // whether a SELFWEIGHT block loads a member: one with no LIST loads every member
         bool SelfWeightCovers(StaadBlock b, int id)
         {
@@ -1613,6 +1717,7 @@ public static class StdToFrame
                     if (refs.ContainsKey(l.Id)) { Refuse("LOAD " + l.Id + ": defined twice"); continue; }
                     var p = NewPattern(name, type);
                     refs[l.Id] = p;
+                    LoadPattern[l] = p.Name;
                     foreach (var b in l.Blocks) Block(b, p, "LOAD " + l.Id);
                     SelfWeightZones(p);
                     continue;
@@ -1683,6 +1788,8 @@ public static class StdToFrame
                     var firstPat = Pats.Where(p => c.Loads.Any(x => x.Key == p.Name)).FirstOrDefault();
                     c.TypeNeeded = firstPat == null || firstPat.Type != c.Type;
                     Cases.Add(c);
+                    LoadCase[l] = c.Name;
+                    if (own != null) LoadPattern[l] = own.Name;
                     numbers[n] = c;
                     continue;
                 }
@@ -1706,6 +1813,7 @@ public static class StdToFrame
                     }
                 if (co.Items.Count == 0) Refuse("LOAD COMBINATION " + l.Id + ": no loads");
                 Combos.Add(co);
+                LoadCombo[l] = co.Name;
             }
             // DEFINE ENVELOPE (TR.40): SAP's Envelope combinations of the cases and combinations listed, as written. A load
             // listed in two envelopes stays in both: STAAD.Pro 2025's LOAD LIST ENV lists it under each, and its design takes
@@ -2096,6 +2204,8 @@ public static class StdToFrame
                     combos.Add("ComboName=" + Q(e.Name) + (k == 0 ? "   ComboType=Envelope   AutoDesign=No   " + item + "   SteelDesign=None   ConcDesign=None   AlumDesign=None   ColdDesign=None" : "   " + item));
                 }
             table("COMBINATION DEFINITIONS", combos);
+            // the comments of the .std, each with its item (NotesIn)
+            foreach (var kv in NoteRows) table(kv.Key, kv.Value);
             // Pluto's own table of STAAD's load numbers (StaadCarry): what SAP has no place for. The design follows in Run
             table(StaadCarry.Loads, (KeepNumbers ? Cases.Select(c => "Kind=Case   Name=" + Q(c.Name) + "   Number=" + I(c.Number))
                                         .Concat(Combos.Select(c => "Kind=Combination   Name=" + Q(c.Name) + "   Number=" + I(c.Number))) : new string[0])

@@ -42,6 +42,23 @@ public static class StaadCarry
 {
     public const string Commands = "PLUTO STAAD COMMANDS", Loads = "PLUTO STAAD LOADS";
 
+    // The comments of the model's .std (2026-12-07): each with the item of the command it stood before, so that -Std
+    // writes it back above that item's line. Rows: [<Joint | Frame | Material | LoadPat | Case | ComboName>=label]
+    // At=<where>  Line=<its order in the file>  Text=<the line as written, EncText>.
+    //   Comments                 the model's own: At = top (the opening block), job (a job information line), end,
+    //                            "before <SECTION>" (a block heading), "after <command>" (a command after the analysis)
+    //   Comments + " - JOINT"    At = joint | support | "load <pattern>"
+    //   Comments + " - FRAME"    At = member | property | constants | offset | release | "load <pattern>"
+    //   Comments + " - MATERIAL" At = material
+    //   Comments + " - PATTERN"  At = load (its heading) | "block <SECTION>" (JOINT LOAD, MEMBER LOAD ... in it)
+    //   Comments + " - CASE", " - COMBO"   At = load
+    // The rows of the last six are their item's own (FrameS2k.OwnerOf): renamed and deleted with it.
+    public const string Comments = "PLUTO STAAD COMMENTS";
+    public static string CommentsOf(string kind) { return Comments + " - " + kind; }
+    // a comment line as a field's text, and back: a double quote would end the field
+    public static string EncText(string s) { return (s ?? "").Replace("%", "%25").Replace("\"", "%22"); }
+    public static string DecText(string s) { return (s ?? "").Replace("%22", "\"").Replace("%25", "%"); }
+
     public static bool IsOwn(string table) { return (table ?? "").StartsWith("PLUTO STAAD ", StringComparison.OrdinalIgnoreCase); }
 
     public static List<string> CommandsOf(FrameModel m)
@@ -1567,6 +1584,10 @@ public static class FrameStd
         string Emit(List<KeyValuePair<FramePattern, PatternLoads>> refs, List<Primary> cases, List<Combination> combos)
         {
             var o = new List<string>();
+            Body = o;
+            ReadKept();
+            var jointOf = JointId.ToDictionary(kv => kv.Value, kv => kv.Key);
+            var frameOf = Frames.ToDictionary(f => f.Id, f => f.F.Label);
             Action<string> line = s => { foreach (var x in Wrap(s, 76)) o.Add(x); };
             Action<string> comment = s => { foreach (var x in Wrap(Plain((s ?? "").Replace(';', ','), 2000), 72)) o.Add("* " + (x.EndsWith(" -") ? x.Substring(0, x.Length - 2) : x)); };
             o.Add("INPUT WIDTH 79");
@@ -1577,12 +1598,13 @@ public static class FrameStd
             {
                 if (!Used.Contains(JointId[j.Label])) continue;
                 var p = R(Pos[j.Label]);
+                MarkAt("joint", j.Label, "joint");
                 o.Add(JointId[j.Label].ToString(Inv) + " " + N(p[0]) + " " + N(p[1]) + " " + N(p[2]));
             }
             if (Frames.Count + Trusses.Count > 0)
             {
                 o.Add("MEMBER INCIDENCES");
-                foreach (var f in Frames) o.Add(f.Id.ToString(Inv) + " " + JointId[f.F.JointI].ToString(Inv) + " " + JointId[f.F.JointJ].ToString(Inv));
+                foreach (var f in Frames) { MarkAt("frame", f.F.Label, "member"); o.Add(f.Id.ToString(Inv) + " " + JointId[f.F.JointI].ToString(Inv) + " " + JointId[f.F.JointJ].ToString(Inv)); }
                 foreach (var t in Trusses) o.Add(t[0].ToString(Inv) + " " + t[1].ToString(Inv) + " " + t[2].ToString(Inv));
             }
             if (Plates.Count > 0)
@@ -1600,6 +1622,7 @@ public static class FrameStd
             {
                 var m = M.Materials.First(x => x.Label == md[1]);
                 double factor = double.Parse(md[2], Inv), nu = m.Mech("U12");
+                MarkAt("material", md[1], "material");
                 o.Add("ISOTROPIC " + md[0]);
                 o.Add("E " + N(m.Mech("E1")));
                 if (nu >= 0.01 && nu <= 0.499) o.Add("POISSON " + N(nu));
@@ -1649,6 +1672,8 @@ public static class FrameStd
                     foreach (var g in block.GroupBy(x => (x.Sec == null ? "" : x.Sec.Label) + "\n" + x.Prop))
                     {
                         var first = g.First();
+                        // (the engineer's comments first: what follows "SAP section" up to the line is read as the tool's own)
+                        foreach (var x in g) { string fl; if (frameOf.TryGetValue(x.Id, out fl)) MarkAt("frame", fl, "property"); }
                         // (a shape kept by name has no SAP row to give: read again, it is looked up again, in SAP's library where
                         // that machine has it)
                         if (first.Sec != null) comment("SAP section " + first.Sec.Label + (first.Prop.StartsWith("TABLE ", StringComparison.Ordinal) && !IsByName(first.Sec) ? ": " + SectionRow(first.Sec) : ""));
@@ -1668,8 +1693,12 @@ public static class FrameStd
             o.Add("CONSTANTS");
             var mats = Frames.Select(f => new KeyValuePair<string, int>(f.Mat, f.Id)).Concat(PlateMat.Select(kv => new KeyValuePair<string, int>(kv.Value, kv.Key)))
                              .Concat(Trusses.Select(t => new KeyValuePair<string, int>("PL_LINK", t[0])));
-            foreach (var g in mats.GroupBy(x => x.Key)) line("MATERIAL " + g.Key + " MEMB " + Condense(g.Select(x => x.Value)));
-            foreach (var g in Frames.Where(f => f.Beta != 0).GroupBy(f => N(f.Beta))) line("BETA " + g.Key + " MEMB " + Condense(g.Select(f => f.Id)));
+            foreach (var g in mats.GroupBy(x => x.Key))
+            {
+                foreach (var x in g) { string fl; if (frameOf.TryGetValue(x.Value, out fl)) MarkAt("frame", fl, "constants"); }
+                line("MATERIAL " + g.Key + " MEMB " + Condense(g.Select(x => x.Value)));
+            }
+            foreach (var g in Frames.Where(f => f.Beta != 0).GroupBy(f => N(f.Beta))) { foreach (var f in g) MarkAt("frame", f.F.Label, "constants"); line("BETA " + g.Key + " MEMB " + Condense(g.Select(f => f.Id))); }
 
             var off = Frames.Where(f => Len(f.OffI) > 0 || Len(f.OffJ) > 0).ToList();
             if (off.Count > 0)
@@ -1677,6 +1706,7 @@ public static class FrameStd
                 o.Add("MEMBER OFFSET");
                 foreach (var f in off)
                 {
+                    MarkAt("frame", f.F.Label, "offset");
                     if (Len(f.OffI) > 0) o.Add(f.Id.ToString(Inv) + " START " + string.Join(" ", f.OffI.Select(x => N(x, f.L)).ToArray()));
                     if (Len(f.OffJ) > 0) o.Add(f.Id.ToString(Inv) + " END " + string.Join(" ", f.OffJ.Select(x => N(x, f.L)).ToArray()));
                 }
@@ -1687,6 +1717,7 @@ public static class FrameStd
                 o.Add("MEMBER RELEASE");
                 foreach (var f in rel)
                 {
+                    MarkAt("frame", f.F.Label, "release");
                     if (f.Rel[0] == f.Rel[1]) { o.Add(f.Id.ToString(Inv) + " BOTH " + f.Rel[0]); continue; }
                     if (f.Rel[0] != "") o.Add(f.Id.ToString(Inv) + " START " + f.Rel[0]);
                     if (f.Rel[1] != "") o.Add(f.Id.ToString(Inv) + " END " + f.Rel[1]);
@@ -1696,6 +1727,7 @@ public static class FrameStd
 
             // supports
             var sup = new List<string>();
+            var supOf = new List<string>();
             foreach (var j in M.Joints)
             {
                 List<Support> parts;
@@ -1705,9 +1737,10 @@ public static class FrameStd
                 if (text == null) { Refuse("joint " + j.Label + ": its " + string.Join(", ", parts.Select(p => p.From).ToArray()) + " act in axes no STAAD support holds together"); continue; }
                 if (text.EndsWith("FIXED BUT FX FY FZ MX MY MZ")) continue;
                 sup.Add(text);
+                supOf.Add(j.Label);
             }
             if (Refused.Count > 0) throw new FrameStdRefusal(Grouped());
-            if (sup.Count > 0) { o.Add("SUPPORTS"); foreach (var s in sup) line(s); }
+            if (sup.Count > 0) { o.Add("SUPPORTS"); for (int si = 0; si < sup.Count; si++) { MarkAt("joint", supOf[si], "support"); line(sup[si]); } }
             if (sup.Any(s => s.Contains(" INCLINED "))) Note("inclined supports: STAAD prints their reactions in global axes (SET INCLINED REACTION for the inclined ones)");
 
             // loads (DEFINE ENVELOPE goes after the analysis, below)
@@ -1720,22 +1753,46 @@ public static class FrameStd
                 {
                     var pat = refs[i].Key; var pl = refs[i].Value;
                     refNo[i] = refNo.Count + 1;
+                    MarkAt("pattern", pat.Label, "load");
                     o.Add("LOAD R" + refNo[i].ToString(Inv) + " LOADTYPE " + LoadType(pat.DesignType) + " TITLE " + Plain(pat.Label, 60));
+                    if (pl.SelfWeight != 0 || pl.Gravity.Count > 0) MarkAt("pattern", pat.Label, "block SELFWEIGHT");
                     if (pl.SelfWeight != 0) o.Add("SELFWEIGHT Y " + N(-pl.SelfWeight));
                     foreach (string g in pl.Gravity) line(g);
                     var jl = pl.Joint.Where(kv => Used.Contains(kv.Key) && kv.Value.Any(x => Math.Abs(x) > 0)).ToList();
                     if (jl.Count > 0)
                     {
+                        MarkAt("pattern", pat.Label, "block JOINT LOAD");
                         o.Add("JOINT LOAD");
                         string[] k = { "FX", "FY", "FZ", "MX", "MY", "MZ" };
-                        foreach (var kv in jl) line(kv.Key.ToString(Inv) + " " + string.Join(" ", Enumerable.Range(0, 6).Where(x => kv.Value[x] != 0).Select(x => k[x] + " " + N(kv.Value[x])).ToArray()));
+                        foreach (var kv in jl)
+                        {
+                            string jlab;
+                            if (jointOf.TryGetValue(kv.Key, out jlab)) MarkAt("joint", jlab, "load " + pat.Label);
+                            line(kv.Key.ToString(Inv) + " " + string.Join(" ", Enumerable.Range(0, 6).Where(x => kv.Value[x] != 0).Select(x => k[x] + " " + N(kv.Value[x])).ToArray()));
+                        }
                     }
-                    if (pl.Member.Count > 0) { o.Add("MEMBER LOAD"); foreach (var s in pl.Member) line(s); }
+                    if (pl.Member.Count > 0)
+                    {
+                        MarkAt("pattern", pat.Label, "block MEMBER LOAD");
+                        o.Add("MEMBER LOAD");
+                        foreach (var s in pl.Member)
+                        {
+                            // (a member load's line starts with its member's number)
+                            int sp = s.IndexOf(' '), mid; string flab;
+                            if (sp > 0 && int.TryParse(s.Substring(0, sp), NumberStyles.None, Inv, out mid) && frameOf.TryGetValue(mid, out flab)) MarkAt("frame", flab, "load " + pat.Label);
+                            line(s);
+                        }
+                    }
                     var tl = pl.Temp.Where(kv => kv.Value.Any(x => x != 0)).ToList();
                     if (tl.Count > 0)
                     {
+                        MarkAt("pattern", pat.Label, "block TEMPERATURE LOAD");
                         o.Add("TEMPERATURE LOAD");
-                        foreach (var g in tl.GroupBy(kv => TempText(kv.Value))) line(Condense(g.Select(kv => kv.Key)) + " " + g.Key);
+                        foreach (var g in tl.GroupBy(kv => TempText(kv.Value)))
+                        {
+                            foreach (var kv in g) { string flab; if (frameOf.TryGetValue(kv.Key, out flab)) MarkAt("frame", flab, "load " + pat.Label); }
+                            line(Condense(g.Select(kv => kv.Key)) + " " + g.Key);
+                        }
                     }
                 }
                 o.Add("END DEFINE REFERENCE LOADS");
@@ -1744,6 +1801,7 @@ public static class FrameStd
             {
                 string type = p.C.Rec(FrameCase.Defs) == null ? null : p.C.Rec(FrameCase.Defs).Get("DesignType");
                 if (string.IsNullOrEmpty(type) && p.Refs.Count > 0) type = refs[p.Refs[0].Key].Key.DesignType;
+                MarkAt("case", p.C.Label, "load");
                 o.Add("LOAD " + p.Number.ToString(Inv) + " LOADTYPE " + LoadType(type) + " TITLE " + Plain(p.C.Label, 60));
                 var r = p.Refs.Where(kv => refNo.ContainsKey(kv.Key)).ToList();
                 if (r.Count > 0) { o.Add("REFERENCE LOAD"); line(string.Join(" ", r.Select(kv => "R" + refNo[kv.Key].ToString(Inv) + " " + N(kv.Value)).ToArray())); }
@@ -1767,6 +1825,7 @@ public static class FrameStd
             }
             foreach (var c in combos)
             {
+                MarkAt("combo", c.Name, "load");
                 o.Add("LOAD COMBINATION " + (c.Kind == "" ? "" : c.Kind + " ") + c.Number.ToString(Inv) + " " + Plain(c.Name, 60));
                 line(string.Join(" ", c.Items.Select(kv => kv.Key.ToString(Inv) + " " + N(kv.Value)).ToArray()));
             }
@@ -1801,9 +1860,14 @@ public static class FrameStd
             o.Add("FINISH");
             // the head, last: groups, supports and loads add to the labels and notes
             foreach (var md in MatDefs) if (md[2] == "1" && md[0] != md[1]) LabelLines.Add("material " + md[1] + " = " + md[0]);
-            var body = o.ToList();
+            var body = PlaceKept(o);
             o.Clear();
             o.Add("STAAD SPACE");
+            // the job information and the opening comments of the model's own .std, as they were (before the tool's
+            // header: StaadInput takes what stands before "Written by Pluto" for the engineer's)
+            var job = KeptAll.Where(k => k.Kind == "" && k.At == "job").OrderBy(k => k.Line).ToList();
+            if (job.Count > 0) { o.Add("START JOB INFORMATION"); foreach (var k in job) o.Add(k.Text); o.Add("END JOB INFORMATION"); }
+            foreach (var k in KeptAll.Where(k => k.Kind == "" && k.At == "top").OrderBy(k => k.Line)) o.Add(k.Text);
             comment("Written by Pluto (Build-Frame -Std) from " + Path.GetFileName(Source) + ": SAP2000 " + M.Version + ", units " + M.Units + ".");
             comment("SAP's Z up is STAAD's Y up: SAP (X, Y, Z) = STAAD (X, -Z, Y). Each member's BETA keeps SAP's local 2 / 3 as STAAD's y / z.");
             if (LabelLines.Count > 0) { comment("SAP labels and their STAAD numbers:"); foreach (var l in LabelLines) comment("  " + l); }
@@ -1811,7 +1875,99 @@ public static class FrameStd
             foreach (var c in combos) comment("  LOAD " + c.Number.ToString(Inv) + " = SAP combination " + c.Name);
             if (Notes.Count > 0) { comment("Notes:"); foreach (var n in Notes) comment("  " + n); }
             o.AddRange(body);
+            foreach (var k in KeptAll.Where(k => k.Kind == "" && k.At == "end").OrderBy(k => k.Line)) o.Add(k.Text);
             return string.Join("\r\n", o.ToArray()) + "\r\n";
+        }
+
+        // ---------------- the comments of the model's own .std (StaadCarry.Comments): each is written back, as it was,
+        // above the line of the item it stood before. While the body is written, the line of each item is marked
+        // (MarkAt); PlaceKept then puts the comments in. One whose line is not written goes to the head of its block.
+
+        sealed class Kept { public string Kind = "", Label = "", At = "", Text = ""; public double Line; public bool Done; }
+        sealed class Mark { public int Index; public string Kind, Label, At; }
+        readonly List<Kept> KeptAll = new List<Kept>();
+        readonly List<Mark> Marks = new List<Mark>();
+        List<string> Body;
+
+        void ReadKept()
+        {
+            KeptAll.Clear(); Marks.Clear();
+            var kinds = new[] { new[] { "", "" }, new[] { "JOINT", "Joint" }, new[] { "FRAME", "Frame" }, new[] { "MATERIAL", "Material" }, new[] { "PATTERN", "LoadPat" }, new[] { "CASE", "Case" }, new[] { "COMBO", "ComboName" } };
+            foreach (var kd in kinds)
+                foreach (var r in D.GetTable(kd[0].Length == 0 ? StaadCarry.Comments : StaadCarry.CommentsOf(kd[0])))
+                    KeptAll.Add(new Kept { Kind = kd[0].ToLowerInvariant(), Label = kd[1].Length == 0 ? "" : Get(r, kd[1]) ?? "", At = Get(r, "At") ?? "", Text = StaadCarry.DecText(Get(r, "Text") ?? ""), Line = Num(r, "Line", 0) });
+        }
+
+        void MarkAt(string kind, string label, string at)
+        {
+            if (KeptAll.Count > 0) Marks.Add(new Mark { Index = Body.Count, Kind = kind, Label = label, At = at });
+        }
+
+        static string Norm(string s) { return Regex.Replace(s ?? "", @"\s+", " ").Trim().ToUpperInvariant(); }
+        static bool Starts(string line, string words)
+        {
+            string l = (line ?? "").TrimStart();
+            return l.Length > 0 && l[0] != '*' && l.StartsWith(words, StringComparison.OrdinalIgnoreCase) && (l.Length == words.Length || l[words.Length] == ' ');
+        }
+
+        // the block a comment whose own line is not written goes to the head of
+        static string BlockOf(Kept k)
+        {
+            if (k.Kind == "joint") return k.At == "joint" ? "JOINT COORDINATES" : k.At == "support" ? "SUPPORTS" : "DEFINE REFERENCE LOADS";
+            if (k.Kind == "frame") return k.At == "member" ? "MEMBER INCIDENCES" : k.At == "property" ? "MEMBER PROPERTY" : k.At == "constants" ? "CONSTANTS" : k.At == "offset" ? "MEMBER OFFSET" : k.At == "release" ? "MEMBER RELEASE" : "DEFINE REFERENCE LOADS";
+            if (k.Kind == "material") return "DEFINE MATERIAL START";
+            return "DEFINE REFERENCE LOADS";
+        }
+
+        List<string> PlaceKept(List<string> body)
+        {
+            if (KeptAll.Count == 0) return body.ToList();
+            // at each line of the body: the comments of a block's head whose line is not written (after the heading
+            // above it), the comments that stood before a heading, and the comments of the line's own item
+            var head = new SortedDictionary<int, List<Kept>>();
+            var before = new SortedDictionary<int, List<Kept>>();
+            var own = new SortedDictionary<int, List<Kept>>();
+            Action<SortedDictionary<int, List<Kept>>, int, Kept> put = (d, i, k) => { List<Kept> l; if (!d.TryGetValue(i, out l)) d[i] = l = new List<Kept>(); l.Add(k); k.Done = true; };
+            foreach (var m in Marks)
+                foreach (var k in KeptAll.Where(x => !x.Done && x.Kind == m.Kind && x.Label == m.Label && x.At == m.At).OrderBy(x => x.Line).ToList()) put(own, m.Index, k);
+            int finish = body.FindIndex(l => Starts(l, "FINISH"));
+            if (finish < 0) finish = body.Count;
+            int analysis = body.FindIndex(l => Starts(l, "PERFORM ANALYSIS") || Starts(l, "PDELTA"));
+            // a comment before a block's heading: above that heading where the file has it, else above FINISH
+            foreach (var k in KeptAll.Where(x => !x.Done && x.Kind == "" && x.At.StartsWith("before ", StringComparison.Ordinal)).OrderBy(x => x.Line).ToList())
+            {
+                string words = k.At.Substring(7);
+                int i = body.FindIndex(l => Starts(l, words));
+                put(before, i < 0 ? finish : i, k);
+            }
+            // a comment before a command after the analysis ("after <n> <command>": its nth writing): above it where the
+            // tool writes that command again, else right after the analysis, in order
+            var loose = new List<Kept>();
+            foreach (var k in KeptAll.Where(x => !x.Done && x.Kind == "" && x.At.StartsWith("after ", StringComparison.Ordinal)).OrderBy(x => x.Line).ToList())
+            {
+                Match am = Regex.Match(k.At, @"^after (\d+) (.*)$");
+                int nth = am.Success ? int.Parse(am.Groups[1].Value, Inv) : 1, at = -1, seen = 0;
+                string text = am.Success ? am.Groups[2].Value : k.At.Substring(6);
+                for (int i = Math.Max(0, analysis + 1); i < body.Count && at < 0; i++)
+                    if (body[i].Length > 0 && body[i][0] != '*' && Norm(body[i]) == text && ++seen == nth) at = i;
+                if (at >= 0) put(before, at, k); else loose.Add(k);
+            }
+            foreach (var k in loose) put(head, analysis < 0 ? finish : analysis + 1, k);
+            // what is left: an item's comment whose line is not written, at the head of its block
+            foreach (var k in KeptAll.Where(x => !x.Done && x.Kind != "").OrderBy(x => x.Line).ToList())
+            {
+                string block = BlockOf(k);
+                int i = body.FindIndex(l => Starts(l, block));
+                put(head, i < 0 ? finish : i + 1, k);
+            }
+            var o = new List<string>();
+            for (int i = 0; i <= body.Count; i++)
+            {
+                List<Kept> l;
+                foreach (var d in new[] { head, before, own }) if (d.TryGetValue(i, out l)) foreach (var k in l) o.Add(k.Text);
+                if (i < body.Count) o.Add(body[i]);
+            }
+            return o;
         }
 
         // a table section's SAP row for the comment above its TABLE ST line: its fields but its name, its material (the
