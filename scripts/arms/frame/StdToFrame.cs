@@ -537,6 +537,7 @@ public static class StdToFrame
         public double[] OffI, OffJ;
         public string Section; public double[] Mods;
         public double Depth, Width, Ax;           // the section's YD / ZD, and AX (the property as written)
+        public bool ByName;                       // its table shape is kept by name: no numbers (FrameStd.ByName)
         public bool[] Rel = new bool[12]; public double[] Pf = new double[12]; public bool HasRel;
     }
 
@@ -1121,10 +1122,19 @@ public static class StdToFrame
                     if (row == null)
                     {
                         string[] lib = Catalog(t, what);
-                        if (lib[0] == null) { Refuse(who + ": " + what + ", a STAAD table section with no SAP row in the comment above it: " + lib[1]); continue; }
+                        if (lib[0] == null)
+                        {
+                            // no SAP section library on this machine: the shape is kept by name, where its kind can be told
+                            // from the name and nothing here needs its numbers
+                            string kept = Library != null && Library.Length == 0 ? ByNameRow(p.Table, t, what) : null;
+                            if (kept == null) { Refuse(who + ": " + what + ", a STAAD table section with no SAP row in the comment above it: " + lib[1]); continue; }
+                            NoteFor("table shapes kept by name, without their dimensions: SAP's section library is not on this machine (-Std writes the same TABLE line back; the workbook's 3D view draws them as lines; a SAP export needs the library, -SapLibrary)", what);
+                            lib = new[] { kept, null };
+                        }
                         row = lib[0]; name = null;
                     }
                     else row = LocalFile(row, what);
+                    m.ByName = FrameStd.ByNameOf(RowGet(row, "Notes")) != null && RowGet(row, "Area") == null;
                     shape = RowGet(row, "Shape");
                     if (string.IsNullOrEmpty(shape)) { Refuse(who + ": the SAP row of " + what + " has no Shape"); continue; }
                     props = RowProps(row);
@@ -1153,6 +1163,27 @@ public static class StdToFrame
             }
             var modded = Frames.Where(f => f.Mods != null).ToList();
             if (modded.Count > 0) Note("frames whose property is their section's with factors take it as property modifiers (FrameStd folds a frame's modifiers into its PRIS): " + string.Join(", ", modded.Select(f => f.Label).Take(12).ToArray()) + (modded.Count > 12 ? " ..." : ""));
+        }
+
+        // A table shape kept by name (FrameStd.ByName): a catalog row with its kind, its name and STAAD's own line, and no
+        // numbers. Only where the name says the kind and the shape has no axes of its own to turn (not an angle, whose
+        // orientation in STAAD needs I23; not a double angle): W, S, M and HP shapes, a tee cut from a W, channels,
+        // rectangular and round tubes, pipes. null for any other.
+        static string ByNameRow(string table, string[] t, string what)
+        {
+            string n = (t[1] ?? "").Trim().ToUpperInvariant(), shape = null, inFile = n;
+            if (t[0] == "T") { inFile = FrameSapLibrary.TeeName(n); if (inFile != null) shape = "Tee"; }
+            else if (t[0] == "ST")
+            {
+                if (Regex.IsMatch(n, @"^(W|S|M|HP)\d+(\.\d+)?X\d")) shape = "I/Wide Flange";
+                else if (Regex.IsMatch(n, @"^(C|MC)\d+(\.\d+)?X\d")) shape = "Channel";
+                else if (Regex.IsMatch(n, @"^HSST\d")) shape = "Box/Tube";
+                else if (Regex.IsMatch(n, @"^(HSSP|PIP[SXD]?)\d")) shape = "Pipe";
+                else if (Regex.IsMatch(n, @"^HSS[\d./-]+X[\d./-]+X[\d./-]+$")) shape = "Box/Tube";
+                else if (Regex.IsMatch(n, @"^HSS[\d./-]+X[\d./-]+$")) shape = "Pipe";
+            }
+            if (shape == null) return null;
+            return "Shape=" + Q(shape) + "   FromFile=Yes   SectInFile=" + Q(inFile) + "   Notes=" + Q(FrameStd.ByName(table, what));
         }
 
         // a STAAD table shape's SAP row from SAP's section library: { row, null } or { null, why }. t: TableOf's
@@ -1819,6 +1850,7 @@ public static class StdToFrame
             if (p.SelfWeight == 0) return;
             foreach (var m in Frames)
             {
+                if (m.ByName && (m.ZoneI > 0 || m.ZoneJ > 0) && Val(m.Mat, "DENSITY") != 0) { Refuse("member " + I(m.Id) + ": rigid end zones under SELFWEIGHT, on a table shape kept by name: the zones' weight needs its area (SAP's section library is not on this machine: -SapLibrary)"); continue; }
                 double d = Val(m.Mat, "DENSITY"), ax = FrameStd.Printed(m.Ax), q = d * ax * p.SelfWeight;
                 if (q == 0) continue;
                 // the weight's precision: its factors' as written (6 digits each in a file STAAD.Pro saved)
