@@ -320,6 +320,9 @@ The whole picture, CAESAR and STAAD included, with the commands for each job:
 >   - `<base> - run STAAD.cmd` (`-Std -RunStaad`, 2026-12-03).
 >
 >   The Start sheet links them and gives each command.
+> - `-Launchers` (with `-In <x>.xlsx`, 2026-12-07): writes the workbook's five launchers again beside it and leaves the
+>   workbook as it is. For a workbook brought into a folder without them, or a repo that moved. Their outputs take
+>   the workbook's name. CalcFlow's Setup (branch `CalcFlow`) uses it for a frame workbook that has no launchers.
 > - `-Json`: writes `<base>.frame.json`.
 > - `-Preview`: writes `<base>.bin` and `<base>.features.json` for the viewer, drawn from the very document `-S2k`
 >   writes (`SapToPluto.Export(S2kDoc, …, FramePreview)`). Section outlines come from `<input>.outlines.txt` when
