@@ -92,11 +92,7 @@ namespace CalcFlow
             var sb = new StringBuilder();
             sb.Append(string.Join(",", header.Select(h => Field(h)).ToArray())).Append("\r\n");
             foreach (object[] r in rows) sb.Append(string.Join(",", r.Select(Field).ToArray())).Append("\r\n");
-            string dir = Path.GetDirectoryName(Path.GetFullPath(path));
-            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
-            string tmp = SharedFile.TempBeside(path);
-            File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(true));
-            SharedFile.ReplaceWith(tmp, path);
+            SharedFile.WriteAllText(path, sb.ToString(), new UTF8Encoding(true));
         }
 
         public static double ParseNum(string s)

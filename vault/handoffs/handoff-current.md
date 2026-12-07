@@ -213,7 +213,10 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   set up, without its model. Copied into a project's folder, `Setup.cmd` gives it its frame workbook (the one there,
   or one written from the `.std` that is there), a copy of the master with `Frame workbook` set, and every launcher;
   it writes over nothing ("The master workbook and Setup.cmd" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]]).
-  **Not yet run on the user's machine.**
+  **On the user's machine (2026-12-07):** a blank master was written and the user is going through the rest with it.
+  `master -From` stopped: the system would not make the workbook's temp file in the folder given ("Could not find
+  file ...tmp"); the cause of that on the one folder is not known. Since then `master`, `setup` and `new` try their
+  folder before anything is read, and say a refusal in plain words with what to do.
 - **The plate models written by the tool (2026-12-07, increment 3):** with `Write models` = Automatic on Start, the
   run writes each model that waits by running its template's own macro on the mark's filled-in copy, in an Excel
   of its own with macros on for it only, and answers the macro's Save As window and its one-button message
@@ -227,7 +230,8 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   the lib; a change to one goes to the other.
 - **Seen by the user and good (2026-12-07):** Run all, the design summary after Run calcs on a real project, and a
   real plate model through Run STAAD (centre von Mises, `Stress check` = agrees).
-- **Waiting on the user:** a try of the master and `Setup.cmd`; a first try of `Write models` = Automatic on one
+- **Waiting on the user:** `master -From` again after the pull (into a folder a project runs in; into the one that
+  failed it now says why at once), and the rest of their try of `Setup.cmd`; a first try of `Write models` = Automatic on one
   base plate mark (send the model's `.macro.log` if it is not written); a look at the viewer or a section cut on a
   plate model, since their parser was extended and now passes over echoed comments.
 - **Next:** what the first try of `Write models` shows. On hold at the user's word: a way to link a related calc

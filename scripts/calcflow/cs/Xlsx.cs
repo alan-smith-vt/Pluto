@@ -727,18 +727,88 @@ namespace CalcFlow
             throw new Exception("Cannot replace " + path + " (" + (last == null ? "" : last.Message) + "). Is it open in Excel?");
         }
 
+        static string TempName() { return "~pr-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp"; }
+
         public static string TempBeside(string path)
         {
             string dir = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path));
-            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
-            return System.IO.Path.Combine(dir ?? ".", "~pr-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp");
+            try { if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir); }
+            catch (IOException ex) { throw new Exception(Refused(dir, ex)); }
+            catch (UnauthorizedAccessException ex) { throw new Exception(Refused(dir, ex)); }
+            return System.IO.Path.Combine(dir ?? ".", TempName());
         }
 
-        public static void WriteAllText(string path, string text)
+        // The temp file itself. A folder that cannot be written in is said as that: the system's own message names
+        // the temp file ("Could not find file ...tmp"), which reads as if a file of the tool's had gone missing.
+        public static FileStream CreateTemp(string tmp)
+        {
+            try { return new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None); }
+            catch (IOException ex) { throw new Exception(Refused(System.IO.Path.GetDirectoryName(tmp), ex)); }
+            catch (UnauthorizedAccessException ex) { throw new Exception(Refused(System.IO.Path.GetDirectoryName(tmp), ex)); }
+        }
+
+        public static void WriteAllText(string path, string text) { WriteAllText(path, text, new UTF8Encoding(false)); }
+
+        public static void WriteAllText(string path, string text, Encoding encoding)
         {
             string tmp = TempBeside(path);
-            File.WriteAllText(tmp, text, new UTF8Encoding(false));
+            byte[] mark = encoding.GetPreamble(), body = encoding.GetBytes(text ?? "");
+            using (FileStream fs = CreateTemp(tmp))
+            {
+                fs.Write(mark, 0, mark.Length);
+                fs.Write(body, 0, body.Length);
+            }
             ReplaceWith(tmp, path);
+        }
+
+        // Whether a file can be made in a folder: one is made as a workbook's temp file is, and removed. "" when it
+        // can; else what to say (Refused). A folder that was not there is made, and taken away again when it cannot
+        // be written in. Asked before a long step whose result goes into the folder.
+        public static string CannotWriteIn(string dir)
+        {
+            bool made = false;
+            try
+            {
+                if (!Directory.Exists(dir)) { Directory.CreateDirectory(dir); made = true; }
+                string probe = System.IO.Path.Combine(dir, TempName());
+                using (var fs = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None)) fs.WriteByte(32);
+                try { File.Delete(probe); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                return "";
+            }
+            catch (IOException ex) { Unmake(dir, made); return Refused(dir, ex); }
+            catch (UnauthorizedAccessException ex) { Unmake(dir, made); return Refused(dir, ex); }
+        }
+
+        static void Unmake(string dir, bool made)
+        {
+            if (!made) return;
+            try { Directory.Delete(dir); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        // What to say when the system will not make a file in a folder: the folder, the system's own words, what
+        // they mean where they mislead, and what to do.
+        public static string Refused(string dir, Exception ex)
+        {
+            var sb = new StringBuilder();
+            string said = (ex.Message ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+            sb.Append("Cannot write in ").Append(dir).Append(": the system would not make a file there (").Append(said).Append(")");
+            if (ex is FileNotFoundException)
+            {
+                sb.Append("\n  Nothing is missing: the folder is there, and the file named is the one that was being made.");
+                sb.Append("\n  This is the answer for a folder that programs are kept from changing (Windows Security's \"Controlled folder access\", or an antivirus tool's own guard) when the program is not on its list. It may have another cause.");
+                sb.Append("\n  Give another folder (one a project already runs in will do), or have PowerShell allowed to write in this one.");
+            }
+            else if (ex is PathTooLongException)
+                sb.Append("\n  The path is too long for Windows (a file's full path has to stay under 260 characters): give a folder with a shorter path.");
+            else if (ex is UnauthorizedAccessException)
+                sb.Append("\n  You may not have the right to write there, or the folder or a file in it is read-only. Give another folder, or have that changed.");
+            else
+                sb.Append("\n  Give another folder, or see to what the system says of this one.");
+            return sb.ToString();
         }
     }
 
@@ -936,7 +1006,7 @@ namespace CalcFlow
             string tmp = SharedFile.TempBeside(path);
             try
             {
-                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                using (FileStream fs = SharedFile.CreateTemp(tmp))
                 using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
                 {
                     Put(zip, "[Content_Types].xml", ContentTypes(sheets.Count, tableTotal));

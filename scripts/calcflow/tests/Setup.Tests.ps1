@@ -268,4 +268,52 @@ Test 'a master made from a project''s workbook has everything set up in it and n
     Assert-Equal (& $said $o '*CalcFlow.xlsx exists: the master is yours once written and is never written over. To make it again from a project''s workbook, move it away first.') 1 ($o -join "`n")
 }
 
+# ---- a folder the tool cannot write in. Made here as a path under a file: no folder can be made there, on any system.
+Test 'a folder that cannot be written in is said as that, with the system''s reason and what to do; one that can is left clean' {
+    $good = Join-Path $tmp 'writable'
+    New-Item -ItemType Directory -Force -Path $good | Out-Null
+    Assert-Equal ([CalcFlow.SharedFile]::CannotWriteIn($good)) ''
+    Assert-Equal @(Get-ChildItem -LiteralPath $good -Force).Count 0 'the file it tried with is gone'
+    # a folder that is not there yet is made, as the run would make it
+    $fresh = Join-Path $tmp 'not there yet'
+    Assert-Equal ([CalcFlow.SharedFile]::CannotWriteIn($fresh)) ''
+    Assert-True (Test-Path -LiteralPath $fresh -PathType Container)
+    $blocker = Join-Path $tmp 'a file.txt'
+    [IO.File]::WriteAllText($blocker, 'x')
+    $bad = Join-Path $blocker 'master'
+    $why = [CalcFlow.SharedFile]::CannotWriteIn($bad)
+    Assert-True $why.StartsWith("Cannot write in ${bad}: the system would not make a file there (") $why
+    Assert-True $why.Contains('Give another folder') $why
+    # the words that go with each of the system's answers. "Could not find file ...tmp" is what a guarded folder gives
+    $w = [CalcFlow.SharedFile]::Refused($good, (New-Object IO.FileNotFoundException "Could not find file '$good\~pr-12345678.tmp'."))
+    Assert-True ($w.Contains("(Could not find file '$good\~pr-12345678.tmp'.)") -and $w.Contains('Nothing is missing: the folder is there, and the file named is the one that was being made.')) $w
+    Assert-True ($w.Contains('a folder that programs are kept from changing') -and $w.Contains('It may have another cause.') -and $w.Contains('or have PowerShell allowed to write in this one')) $w
+    Assert-Match ([CalcFlow.SharedFile]::Refused($good, (New-Object UnauthorizedAccessException 'Access to the path is denied.'))) 'You may not have the right to write there'
+    Assert-Match ([CalcFlow.SharedFile]::Refused($good, (New-Object IO.PathTooLongException 'The specified path is too long.'))) 'give a folder with a shorter path'
+    # a workbook, a record and a text written there say the same, not an error about a temp file
+    $s = New-Object CalcFlow.XOutSheet 'One'; $s.Set(0, 0, 'x')
+    Assert-Throws { [CalcFlow.XlsxWriter]::Write((Join-Path $bad 'Book.xlsx'), [CalcFlow.XOutSheet[]]@($s), $null) } 'Cannot write in .*the system would not make a file there'
+    Assert-Throws { [CalcFlow.SharedFile]::WriteAllText((Join-Path $bad 'note.txt'), 'x') } 'Cannot write in '
+}
+
+Test 'master, master -From, setup and new try their folder first: one that cannot be written in stops them before the templates are read' {
+    $blocker = Join-Path $tmp 'a file.txt'
+    [IO.File]::WriteAllText($blocker, 'x')
+    $bad = Join-Path $blocker 'out'
+    $runs = @(
+        @('master', '-Out', $bad, '-Templates', $lib),
+        @('master', '-Out', $bad, '-From', $master),
+        @('setup', '-Out', $bad, '-Templates', $lib),
+        @('new', '-Out', $bad, '-Anl', $anl, '-Templates', $lib))
+    foreach ($a in $runs) {
+        $o = Invoke-CfCli @a
+        $what = ($a[0..2] -join ' ') + "`n" + ($o -join "`n")
+        Assert-Equal $LASTEXITCODE 2 $what
+        Assert-Equal (& $said $o "Cannot write in ${bad}: the system would not make a file there (*") 1 $what
+        Assert-Equal (& $said $o 'learned *') 0 $what
+        Assert-Equal (& $said $o '*Exception calling*') 0 $what
+    }
+    Assert-Equal ([IO.File]::ReadAllText($blocker)) 'x'
+}
+
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
