@@ -1,0 +1,196 @@
+# Setup.Tests.ps1 -- a master workbook and the projects set up from it (CalcFlow.ps1 master, setup; Setup.cmd).
+# The master is a CalcFlow.xlsx with no model, in a central folder: the templates, the connection marks and their
+# inputs are set up there once. Setup.cmd, copied into a project's folder, gives the folder its frame workbook (the one
+# that is there, or a blank one), a copy of the master, and every launcher. The frame workbooks are Pluto's
+# (scripts\frame\Build-Frame.ps1), which writes nothing inside the repo, so everything is in a temporary folder
+# outside it; two workbooks are copied to the tests' own folder at the end, for the checks of the run. Every name and
+# number is made up.
+
+$dir = New-TestDir 'setup'
+$win = Test-CfWindows
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ('calcflow-setup-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+$central = Join-Path $tmp 'central'
+$lib = Join-Path $tmp 'library'
+New-Item -ItemType Directory -Force -Path $central, $lib | Out-Null
+$anl = Join-Path $script:Fixtures 'frame-demo.anl'
+$master = Join-Path $central 'CalcFlow.xlsx'
+
+# a one-sheet template
+$y = New-Object CalcFlow.XStyle; $y.Fill = 'FFFFFF99'
+$s = New-Object CalcFlow.XOutSheet 'Check'
+$s.Set(1, 0, 'Capacity (kip)'); $s.Set(1, 1, (New-Object CalcFlow.XCell 30, $y))
+$s.Set(2, 0, 'Demand (kip)'); $s.Set(2, 1, (New-Object CalcFlow.XCell 12, $y))
+$s.Set(3, 0, 'Governing ratio'); $s.Set(3, 1, (New-Object CalcFlow.XFormula 'B3/B2', '0.4'))
+[CalcFlow.XlsxWriter]::Write((Join-Path $lib 'Tie Check.xlsx'), [CalcFlow.XOutSheet[]]@($s), $null)
+
+$said = { param($o, $like) @($o | Where-Object { $_ -like $like }).Count }
+function Set-Cells([string]$File, [object[]]$Cells) { $t = $File + '.tmp'; Save-Cells $File $t $Cells; Move-Item -LiteralPath $t -Destination $File -Force }
+function Get-StartCell([string]$Book, [string]$Setting) {
+    $st = [CalcFlow.Xlsx]::Read($Book).Sheet('Start')
+    for ($r = 0; $r -lt 80; $r++) { if ($st.Text($r, 0) -eq $Setting) { return "B$($r + 1)" } }
+    throw "no setting '$Setting' on Start"
+}
+function Invoke-Frame {
+    $exe = (Get-Process -Id $PID).Path
+    return @(& $exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path (Join-Path (Join-Path $script:Repo 'scripts') 'frame') 'Build-Frame.ps1') @args 2>&1 | ForEach-Object { "$_" })
+}
+$portal = @'
+STAAD SPACE
+UNIT INCHES KIP
+JOINT COORDINATES
+1 0 0 0; 2 0 144 0; 3 240 144 0; 4 240 0 0
+MEMBER INCIDENCES
+1 1 2; 2 2 3; 3 3 4
+DEFINE MATERIAL START
+ISOTROPIC STEEL
+E 29000
+POISSON 0.3
+DENSITY 0.000283
+ALPHA 6.5e-06
+DAMP 0.03
+END DEFINE MATERIAL
+MEMBER PROPERTY AMERICAN
+1 TO 3 PRIS YD 12 ZD 8
+CONSTANTS
+MATERIAL STEEL ALL
+SUPPORTS
+1 4 FIXED
+LOAD 1 LOADTYPE Dead TITLE DL
+MEMBER LOAD
+2 UNI GY -0.1
+PERFORM ANALYSIS
+PRINT MEMBER FORCES ALL
+PRINT SUPPORT REACTIONS
+FINISH
+'@
+
+Test 'master writes a workbook with no model, its launchers, and Setup.cmd with the paths of the tool, the master and the templates folder' {
+    $o = Invoke-CfCli master -Out $central -Templates $lib
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-True (Test-Path -LiteralPath $master) 'the master'
+    Assert-Equal @([CalcFlow.Xlsx]::Read($master).TableRows('tblModelConfig') | Where-Object { $_['Beam ID'] }).Count 0 'it has no model'
+    $set = [CalcFlow.EngineerWorkbook]::Settings($master)
+    Assert-Equal "$($set['Templates folder'])|$($set['Frame workbook'])" "$lib|"
+    $cmd = [IO.File]::ReadAllText((Join-Path $central 'Setup.cmd'))
+    Assert-Match $cmd 'CalcFlow\.ps1" setup -Out "%~dp0\." -Master "'
+    Assert-True ($cmd.Contains('-Master "' + $master + '" -Templates "' + $lib + '"')) $cmd
+    Assert-Match $cmd "`r`npause`r`n$"
+    foreach ($f in 'Refresh config.cmd', 'Run all.cmd') { Assert-True (Test-Path -LiteralPath (Join-Path $central $f)) $f }
+    Assert-Equal (& $said $o '*copy Setup.cmd into the project''s folder and double-click it there.') 1 ($o -join "`n")
+    # again, on the master that is there: it is kept, and Setup.cmd is written again
+    Remove-Item -LiteralPath (Join-Path $central 'Setup.cmd')
+    $was = [CalcFlow.SharedFile]::Sha256($master)
+    $o = Invoke-CfCli master -Out $central -Templates $lib
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o 'kept     *CalcFlow.xlsx: the master is yours once written*') 1 ($o -join "`n")
+    Assert-Equal ([CalcFlow.SharedFile]::Sha256($master)) $was
+    Assert-True (Test-Path -LiteralPath (Join-Path $central 'Setup.cmd'))
+}
+
+Test 'a master kept current: Refresh config on a workbook with no model keeps what is set up in it' {
+    # a mark and its inputs, set up in the master once for every project
+    Set-Cells $master @(@('Connection Lib', 'A3', 'TC-1'), @('Connection Lib', 'B3', 'T001 Tie-Check'), @('T001 Tie-Check', 'A6', 'TC-1'), @('T001 Tie-Check', 'B6', 45))
+    $o = Invoke-CfCli refresh -Workbook $master -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o 'No model has been read yet*Model Config and Load Cases stay as they are.') 1 ($o -join "`n")
+    $b = [CalcFlow.Xlsx]::Read($master)
+    Assert-Equal "$($b.Sheet('Connection Lib').Text(2, 0))|$($b.Sheet('Connection Lib').Text(2, 1))|$($b.Sheet('T001 Tie-Check').Text(5, 0))|$($b.Sheet('T001 Tie-Check').Text(5, 1))" 'TC-1|T001 Tie-Check|TC-1|45'
+    Assert-Equal ([CalcFlow.XlsxCheck]::Tables($master) + [CalcFlow.XlsxCheck]::Validations($master)).Count 0
+}
+
+Test 'Setup in an empty folder: a blank frame workbook named after the folder with its launchers, a copy of the master that names it, and CalcFlow''s launchers' {
+    $proj = Join-Path $tmp 'Pipe Rack'
+    $o = Invoke-CfCli setup -Out (Join-Path $proj '.') -Master $master -Templates $lib
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o 'frame    none is here: making a blank one, Pipe Rack.xlsx (kip and inch)') 1 ($o -join "`n")
+    foreach ($f in 'Pipe Rack.xlsx', 'Pipe Rack - std.cmd', 'Pipe Rack - run STAAD.cmd', 'CalcFlow.xlsx', 'Run all.cmd', 'Check.cmd', 'Run calcs.cmd', 'Refresh config.cmd', 'Post-process ANL.cmd') {
+        Assert-True (Test-Path -LiteralPath (Join-Path $proj $f)) "$f in the project's folder"
+    }
+    Assert-True ([CalcFlow.Flow]::IsFrameWorkbook((Join-Path $proj 'Pipe Rack.xlsx'))) 'it is a frame workbook'
+    $wb = Join-Path $proj 'CalcFlow.xlsx'
+    $set = [CalcFlow.EngineerWorkbook]::Settings($wb)
+    Assert-Equal "$($set['Frame workbook'])|$($set['Templates folder'])" "Pipe Rack.xlsx|$lib"
+    $b = [CalcFlow.Xlsx]::Read($wb)
+    Assert-Equal "$($b.Sheet('Connection Lib').Text(2, 0))|$($b.Sheet('T001 Tie-Check').Text(5, 1))" 'TC-1|45' 'the master''s marks and their inputs are in the project'
+    Assert-Equal ([CalcFlow.XlsxCheck]::Tables($wb) + [CalcFlow.XlsxCheck]::Validations($wb)).Count 0
+    Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings($master)['Frame workbook']) '' 'the master is not changed'
+    Assert-Equal (& $said $o 'next     1. Open Pipe Rack.xlsx and build the model*') 1 ($o -join "`n")
+    Copy-Item -LiteralPath $wb -Destination (Join-Path $dir 'CalcFlow from master.xlsx') -Force
+    # again: nothing that is there is written over
+    $h1 = [CalcFlow.SharedFile]::Sha256($wb); $h2 = [CalcFlow.SharedFile]::Sha256((Join-Path $proj 'Pipe Rack.xlsx'))
+    $o = Invoke-CfCli setup -Out $proj -Master $master -Templates $lib
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o 'frame    Pipe Rack.xlsx: named on CalcFlow.xlsx''s Start tab') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'kept     *CalcFlow.xlsx: it is yours once written, and is never written over') 1 ($o -join "`n")
+    Assert-Equal "$([CalcFlow.SharedFile]::Sha256($wb))|$([CalcFlow.SharedFile]::Sha256((Join-Path $proj 'Pipe Rack.xlsx')))" "$h1|$h2"
+}
+
+Test 'Setup in a folder that has its frame workbook: it is taken as it is, and gets its launchers where it has none' {
+    $proj = Join-Path $tmp 'proj-b'
+    New-Item -ItemType Directory -Force -Path $proj, (Join-Path $tmp 'src') | Out-Null
+    [IO.File]::WriteAllText((Join-Path $tmp 'src/portal.std'), ($portal -replace "`r?`n", "`r`n"))
+    $o = Invoke-Frame -In (Join-Path $tmp 'src/portal.std') -Xlsx -Out (Join-Path $proj 'rack')
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Get-ChildItem -LiteralPath $proj -Filter '*.cmd' | Remove-Item
+    $was = [CalcFlow.SharedFile]::Sha256((Join-Path $proj 'rack.xlsx'))
+    $o = Invoke-CfCli setup -Out $proj -Master $master -Templates $lib
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o 'frame    rack.xlsx: the frame workbook of this folder, left as it is') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'frame    rack.xlsx has no launchers beside it: writing them') 1 ($o -join "`n")
+    Assert-Equal ([CalcFlow.SharedFile]::Sha256((Join-Path $proj 'rack.xlsx'))) $was 'the frame workbook is not touched'
+    foreach ($f in 'rack - std.cmd', 'rack - preview.cmd') { Assert-True (Test-Path -LiteralPath (Join-Path $proj $f)) $f }
+    Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings((Join-Path $proj 'CalcFlow.xlsx'))['Frame workbook']) 'rack.xlsx'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $proj 'proj-b.xlsx'))) 'no blank one beside it'
+}
+
+Test 'a project from the master keeps its marks through its first model: Run all reads the model, refreshes the workbook, and stops for the beam ends' {
+    $proj = Join-Path $tmp 'proj-b'
+    $wb = Join-Path $proj 'CalcFlow.xlsx'
+    if ($win) { $engine = Join-Path $tmp 'engine.cmd'; [IO.File]::WriteAllText($engine, "@echo off`r`ncopy /y ""$anl"" ""%~n2.anl"" > nul`r`n") }
+    else { $engine = Join-Path $tmp 'engine.sh'; [IO.File]::WriteAllText($engine, "#!/bin/sh`ncp ""$anl"" ""`${2%.std}.anl""`n"); & chmod +x $engine }
+    $o = Invoke-CfCli all -Workbook $wb -NoOpen -StaadProgram $engine
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      the STAAD model: writing rack.std from rack.xlsx (it is not written yet)') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      the workbook: Refresh config (* thing(s) changed since it was set up)') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      waits for you: no beam end has a connection yet.') 1 ($o -join "`n")
+    $b = [CalcFlow.Xlsx]::Read($wb)
+    Assert-True (@($b.TableRows('tblModelConfig') | Where-Object { $_['Beam ID'] }).Count -gt 0) 'Model Config has the model''s beams now'
+    Assert-Equal "$($b.Sheet('Connection Lib').Text(2, 0))|$($b.Sheet('T001 Tie-Check').Text(5, 0))|$($b.Sheet('T001 Tie-Check').Text(5, 1))" 'TC-1|TC-1|45' 'the marks set up in the master are still there'
+    Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings($wb)['Frame workbook']) 'rack.xlsx'
+    Copy-Item -LiteralPath $wb -Destination (Join-Path $dir 'CalcFlow with its first model.xlsx') -Force
+}
+
+Test 'Setup stops on a folder with several frame workbooks and names them; a workbook that is not a frame workbook is not one' {
+    $proj = Join-Path $tmp 'proj-c'
+    New-Item -ItemType Directory -Force -Path $proj | Out-Null
+    Copy-Item -LiteralPath (Join-Path $tmp 'proj-b/rack.xlsx') -Destination (Join-Path $proj 'rack north.xlsx')
+    Copy-Item -LiteralPath (Join-Path $tmp 'proj-b/rack.xlsx') -Destination (Join-Path $proj 'rack south.xlsx')
+    Copy-Item -LiteralPath (Join-Path $lib 'Tie Check.xlsx') -Destination (Join-Path $proj 'a calc.xlsx')
+    Assert-Equal (@([CalcFlow.Flow]::FrameWorkbooks($proj) | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ' | ') 'rack north.xlsx | rack south.xlsx'
+    $o = Invoke-CfCli setup -Out $proj -Master $master -Templates $lib
+    Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'stopped  2 frame workbooks are in this folder: rack north.xlsx, rack south.xlsx.') 1 ($o -join "`n")
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $proj 'CalcFlow.xlsx'))) 'nothing is set up'
+}
+
+Test 'with no master, Setup makes the workbook from the templates folder; in the master''s own folder it refuses; a master that is gone is said' {
+    $proj = Join-Path $tmp 'proj-d'
+    $o = Invoke-CfCli setup -Out $proj -Templates $lib
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o 'written  *CalcFlow.xlsx: made from the templates folder (no master was given), with "Frame workbook" = proj-d.xlsx') 1 ($o -join "`n")
+    $set = [CalcFlow.EngineerWorkbook]::Settings((Join-Path $proj 'CalcFlow.xlsx'))
+    Assert-Equal "$($set['Frame workbook'])|$($set['Templates folder'])" "proj-d.xlsx|$lib"
+    Assert-Equal ([CalcFlow.Xlsx]::Read((Join-Path $proj 'CalcFlow.xlsx')).Sheet('Connection Lib').Text(2, 0)) '' 'no master: no marks'
+    $o = Invoke-CfCli setup -Out $central -Master $master -Templates $lib
+    Assert-Equal $LASTEXITCODE 2 ($o -join "`n")
+    Assert-Equal (& $said $o 'This is the master''s own folder: copy Setup.cmd into a project''s folder and run it there.') 1 ($o -join "`n")
+    Assert-Equal @([CalcFlow.Flow]::FrameWorkbooks($central)).Count 0 'no frame workbook was made beside the master'
+    $o = Invoke-CfCli setup -Out (Join-Path $tmp 'proj-e') -Master (Join-Path $tmp 'gone/CalcFlow.xlsx') -Templates $lib
+    Assert-Equal $LASTEXITCODE 2 ($o -join "`n")
+    Assert-Equal (& $said $o 'The master workbook is not there: *') 1 ($o -join "`n")
+    $o = Invoke-CfCli setup -Out (Join-Path $tmp 'proj-e')
+    Assert-Equal $LASTEXITCODE 2 ($o -join "`n")
+    Assert-Equal (& $said $o 'setup needs -Master <the master CalcFlow.xlsx> or -Templates <the templates folder>.') 1 ($o -join "`n")
+}
+
+Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue

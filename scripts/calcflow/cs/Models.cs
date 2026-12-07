@@ -127,7 +127,7 @@ namespace CalcFlow
                     }
                     if (!ran)
                     {
-                        m.Next = PlanSet.V(c, "Status") == "Ready" ? "Run calcs: the model is written from the calc's filled-in copy" : "The calc is not ready (see Check); the model is written from its filled-in copy";
+                        m.Next = PlanSet.V(c, "Status") == "Ready" ? "Run calcs first: you then write the model from the calc's filled-in copy, with its macro" : "The calc is not ready (see Check); you write the model from its filled-in copy once it has run";
                         continue;
                     }
                     string copyName = Path.GetFileName(m.Copy);

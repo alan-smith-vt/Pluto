@@ -895,7 +895,7 @@ Test 'the models a project''s calcs write: Run calcs says which wait and the sum
     $o = Invoke-CfCli calcs -Workbook $wm -Engine libreoffice
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-True (Test-Path -LiteralPath $models) 'the folder the models are saved in is made by the run'
-    Assert-Equal (& $said $o 'models   1 model(s) are written from these calcs: 1 waiting, 0 with nothing left to do. They are saved in *STD Models') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'models   1 calc(s) make a STAAD model, which you write with the template''s macro (the tool does not): 1 waiting, 0 with nothing left to do. The models go in *STD Models') 1 ($o -join "`n")
     Assert-Equal (& $said $o "  BP-1: Open ${pt}_BP-1.xlsx, run its macro, and save the model as ${pt}_BP-1.std in STD Models") 1 ($o -join "`n")
     $r = & $row
     Assert-Equal "$($r['Connection'])|$($r['Calc'])|$($r['Template'])|$($r['Filled-in copy'])|$($r['Model file'])|$($r['.std'])|$($r['.anl'])" "BP-1|BP-1|$pt|${pt}_BP-1.xlsx|${pt}_BP-1.std|Missing|"
@@ -908,7 +908,7 @@ Test 'the models a project''s calcs write: Run calcs says which wait and the sum
     # its results beside it, named as STAAD names them: nothing waits
     Set-Content -LiteralPath (Join-Path $models "${pt}_BP-1.ANL") -Value ' made-up results', '   *********** END OF THE STAAD.Pro RUN ***********'
     $o = Invoke-CfCli calcs -Workbook $wm -Engine libreoffice
-    Assert-Equal (& $said $o 'models   1 model(s) are written from these calcs: 0 waiting, 1 with nothing left to do*') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'models   1 calc(s) make a STAAD model, which you write with the template''s macro (the tool does not): 0 waiting, 1 with nothing left to do*') 1 ($o -join "`n")
     $r = & $row
     Assert-Equal "$($r['.std'])|$($r['.anl'])|$($r['Next step'])" 'Up to date|Up to date|'
     # the calc runs again (an input of the mark changed): the model is older than the copy it is written from
