@@ -251,7 +251,7 @@ public class AnlIndexer
 				string trimmed = Encoding.UTF8.GetString(lineBuf, contentStart, lineLen - contentStart);
 
 				// Check if this line is a known section
-				string matchedSection = MatchSectionHeader(trimmed, markers, hasEcho && echoMarkers);
+				string matchedSection = MatchSectionHeader(trimmed, markers, hasEcho && echoMarkers, !echoMarkers);
 
 				//if (lineStartOffset > 822742L && lineStartOffset < 1040117L)
 				// Console.WriteLine("Testing");
@@ -281,7 +281,8 @@ public class AnlIndexer
 
 	// markers: the section markers of this file kind (an .anl's, or a .std's input commands before them). hasEcho: the line
 	// carries STAAD's "NN." command echo, so the echo-only markers apply too (an .anl; a .std has no echo).
-	private static string MatchSectionHeader(string trimmedLine, string[] markers, bool hasEcho)
+	// std: the file is a .std (an input file, no echo anywhere), where any PRINT command starts a section.
+	private static string MatchSectionHeader(string trimmedLine, string[] markers, bool hasEcho, bool std)
 	{
 		string upper = trimmedLine.ToUpperInvariant();
 		if (hasEcho)
@@ -299,7 +300,7 @@ public class AnlIndexer
 		}
 		// a .std: any other PRINT command starts a section of its own (PRINT JOINT COORDINATES after END DEFINE ENVELOPE
 		// was read as a line of that block, and refused)
-		if (!hasEcho && StartsWithWord(upper, "PRINT")) return "PRINT";
+		if (std && StartsWithWord(upper, "PRINT")) return "PRINT";
 		if (hasEcho)
 		{
 			for (int i = 0; i < EchoOnlyMarkers.Length; i++)
