@@ -422,6 +422,11 @@ public static class FrameSapLibrary
             var r = s.Rec(FrameSection.General);
             if (r == null || !r.Yes("FromFile")) continue;
             string file = (r.Get("FileName") ?? "").Trim(), shape = (r.Get("SectInFile") ?? s.Label).Trim(), who = "section " + s.Label + " (" + shape + ")";
+            if (FrameStd.IsByName(s))
+            {
+                refusals.Add(who + ": kept by name from a STAAD model (" + FrameStd.ByNameOf(r.Get("Notes"))[1] + "), without its numbers: SAP needs the section itself. Read the .std again on a machine with SAP's section library (or -SapLibrary <its folder>)");
+                continue;
+            }
             if (file.Length > 0 && File.Exists(file))
             {
                 if (!Holds(file, shape, cache)) refusals.Add(who + ": its library file " + file + " has no " + shape + " (SAP would make it a General section with every property 1)");

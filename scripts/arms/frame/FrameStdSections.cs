@@ -30,6 +30,7 @@ public sealed class FrameSectionProps
     public bool EstimatedJ;                  // J by rectangles where SAP adds a junction term
     public bool Stale;                       // the row's values disagree with its dimensions: SAP's (the dimensions') are used
     public bool Catalog;                     // SAP's own section database (FromFile=Yes)
+    public bool ByName;                      // a table shape kept by name: no numbers (FrameStd.ByName)
 }
 
 public static class FrameStdSections
@@ -45,6 +46,8 @@ public static class FrameStdSections
         var r = s.Rec(FrameSection.General);
         string shape = (s.Shape ?? "").Trim().ToLowerInvariant();
         bool catalog = r != null && r.Yes("FromFile");
+        // a table shape kept by name: STAAD's own line is all -Std needs of it
+        if (FrameStd.IsByName(s)) return new FrameSectionProps { Catalog = true, ByName = true };
         bool row = r != null && r.Has("Area") && r.Has("I33") && r.Has("I22") && r.Has("TorsConst") && (Num(s, "Area") > 0 || shape == "general");
         Func<FrameSectionProps> fromRow = () =>
         {
