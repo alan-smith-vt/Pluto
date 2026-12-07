@@ -536,7 +536,7 @@ Test 'the colours of what is still needed: no rule fires in a finished project, 
         'Model Config!F3:G2000 AND(F3<>"",COUNTIF(INDIRECT("''Connection Lib''!$A$3:$A$2000"),F3)=0)',
         'Outputs!B3:B2000 AND($A3<>"",COUNTIFS($A$3:$A$2000,$A3,$B$3:$B$2000,"Y*")=0,COUNTIF(INDIRECT("''Connection Lib''!$B$3:$B$2000"),$A3)>0)',
         'T003 Plate!L6:O2000 AND($A6<>"",L$2<>"Typed here")',
-        'Templates!N3:N2000 AND($L3<>"",N3="")') | Sort-Object) -join "`n")
+        'Templates!O3:O2000 AND($M3<>"",O3="")') | Sort-Object) -join "`n")
     # (the row of CL-1 on its template's tab turns red with it: CL-1 is no longer a mark of that template)
     $orphan = 'T002 Clip-Batch!A6:A2000 AND($A6<>"",COUNTIFS(INDIRECT("''Connection Lib''!$A$3:$A$2000"),$A6,INDIRECT("''Connection Lib''!$B$3:$B$2000"),"T002 Clip-Batch")=0)'
     Assert-Equal ((& $asks 'no-mark.xlsx') -join "`n") ((@(

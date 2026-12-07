@@ -32,7 +32,7 @@ namespace CalcFlow
 
     public static class LibrarySchema
     {
-        public static readonly string[] TemplateColumns = { "Template", "File", "Sha256", "Shape", "MaxCases", "Basis", "Calculation", "Model", "Notes" };
+        public static readonly string[] TemplateColumns = { "Template", "File", "Sha256", "Shape", "MaxCases", "Basis", "Calculation", "Model", "ModelMacro", "Notes" };
         public static readonly string[] InputColumns = { "Template", "Sheet", "Cell", "GuardCell", "GuardText", "Unit", "PerCase", "Binding", "Required", "Overwrites", "Notes", "Example", "Kind", "List", "Description", "Found" };
         public static readonly string[] OutputColumns = { "Template", "Sheet", "Cell", "GuardCell", "GuardText", "Output", "Kind", "Check", "Expect", "PerCase", "Notes", "Example", "Formula", "Found" };
         public static readonly string[] FrameColumns = { "Frame", "Fx", "Fy", "Fz", "Mx", "My", "Mz", "Mirror", "Action", "Confirmed", "Notes" };
@@ -92,6 +92,8 @@ namespace CalcFlow
         // Y: the filled-in copy is what a macro of the template writes a model from (a STAAD plate model), so every row
         // of its load table has to be in the one copy
         public bool Model;
+        // the macro of the template that writes the model ("" = the one macro its buttons call), for the tool to run it
+        public string ModelMacro = "";
         public readonly List<LibInput> Inputs = new List<LibInput>();
         public readonly List<LibOutput> Outputs = new List<LibOutput>();
     }
@@ -441,6 +443,7 @@ namespace CalcFlow
                 if (shape.Length > 0 && !LibrarySchema.Shapes.Contains(shape)) Problem("Error", "tblTemplates", RowNo(i), t.Id + ": unknown Shape '" + shape + "'");
                 if (shape.Length > 0) t.Shape = shape;
                 t.Model = Get(r, "Model").StartsWith("Y", StringComparison.OrdinalIgnoreCase);
+                t.ModelMacro = Get(r, "ModelMacro");
                 string mc = Get(r, "MaxCases");
                 if (mc.Length > 0 && !int.TryParse(mc, NumberStyles.Integer, CultureInfo.InvariantCulture, out t.MaxCases)) Problem("Error", "tblTemplates", RowNo(i), t.Id + ": MaxCases is not a whole number");
                 if (t.Basis.Length > 0 && t.Basis != "LRFD" && t.Basis != "ASD") Problem("Error", "tblTemplates", RowNo(i), t.Id + ": Basis must be LRFD or ASD");

@@ -105,7 +105,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 >   - has to hold all its load rows in one copy, since the loads of its model are chosen inside the workbook from all of them: more rows than its table holds is refused by `check` (`MODEL_ROWS`), where an ordinary template runs in several fills;
 >   - needs no result with Use = Y, and its filled-in copy is kept all the same (a calc with no check keeps its first copy).
 > - **A workbook saved before** may hold the calc on another of its sheets (a template is known by its file and sheet). At Refresh config that row becomes the calc's row on the sheet with the table: same ID and name, what was typed on its tab kept, its Loads and load table settings taken fresh. Where the calc already has a row and nothing was set up on the other (no mark, no row on its tab), the other is taken off Templates. Both are said as notes.
-> - **Where a model goes:** `FilledInCalcs\<anl name>\STD Models\<template>_<mark>.std`, the name of the mark's filled-in copy. STAAD writes the model's results beside it (`.anl`). The run makes the folder. Writing the `.std` stays by hand: the template's macro asks where to save.
+> - **Where a model goes:** `FilledInCalcs\<anl name>\STD Models\<template>_<mark>.std`, the name of the mark's filled-in copy. STAAD writes the model's results beside it (`.anl`). The run makes the folder. Writing the `.std` is by hand, the template's macro asking where to save, unless `Write models` is Automatic (the next section).
 > - **The `Models` tab** of the workbook, beside Connection Lib, is there when a template makes a model: a row per mark, with a link to its filled-in copy, the name to save the model under, that name's full path (worked out from where the workbook is, to paste into the macro's save box) and a link to the folder. Written by Refresh config; a mark added since shows at the next one. Nothing on it is read back.
 > - **What waits is said by every run**, also when no calc is due, and listed on the `Models` tab of the summary (`cs/Models.cs`):
 >   - the `.std`: Missing, Out of date (the calc ran again after the model was written; judged against the time of the calc's last run, not the copy's file time, which opening the copy would change) or Up to date;
@@ -114,7 +114,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **A new revision of the frame model** with the mark's inputs unchanged carries the `.std` and `.anl` with the filled-in copy, each with the time it had.
 > - **A template that makes a model but has no table of load rows** gives a calc, and a model, for each beam end: the summary lists each, and the workbook's tab says so on the mark's row.
 > - **Running STAAD (2026-12-02).** The engine is run as Bentley's help gives it ("STAAD Engine Command Line Syntax"): `"<install>\STAAD\SProStaad\SProStaad.exe" STAAD "<model>.std" /s`, in the model's folder. It runs without the program's window and writes the `.anl` beside the model.
->   - **Which models:** the ones that are written and have no results yet, or results older than the model. A model that still waits for its macro is left, and said.
+>   - **Which models:** the ones that are written and have no results yet, or results older than the model. A model that still waits for its macro is left, and said (with `Write models` = Automatic the run has written it first).
 >   - **Start tab:** `Run STAAD` (Manual to start with, or Automatic), `STAAD program` (the engine's full path, or the installation's folder; blank: looked for under `Program Files\Bentley\Engineering`, the newest) and `STAAD options` (`/s`; `/h` runs hidden).
 >   - **Manual:** the launcher `Run STAAD.cmd` (verb `staad`), with its step on the Start tab; both are there once a template makes a model. It works from the last Run calcs.
 >   - **Automatic:** Run calcs does the same after the calcs, also when no calc is due. `calcs` hands the three settings to the run, which is a process of its own and does not read the workbook.
@@ -133,6 +133,34 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 >   - **Results with no shell elements at all** are a note (`Stress note`), and nothing waits: the model is no plate model. A model whose input echo is switched off reads the same, since every table is found by the command the file echoes.
 >   - **What was read short of everything** is in `Stress note` too: records with no von Mises value, or with no principal stresses.
 >   - **Confirmed on a real output (2026-12-03):** `scripts/lib/probes/plate-stress-probe.anl`, the probe run by the engineer in STAAD.Pro 2025. Its five tables read, and agree with STAAD's own maxima; the tests read it beside the file laid out by hand. Not yet seen: a real plate model's results through the summary on the engineer's machine.
+
+> [!info]- The plate models written by the tool (Write models, 2026-12-07; never run in Excel)
+> The third increment of [[vault/decisions/2026-12-03-calcflow-run-all|2026-12-03-calcflow-run-all]]. The template is not changed: its own macro is run on the mark's filled-in copy, and the windows it opens are answered.
+> - **Start tab: `Write models`**, Manual to start with, or Automatic. Run calcs and Run all read it and hand it to the run (`-WriteModels`).
+> - **Templates tab: `Model macro`**, beside `Makes a model`: the macro's name, as `Module1.WriteModel` or `WriteModel`. Blank: the one macro that the workbook's buttons call (a drawn button's assigned macro; a command button's `<sheet>.<button>_Click`). Several different ones, or none: that model is not written, and its line says to name the macro here.
+> - **When:** in the run, after the calcs and before STAAD, also when no calc is due. With `Run STAAD` = Automatic as well, a model is written and analysed in the same run.
+> - **Which models:** those whose calc has run and whose `.std` is Missing or Out of date (the calc ran again after the model was written). A model that is up to date is not written again.
+> - **How** (`stages/Write-Models.ps1`, `ModelWrite.ps1`): one model at a time, each in an Excel of its own that is visible, with macros and events on for that Excel only (every other stage keeps them off):
+>   1. a `.std` that is there is set aside (`<name>.std.before`), so that the macro is not asked whether to replace it;
+>   2. the filled-in copy is opened read-only, the sheet of the macro's button is shown, and the macro is run;
+>   3. the watcher (below) answers the macro's windows;
+>   4. the copy is closed without saving, and that Excel is closed.
+> - **Either written or as it was.** When the macro has ended and the `.std` is there and not empty, the one set aside is deleted. Otherwise what was written is removed and the one set aside is put back: the model keeps waiting, with its manual step, and the run ends with exit code 1. The other models, and STAAD, go on.
+> - **The watcher** (`MacroWatcher`, `cs/Win32.cs`) looks only at the windows of that one Excel, and only at those that were not there before the macro started:
+>   - **a dialog with a box to type in** (the Save As window): the model's full path is put in the box and the dialog's default button is pressed, once. The button is pressed only when the box then holds that path, and only a window opened after the macro was started is typed into (one that asks for something while the workbook opens is not answered);
+>   - **a dialog with one button and no box** (the message that it saved): its text is logged and the button is pressed;
+>   - **anything else is not guessed at:** a second file window; a message with several buttons (a question, a VBA error); a form of the workbook's own, or of Office; a window still there 20 seconds after its button was pressed; a macro that has not ended after 5 minutes (`-ModelSeconds`). That Excel is stopped, and the model's line says which window it was.
+>   - A dialog is judged once its controls have not changed for half a second (a file window fills itself in after it shows), and one that is not understood is given 4 seconds first.
+>   - The watcher never waits on Excel: titles are read without a message, texts with a time limit, and a button is pressed by posting the dialog the command its button would send.
+> - **The log:** `calcflow\data\models\<template>_<mark>.macro.log`, written for every model, written or not: the Excel version, the macro and why it was chosen, every window seen with its text and what was pressed, and any file that appeared in the model's folder under another name. A failed model's line in the run gives the reason and this file.
+> - **A machine without Excel:** the setting is said as a note, and the models are left to be written by hand.
+> - **Tested** with a made-up program in place of Excel and the macro (`-ModelWriter`; `tests/WriteModels.Tests.ps1`): which models are due, the order (calcs, models, STAAD), a model that fails left as it was, the logs, the two settings, and the choice of macro on made-up workbook objects. A test of the watcher on a made-up Save As window and message is there for Windows, run on request (`CALCFLOW_UI_TESTS=1`): it opens real windows for a few seconds.
+> - **Never run:** the stage, the watcher and a macro's windows, in Excel. Not known:
+>   - whether macros may run under automation on the engineer's machine;
+>   - which Save As window the macro opens (the watcher expects a standard dialog), and whether its name box takes a full path typed this way;
+>   - whether the macro needs more than its sheet shown.
+>
+>   A first try may fail. The model is then as it was, and the `.macro.log` says what the macro showed.
 
 > [!info]- What the first plate templates showed (2026-12-01)
 > Four things the engineer's own templates brought out, each changed on their word.

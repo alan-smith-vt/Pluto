@@ -133,7 +133,8 @@ Test 'the staad verb runs STAAD on the model that is written, not on the one tha
     $o = Invoke-CfCli all -Workbook $wb -Anl $anl -Engine libreoffice -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-Equal (& $said $o "all      waits for you: 2 STAAD model(s) are not written or not analysed yet*") 1 ($o -join "`n")
-    Assert-Equal (& $said $o '         Run all does not write a plate model: open its filled-in calc, run the template''s macro and save the .std where its line says.') 1 ($o -join "`n")
+    Assert-Equal (& $said $o '         Run all does not write a plate model: open its filled-in calc, run the template''s macro and save the .std where its line says') 1 ($o -join "`n")
+    Assert-Equal (& $said $o '         (or set Write models = Automatic on the Start tab, and the run does it).') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'all      done:*') 0 ($o -join "`n")
     # nothing is written yet: nothing for STAAD to do
     $o = Invoke-CfCli staad -Workbook $wb -StaadProgram (New-FakeStaad 'engine' 'ok')

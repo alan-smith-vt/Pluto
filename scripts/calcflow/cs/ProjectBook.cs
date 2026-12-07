@@ -209,9 +209,9 @@ namespace CalcFlow
         };
         static readonly string[] ModelCols = { "Beam ID", "Node I", "Node J", "Section", "Shape", "Connection I", "Connection J", "Frames into I", "Frames into J", "Comment" };
         static readonly string[] LibCols = { "Connection", "Template", "Description" };
-        static readonly string[] TemplateCols = { "Template", "ID", "Short name", "File", "Sheet", "Sha256", "Loads", "Basis", "Sign map", "Forces", "Makes a model", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit", "Input cells", "Left out cells", "Result cells", "Notes", "Beam ends tab" };
+        static readonly string[] TemplateCols = { "Template", "ID", "Short name", "File", "Sheet", "Sha256", "Loads", "Basis", "Sign map", "Forces", "Makes a model", "Model macro", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit", "Input cells", "Left out cells", "Result cells", "Notes", "Beam ends tab" };
         // what a refresh keeps of a Templates row, of a Model Config row and of a Load Cases row is everything but these
-        static readonly string[] TemplateKept = { "Loads", "Basis", "Sign map", "Forces", "Makes a model", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit", "Input cells", "Left out cells", "Result cells", "Notes" };
+        static readonly string[] TemplateKept = { "Loads", "Basis", "Sign map", "Forces", "Makes a model", "Model macro", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit", "Input cells", "Left out cells", "Result cells", "Notes" };
         // what a saved Templates row does not carry to a calc now set up on another of its sheets: these were of that sheet
         static readonly string[] MovedFresh = { "Loads", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit" };
         static readonly string[] ModelFixed = { "Beam ID", "Node I", "Node J", "Section", "Shape" };
@@ -1704,7 +1704,7 @@ namespace CalcFlow
                 List<string> perEnd = TypedFields(tabFields != null ? string.Join(", ", tabFields) : V(t, "Load table columns"));
                 if (perEnd.Count > 0) typedOf[name] = new KeyValuePair<string, List<string>>(V(t, "Beam ends tab"), perEnd);
                 bool makesModel = V(t, "Makes a model").StartsWith("Y", StringComparison.OrdinalIgnoreCase);
-                var trow = Row("Template", name, "File", V(t, "File"), "Sha256", V(t, "Sha256"), "Shape", "single_case", "Basis", V(t, "Basis"), "Model", makesModel ? "Y" : "");
+                var trow = Row("Template", name, "File", V(t, "File"), "Sha256", V(t, "Sha256"), "Shape", "single_case", "Basis", V(t, "Basis"), "Model", makesModel ? "Y" : "", "ModelMacro", makesModel ? V(t, "Model macro") : "");
                 rows["tblTemplates"].Add(trow);
                 res.Templates++;
                 if (V(t, "Load table at").Length > 0)
