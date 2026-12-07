@@ -370,4 +370,86 @@ Test 'master, master -From, setup and new try their folder first: one that canno
     Assert-Equal ([IO.File]::ReadAllText($blocker)) 'x'
 }
 
+# ---- a master whose template has a table of load rows: a cell typed once per mark, and a column of the table typed
+# per beam end. The master holds the mark and what is typed per mark; what is typed per beam end needs a model, and is
+# filled in the project. Nothing differs between the two workbooks, and the project runs to the end.
+$lib2 = Join-Path $tmp 'library-batch'
+$central3 = Join-Path $tmp 'central-batch'
+New-Item -ItemType Directory -Force -Path $lib2 | Out-Null
+$s2 = New-Object CalcFlow.XOutSheet 'Angles'
+$s2.Set(0, 0, 'Angle batch')
+$s2.Set(2, 0, 'Grade:'); $s2.Set(2, 1, (New-Object CalcFlow.XCell 'A36', $y))
+$k = 0; foreach ($h in 'Stiffened?', 'Beam #', 'Node #', 'FX (kip)', 'FY (kip)', 'Shear ratio') { $s2.Set(5, $k, $h); $k++ }
+foreach ($r in 6..11) { foreach ($c in 0..4) { $s2.Set($r, $c, (New-Object CalcFlow.XCell '', $y)) }; $s2.Set($r, 5, (New-Object CalcFlow.XFormula "IF(B$($r + 1)=`"`",`"`",ABS(E$($r + 1))/30)", '')) }
+$s2.Set(6, 0, (New-Object CalcFlow.XCell 'Yes', $y)); $s2.Set(6, 1, (New-Object CalcFlow.XCell 12, $y)); $s2.Set(6, 2, (New-Object CalcFlow.XCell 5, $y)); $s2.Set(6, 3, (New-Object CalcFlow.XCell 3, $y)); $s2.Set(6, 4, (New-Object CalcFlow.XCell 9, $y))
+[CalcFlow.XlsxWriter]::Write((Join-Path $lib2 'Angle Batch.xlsx'), [CalcFlow.XOutSheet[]]@($s2), $null)
+
+Test 'a master lists a template''s inputs as any workbook does: typed here, or per beam end; what is per beam end waits for a model' {
+    $o = Invoke-CfCli master -Out $central3 -Templates $lib2
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $m3 = Join-Path $central3 'CalcFlow.xlsx'
+    $b = [CalcFlow.Xlsx]::Read($m3)
+    $t = 'T001 Angle-Batch'
+    $tab = $b.Sheet($t)
+    Assert-True ($tab -ne $null) (@($b.Sheets | ForEach-Object { $_.Name }) -join ' | ')
+    # (row 5 holds the headings, row 2 the Source of each)
+    $heads = @(1..9 | Where-Object { $tab.Text(4, $_) } | ForEach-Object { "$($tab.Text(4, $_))<$($tab.Text(1, $_))" })
+    Assert-Equal ($heads -join ' | ') 'Grade<Typed here | Stiffened?<Typed per beam end | Beam #<Beam number | Node #<Node | FX (kip)<Fx | FY (kip)<Fy'
+    $ends = $b.Sheet("$t ends")
+    Assert-True ($ends -ne $null) 'the tab of beam ends is there, with its column and no row yet'
+    Assert-Equal @($b.TableRows('tblEnds1')).Count 0
+    # the mark and what is typed per mark, set up in the master
+    Set-Cells $m3 @(@('Connection Lib', 'A3', 'AB-1'), @('Connection Lib', 'B3', $t), @($t, 'A6', 'AB-1'), @($t, ((Get-Col $b $t 'Grade' 5) + '6'), 'A572'))
+}
+
+Test 'a project from that master runs to the end: the mark and its value come with it, the beam ends are listed once the mark is chosen, their own values are typed in the project and reach the calc' {
+    if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
+    $m3 = Join-Path $central3 'CalcFlow.xlsx'
+    $t = 'T001 Angle-Batch'
+    $proj = Join-Path $tmp 'proj-batch'
+    New-Item -ItemType Directory -Force -Path $proj | Out-Null
+    Set-Std (Join-Path $proj 'batch.std')
+    $o = Invoke-CfCli setup -Out $proj -Master $m3 -Templates $lib2
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $wb = Join-Path $proj 'CalcFlow.xlsx'
+    # the first run: the model is read; no beam end has a connection yet
+    $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen -StaadProgram $engine
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      waits for you: no beam end has a connection yet.') 1 ($o -join "`n")
+    $b = [CalcFlow.Xlsx]::Read($wb)
+    Assert-Equal "$($b.Sheet('Connection Lib').Text(2, 0))|$($b.Sheet($t).Text(5, 0))|$($b.Sheet($t).Text(5, [Array]::IndexOf(@(0..9 | ForEach-Object { $b.Sheet($t).Text(4, $_) }), 'Grade')))" 'AB-1|AB-1|A572' 'the master''s mark and its value'
+    # the mark chosen at two beam ends
+    Set-Cells $wb @(@('Model Config', 'F4', 'AB-1'), @('Model Config', 'G7', 'AB-1'))
+    # Run all lists the two beam ends itself (no Refresh config by hand), and waits once for their rows
+    $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen -StaadProgram $engine
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $b = [CalcFlow.Xlsx]::Read($wb)
+    Assert-Equal (@($b.TableRows('tblEnds1') | ForEach-Object { "$($_['Beam'])$($_['End'])=$($_['Connection'])" }) -join ' ') '2I=AB-1 5J=AB-1' ($o -join "`n")
+    Assert-Equal (& $said $o "*$t ends: 2 beam end(s) that call a connection of this template have no row yet: 2 I, 5 J") 1 ($o -join "`n")
+    Assert-Equal (& $said $o "all      waits for you: tab '$t ends' now lists 2 beam end(s) with nothing typed yet in Stiffened?.") 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      the calcs:*') 0 'no calc is run before the rows could be filled in'
+    Assert-Equal (& $said $o '*run Refresh config*') 0 ($o -join "`n")
+    # run again with the rows left as they are: it goes on, and says what a blank does
+    $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen -StaadProgram $engine
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      waits for you: tab*') 0 ($o -join "`n")
+    Assert-Equal (& $said $o "*beam 2, end I: 'Stiffened?' is blank, so its cell in the template is left empty") 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      done:*') 1 ($o -join "`n")
+    # what is typed per beam end, typed in the project
+    $st = Get-Col $b "$t ends" 'Stiffened?' 2
+    Set-Cells $wb @(@("$t ends", "${st}3", 'Yes'), @("$t ends", "${st}4", 'No'))
+    $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen -StaadProgram $engine
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      waits for you: tab*') 0 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      done:*') 1 ($o -join "`n")
+    $cases = @([CalcFlow.Csv]::ReadTable((Join-Path $proj 'calcflow/plan/cases.csv')) | Where-Object { $_['Calc'] -eq 'AB-1' })
+    $cell = { param($row, $at) @($cases | Where-Object { $_['Row'] -eq "$row" -and $_['Cell'] -eq $at })[0]['Value'] }
+    $rows = @($cases | ForEach-Object { [int]$_['Row'] } | Sort-Object -Unique)
+    Assert-True ($rows.Count -ge 2) ($cases | ForEach-Object { "$($_['Row']) $($_['Cell'])=$($_['Value'])" } | Out-String)
+    Assert-Equal "$(& $cell $rows[0] 'A7') $(& $cell $rows[0] 'B7') | $(& $cell $rows[-1] 'A7') $(& $cell $rows[-1] 'B7')" 'Yes 2 | No 5'
+    $plan = @([CalcFlow.Csv]::ReadTable((Join-Path $proj 'calcflow/plan/plan.csv')) | Where-Object { $_['Calc'] -eq 'AB-1' })
+    Assert-Equal (@($plan | ForEach-Object { "$($_['Cell'])=$($_['Value'])" }) -join ' ') 'B3=A572' 'the value typed once for the mark, in the master'
+    Assert-True (@(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/reports') -Filter 'Design_Summary_*.xlsx').Count -ge 1) 'the summary'
+}
+
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue

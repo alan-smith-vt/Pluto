@@ -768,7 +768,11 @@ switch ($Verb) {
         # (a refresh has Excel close the workbook: the run opens it again where it ends)
         $refreshed = $false
         $reopen = { if ($refreshed -and -not $NoOpen -and (Test-CfWindows) -and [Environment]::UserInteractive) { Invoke-Item -LiteralPath $wb } }
+        # (the cells typed per beam end that are blank now: what is blank only after the refresh was listed by it)
+        $blankWas = New-Object 'System.Collections.Generic.HashSet[string]'
+        $toFill = @()
         if ($fresh.Count -gt 0) {
+            foreach ($b in [CalcFlow.ProjectBook]::BlankEndCells($wb)) { [void]$blankWas.Add($b) }
             Write-CfAll ("the workbook: Refresh config ({0} thing(s) changed since it was set up)" -f $notes.Count) 'Cyan'
             # (the reading of the results has just listed them)
             if (-not $readNow) { foreach ($n in $notes) { Write-Host "[note ] $n" -ForegroundColor Yellow } }
@@ -778,6 +782,7 @@ switch ($Verb) {
                 exit 1
             }
             $refreshed = $true
+            $toFill = @([CalcFlow.ProjectBook]::BlankEndCells($wb) | Where-Object { -not $blankWas.Contains($_) })
             $after = Get-CfDrift $wb $pkg
             [CalcFlow.Flow]::Leave($dir, [string[]]@($after))
             foreach ($n in $after) { Write-Host "[note ] the refresh did not settle: $n" -ForegroundColor Yellow }
@@ -799,6 +804,21 @@ switch ($Verb) {
             Write-Host '         Save, then run Run all again: it carries on from here.'
             # (no summary is written here: it is written once, with the calcs. Where the members are meanwhile:)
             if ([CalcFlow.MemberChecks]::Load($pkg.Folder).Any) { Write-Host ("         STAAD's member checks are in {0} meanwhile (tab Code Check); the summary lists them once the calcs have run." -f [CalcFlow.ModelData]::FileName) }
+            if (-not $NoOpen -and (Test-CfWindows) -and [Environment]::UserInteractive) { Invoke-Item -LiteralPath $wb }
+            exit 0
+        }
+
+        # ---- the engineer's part: what is typed per beam end, on the rows this run's refresh has just listed (once:
+        # the next run goes on with what is there, and a cell left blank leaves the template's cell empty)
+        if ($toFill.Count -gt 0) {
+            $byTab = @($toFill | Group-Object { ("$_" -split '\|')[0] })
+            foreach ($g in $byTab) {
+                $n = @($g.Group | ForEach-Object { $p = "$_" -split '\|'; $p[1] + '|' + $p[2] } | Sort-Object -Unique).Count
+                $cols = @($g.Group | ForEach-Object { ("$_" -split '\|')[3] } | Sort-Object -Unique)
+                Write-CfAll ("waits for you: tab '{0}' now lists {1} beam end(s) with nothing typed yet in {2}." -f $g.Name, $n, ($cols -join ', ')) 'Yellow'
+            }
+            Write-Host ("         In {0}: fill in those rows (a cell left blank leaves the template's cell empty)." -f [IO.Path]::GetFileName($wb))
+            Write-Host '         Save, then run Run all again: it carries on from here.'
             if (-not $NoOpen -and (Test-CfWindows) -and [Environment]::UserInteractive) { Invoke-Item -LiteralPath $wb }
             exit 0
         }
