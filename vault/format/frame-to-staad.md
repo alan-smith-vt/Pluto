@@ -176,6 +176,9 @@ written with a notice: plates (element formulation, large on coarse meshes) and 
 > - **One reference load per pattern** (`LOAD Rn LOADTYPE … TITLE <pattern>` [V]). Patterns with nothing to load are
 >   left out.
 >   - `SELFWEIGHT Y −k` for a self-weight multiplier k.
+>   - `SELFWEIGHT X | Y | Z f LIST <members>` for `FRAME LOADS - GRAVITY` rows (2026-12-07): the members of one
+>     factor in one command, the `LIST` left out when it would name every member and the model has no plates.
+>     Refused: another coordinate system than GLOBAL, a frame with rigid end zones.
 >   - `JOINT LOAD` (global, rotated).
 >   - `MEMBER LOAD`:
 >
@@ -267,7 +270,9 @@ written with a notice: plates (element formulation, large on coarse meshes) and 
 > `StdToFrame` reads a `.std` this writer made back into a frame model, after edits in STAAD too. STAAD's commands are
 > the model, so an edit made there comes back; the comments the writer adds give back what STAAD has no place for:
 > SAP's labels; section, area section, material and group names; a table section's SAP row; the SAP version and units.
-> Outputs default to `<name>_std.*`, never over the model the `.std` came from.
+> Outputs default to `<name>_std.*`, never over the model the `.std` came from. CalcFlow's Setup gives the model's
+> own name instead (`-Out <name>`): the workbook is then the model's editor, and its `.std` is written over only on
+> a yes ([[vault/arms/frame-workbook|frame-workbook]], `-Std`).
 >
 > **The parsing is the `.anl` reader's.** `StaadInput` (in `scripts/lib/readers/ANLReader.cs`) indexes the file with the
 > `.anl` indexer and reads joints, incidences, groups and plate thicknesses with its parsers, made able to:
@@ -500,7 +505,8 @@ written with a notice: plates (element formulation, large on coarse meshes) and 
 > - GEOMETRY and FLOOR groups as groups of their members (and plates); SOLID is refused.
 > - A material no member uses is left out (STAAD's editor writes STEEL, CONCRETE and ALUMINUM).
 > - A `TYPE` other than STEEL is SAP's Other material, its `STRENGTH` (design data) not carried.
-> - `SELFWEIGHT Y -1 LIST <every member and plate>` as `SELFWEIGHT Y -1`; a list of some members only is refused.
+> - `SELFWEIGHT Y -1 LIST <every member and plate>` as `SELFWEIGHT Y -1`. A list of some members only was refused
+>   until 2026-12-07; it is SAP's gravity load on those frames now (the next section).
 > - `LOADTYPE Live REDUCIBLE` as Live; `LOAD 1 DEAD LOAD`, the older title without `TITLE`.
 > - `REPEAT LOAD`: the case takes the repeated loads' patterns, each times its factor.
 > - A load combination after the analysis, as one before it.
@@ -561,9 +567,58 @@ written with a notice: plates (element formulation, large on coarse meshes) and 
 >
 > **Still refused, met on the probe's own `.std`** (`scripts/lib/probes/anl-prints-probe.std`):
 > - a truss member with a `TABLE` section (the writer's links take `PRIS AX` only);
-> - a truss member's weight under `SELFWEIGHT` (SAP's links carry none);
+> - a truss member's weight under `SELFWEIGHT` (SAP's links carry none), unless every `SELFWEIGHT` leaves it out
+>   of its list;
 > - a member offset under `SELFWEIGHT` with no joint loads for its end zones' weight. The writer puts that weight in as
 >   joint loads; a model made in STAAD has none.
+
+> [!info]- A first real model made in STAAD: seven things it holds (2026-12-07)
+> CalcFlow's `Setup.cmd` writes a project's frame workbook from the STAAD model in its folder. A first real model
+> stopped it on 16 refusals of six kinds, with a seventh behind them. Most are things STAAD has and SAP has not: the
+> reader refused them for SAP's sake. On the engineer's word the workbook takes them, each said in a note; what a
+> SAP export cannot do with them is refused or said there. Reproduced, and tested, on a made-up model
+> (`scripts/calcflow/tests/FrameStaad.Tests.ps1` on branch `CalcFlow`).
+>
+> | In the model | Read as | `-Std` writes | A SAP export |
+> |---|---|---|---|
+> | A material line written twice with the same content | once, with a note | once | as before |
+> | A `PRINT` before the analysis that follows another block | an output request, like a `PRINT` block before the analysis | after `PERFORM ANALYSIS`, with the other prints; a note says it moved | not written |
+> | A material's `G` that is not E / (2 (1 + Poisson)) | kept as typed, in the row's `G12` (the Materials sheet shows it) | as typed | SAP works out its own; the note says so |
+> | A table shape with no SAP section library on the machine | kept by name: a catalog row with `Shape` and `SectInFile`, no dimensions, STAAD's own line in `Notes` | the same `TABLE` line | refused |
+> | `SELFWEIGHT Y -1 LIST <some members>` | `FRAME LOADS - GRAVITY` on each of those frames | `SELFWEIGHT Y -1 LIST <them>`; no `LIST` when every member has it and the model has no plates | exact |
+> | `SELFWEIGHT X f`, `SELFWEIGHT Z f` | the same, in that direction (STAAD X Y Z is SAP X, Z, -Y) | the same command | exact |
+> | A point load, or the end of a distributed one, a hair past the member's end | at the member's end, with a note | at the end | exact |
+>
+> - **A material's lines** (`StaadInput.MaterialsIn`). A line that says something else the second time is refused,
+>   and the refusal says why ("a second TYPE in this material: the first says STEEL"). A command's words are parted
+>   at any kind of blank, so a no-break space between two words no longer leaves them one. Which of the two the
+>   engineer's file had is not known: each material has one `TYPE` by their account, which reads fine.
+> - **Any `PRINT` command of a `.std` starts a section of its own** (`AnlIndexer.MatchSectionHeader`, for a `.std`
+>   only). Before, one the indexer did not know was a line of the block before it.
+> - **A hair past the end:** the distance is the member's length to the digits it is typed with (within half a unit
+>   of its last digit) and within 0.5 % of the length. `2.33` on a member 2.3333 long is the end; `2.4` and `3` are
+>   refused as before.
+> - **Self weight, limits (each refused in words):** a plate in the list, or sideways self weight on a model with
+>   plates (members only); a member with rigid end zones (the writer's end-zone weight is the whole model's,
+>   downward); a truss member with a weight of its own in the list; the same direction twice on a member in one
+>   load. A truss member is no longer refused for its density when every `SELFWEIGHT` leaves it out of its list.
+>   A whole-model `SELFWEIGHT Y` is the pattern's own `SelfWtMult`, as before.
+> - **Shapes by name** (`FrameStd.ByName`, `StdToFrame.ByNameRow`): W, S, M and HP shapes, a tee cut from a W (SAP's
+>   WT name by rule), channels, rectangular and round tubes, pipes. Not angles or double angles: their orientation
+>   needs the section's numbers.
+>   - The row's `Notes` holds `STAAD <table>: <TABLE ...>`; `FrameStd.StaadTable` gives that line back first. `Notes`
+>     is a field of SAP's own, so it goes with the section through the workbook.
+>   - The comment above the `TABLE` line names the section only, so the file read again looks the shape up again:
+>     in SAP's library where that machine has it.
+>   - Refused where the numbers are needed: a frame's property modifiers, rigid end zones under self weight, a
+>     temperature gradient, an offset to the section's top or bottom.
+>   - The Sections sheet says "by name, no dimensions" and the line; the 3D view draws such a member as a line.
+>   - With SAP's library on the machine nothing changes: the shape is read from it.
+> - **Seen, not changed:** `LOADTYPE Seismic` is read as SAP's Other and written back as `LOADTYPE None`, with a
+>   notice (`SEISMIC-H` is the type that maps). A model with seismic loads comes back with that word changed.
+> - **Not run in STAAD.** The written `.std` of the made-up model reads back and writes the same again; whether
+>   STAAD gives the same results for a model and for its rewriting is for the engineer's run (support reactions of
+>   the dated copy against the new file).
 
 > [!info]- Merging: SAP's or STAAD's file back into the master (`-Merge`, 2026-11-24)
 > The frame workbook is the master. SAP and STAAD each hold only part of it, so a file one of them saved, read on its
