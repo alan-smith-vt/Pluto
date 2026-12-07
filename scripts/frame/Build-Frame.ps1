@@ -56,8 +56,13 @@
 #                   where the STAAD loads sheet gives them.
 #                   Exact or refused: what STAAD cannot hold exactly (a nonlinear link, a partly rigid end zone,
 #                   an angle's product of inertia ...) refuses the file, every item named on a [refuse] line; what
-#                   leaving out cannot change (modal cases, envelopes) is a [notice]. An existing <base>.std is replaced
-#                   only when this runner wrote it or nothing in it would change; else -Force (STAAD saves its own edits)
+#                   leaving out cannot change (modal cases, envelopes) is a [notice]. An existing <base>.std is never
+#                   written over without a yes (Confirm-Std): left as it is when nothing in it would change, or when it
+#                   is this very model already (the .std the workbook was read from, <name>.std -Xlsx -Out <name>);
+#                   otherwise asked in the window, every time. With no window to ask in (a script, output captured)
+#                   nothing is written and the run ends with exit code 3 and RESULT {"needsYes":true ...}; -Force says
+#                   yes beforehand. A .std this runner did not write itself (the model the workbook was read from, one
+#                   STAAD saved its edits into) is kept first as "<base> (before <date time>).std".
 #         -Json     <base>.frame.json, the whole model (FrameModelJson; exact)
 #         -Preview  <base>.bin + <base>.features.json for the Pluto viewer, drawn from the very document -S2k writes
 #                   (SapToPluto): frames with their sections, local axis angles, offsets and releases; supports,
@@ -460,16 +465,44 @@ function Check-Target([byte[]]$bytes, $model) {
     throw ("{0} was changed since this runner wrote it (by SAP or by hand); the first differences are listed above. Make the workbook again from it (-In {1} -Xlsx), write elsewhere (-Out), or -Force to replace it." -f $s2kFile, [IO.Path]::GetFileName($s2kFile))
 }
 
-# an existing .std may be replaced when this runner wrote it or nothing in it would change; STAAD.Pro saves its own
-# edits into the .std it opened, so anything else needs -Force
-function Check-Std([byte[]]$bytes) {
-    if (-not (Test-Path -LiteralPath $stdFile -PathType Leaf)) { return }
-    $st = Read-Stamp
-    if ($st -and $st.std -and $st.std.sha256 -eq (FileSha $stdFile)) { return }
+# An existing .std is never written over without a yes. Returns "write", "same" (nothing to write: the same bytes, or
+# the file is this very model already -- the stamp says the .std on disk was read into, or written as, this model) or
+# "keep" (the answer was no). $script:stdCopy: the .std there is not this runner's own writing (the model a workbook
+# was read from; one STAAD saved its edits into), so it is kept as a dated copy before it is replaced.
+# Asked in the window, every time; -Force says yes beforehand. With no window to ask in (input or output redirected,
+# as when another script shows this runner's lines) it throws with $script:needsYes set: the run ends with exit code
+# 3 and RESULT {"needsYes":true ...}, nothing written, and the caller asks.
+function Confirm-Std([byte[]]$bytes, [string]$hash) {
+    $script:stdCopy = $false; $script:needsYes = $false
+    if (-not (Test-Path -LiteralPath $stdFile -PathType Leaf)) { return "write" }
     $old = ReadShared $stdFile
-    if ([S2kDoc]::SameBytes($old, $bytes)) { return }
-    if ($Force) { Say "warn" ("-Force: replacing {0}, changed outside this runner" -f $stdFile); return }
-    throw (New-Object InvalidOperationException(("{0} was changed since this runner wrote it (STAAD.Pro saves its edits into it). Write elsewhere (-Out), or -Force to replace it." -f $stdFile)))
+    if ([S2kDoc]::SameBytes($old, $bytes)) { return "same" }
+    $st = Read-Stamp
+    $stamped = $st -and $st.std -and $st.std.sha256 -eq (FileSha $stdFile)
+    if ($stamped -and $st.std.model -eq $hash) { return "same" }
+    $own = $stamped -and -not ($st.std.PSObject.Properties["own"] -and $st.std.own -eq $false)
+    $script:stdCopy = -not $own
+    $name = [IO.Path]::GetFileName($stdFile)
+    $what = $(if ($own) { "{0} was written from the workbook before, and the workbook has changed since." -f $name }
+              elseif ($stamped) { "{0} is the model the workbook was read from, and the workbook has changed since." -f $name }
+              else { "{0} was not written by this tool, or was changed since (STAAD.Pro saves its edits into it)." -f $name })
+    $kept = $(if ($own) { "" } else { " The model as it is now is kept beside it as a dated copy." })
+    if ($Force) {
+        if (-not $own) { Say "warn" ("-Force: writing over {0}, which this runner did not write" -f $stdFile) }
+        return "write"
+    }
+    $c = -1
+    if (-not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) {
+        $choices = [Management.Automation.Host.ChoiceDescription[]]@(
+            (New-Object Management.Automation.Host.ChoiceDescription "&Write over it", ("Write the workbook's model as " + $name)),
+            (New-Object Management.Automation.Host.ChoiceDescription "&Keep it", "Keep the .std as it is: nothing is written"))
+        $ask = "{0} Writing it puts the workbook's model in its place, in this tool's own writing of it.{1}" -f $what, $kept
+        try { $c = $Host.UI.PromptForChoice(("Write over {0}?" -f $name), $ask, $choices, 1) } catch { $c = -1 }
+    }
+    if ($c -eq 0) { return "write" }
+    if ($c -eq 1) { return "keep" }
+    $script:needsYes = $true
+    throw (New-Object InvalidOperationException(("{0} Writing over it needs your yes: run this in a window to be asked, or say yes beforehand with -Force.{1}" -f $what, $kept)))
 }
 
 function Build-Once {
@@ -628,6 +661,7 @@ function Build-Once {
         Write-Stamp ("{""sha256"":" + (Q (FileSha $s2kFile)) + ",""model"":" + (Q $hash) + ",""input"":" + (Q $inPath) + ",""inputSha256"":" + (Q $inSha) + ",""written"":" + (Q $now) + "}") $null
     }
     $stdNotes = New-Object 'System.Collections.Generic.List[string]'
+    $stdGo = ""
     if ($Std) {
         $script:step = "writing the STAAD .std"
         try { $text = [FrameStd]::ToText($model, [IO.Path]::GetFileName($inPath), $stdNotes) }
@@ -639,17 +673,29 @@ function Build-Once {
         }
         foreach ($n in $stdNotes) { Say "notice" ("std: " + $n) }
         $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes($text)
-        Check-Std $bytes
+        $stdGo = Confirm-Std $bytes $hash
         # a .std that would not change is left as it is: its time says when the model last changed, and that is what
         # tells whether the results beside it (.anl) are still its own (CalcFlow's Run all runs STAAD by it)
-        if ((Test-Path -LiteralPath $stdFile -PathType Leaf) -and [S2kDoc]::SameBytes((ReadShared $stdFile), $bytes)) {
+        if ($stdGo -eq "same") {
             Say "write" ("{0}: unchanged, left as it is" -f $stdFile)
+            # (the stamp follows the workbook as it is saved now; whether the file is this runner's own writing stays as it was)
+            $st1 = Read-Stamp
+            $ownNow = -not ($st1 -and $st1.std -and $st1.std.PSObject.Properties["own"] -and $st1.std.own -eq $false -and $st1.std.sha256 -eq (FileSha $stdFile))
+            Write-Stamp $null $null ("{""sha256"":" + (Q (FileSha $stdFile)) + ",""model"":" + (Q $hash) + ",""input"":" + (Q $inPath) + ",""inputSha256"":" + (Q $inSha) + ",""written"":" + (Q $now) + ",""own"":" + $(if ($ownNow) { "true" } else { "false" }) + "}")
+        }
+        elseif ($stdGo -eq "keep") {
+            Say "keep" ("{0}: kept as it is, at your word. The workbook's changes are not in it" -f $stdFile)
         }
         else {
+            if ($script:stdCopy) {
+                $copy = [IO.Path]::Combine([IO.Path]::GetDirectoryName($stdFile), ([IO.Path]::GetFileNameWithoutExtension($stdFile) + " (before " + [DateTime]::Now.ToString("yyyy-MM-dd HHmmss") + ").std"))
+                [IO.File]::Copy($stdFile, $copy, $true)
+                Say "write" ("{0}: the model as it was" -f $copy)
+            }
             [IO.File]::WriteAllBytes($stdFile, $bytes)
             Say "write" ("{0}: for STAAD.Pro (File > Open)" -f $stdFile)
+            Write-Stamp $null $null ("{""sha256"":" + (Q (FileSha $stdFile)) + ",""model"":" + (Q $hash) + ",""input"":" + (Q $inPath) + ",""inputSha256"":" + (Q $inSha) + ",""written"":" + (Q $now) + ",""own"":true}")
         }
-        Write-Stamp $null $null ("{""sha256"":" + (Q (FileSha $stdFile)) + ",""model"":" + (Q $hash) + ",""input"":" + (Q $inPath) + ",""inputSha256"":" + (Q $inSha) + ",""written"":" + (Q $now) + "}")
     }
     if ($Open) {
         # the SAP controller in a process of its own (its Add-Type batch holds SAP2000v1.dll), on a SAP of its own
@@ -675,6 +721,12 @@ function Build-Once {
         [FrameWorkbook]::Write($model, $xf, [IO.Path]::GetFileName($inPath), $run)
         Set-StampXlsx $xf $stampFile "pluto-frame-build" $now
         Say "write" ("{0}: the frame workbook" -f $xf)
+        # read from <base>.std itself (-In <name>.std -Xlsx -Out <name>): the workbook and that .std are one model. The
+        # stamp says so, so that -Std leaves the .std alone until the workbook's model changes, and then asks.
+        if ($kind -eq "std" -and -not $Std -and [string]::Equals($inPath, $stdFile, [StringComparison]::OrdinalIgnoreCase)) {
+            Write-Stamp $null $null ("{""sha256"":" + (Q $inSha) + ",""model"":" + (Q $hash) + ",""input"":" + (Q $xf) + ",""inputSha256"":" + (Q (FileSha $xf)) + ",""written"":" + (Q $now) + ",""own"":false}")
+            Say "notice" ("{0} is this workbook's model as it stands: it is left alone until the workbook changes, and is then written over only on a yes" -f [IO.Path]::GetFileName($stdFile))
+        }
         Say-Launchers ($run.WriteLaunchers())
     }
     if ($Json) {
@@ -708,7 +760,8 @@ function Build-Once {
         Write-Stamp $null ("{""model"":" + (Q $hash) + ",""input"":" + (Q $inPath) + ",""inputSha256"":" + (Q $inSha) + ",""written"":" + (Q $now) + "}")
     }
     $staadJson = "null"; $staadTail = ""
-    if ($RunStaad) {
+    if ($RunStaad -and $stdGo -eq "keep") { Say "staad" "STAAD is not run: the model was not written" }
+    elseif ($RunStaad) {
         # STAAD's engine on the .std just written, waited for (StaadEngine); every other output is written by now
         $script:step = "running STAAD"
         $prog = $(if ($StaadProgram) { $StaadProgram } else { $env:PLUTO_STAAD })
@@ -750,7 +803,17 @@ function Build-Once {
 }
 
 if (-not $Watch) {
-    try { Build-Once } catch { Fail (BuildError $_) }
+    try { Build-Once }
+    catch {
+        if ($script:needsYes) {
+            # nothing was written: the caller asks, and runs this again with -Force on a yes
+            $msg = Innermost $_
+            Say "ask" $msg
+            if ($script:Tidy) { Flush-Notes } else { Write-Output ("RESULT {""needsYes"":true,""std"":" + (Q $stdFile) + ",""copy"":" + $(if ($script:stdCopy) { "true" } else { "false" }) + ",""why"":" + (Q $msg) + "}") }
+            exit 3
+        }
+        Fail (BuildError $_)
+    }
     exit 0
 }
 
