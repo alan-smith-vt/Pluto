@@ -90,9 +90,10 @@ four Frames rows.
 such frames at seeded support points. Whether those
 points are meant to carry the steel or to stay held is the model's question, in SAP as in STAAD.
 
-**Seen, not settled:** a model picked in the viewer together with its `<base>.build.json` froze the user's browser;
-the same pick is harmless in every run in the session, and the cause is not found
-([[vault/handoffs/handoff-2026-12-03b|handoff-2026-12-03b]]).
+**Seen, gone again:** a model picked in the viewer together with its `<base>.build.json` froze the user's browser
+on 2026-12-02. On 2026-12-07 the same pick on the same machine was ignored as it should be, after a system update.
+Nothing in `viewer/` changed in between, and the pick was harmless in every run in the session, so the cause was
+outside the viewer and is not known ([[vault/handoffs/handoff-2026-12-03b|handoff-2026-12-03b]]).
 
 **Seen, not settled:** SAP's own rows carry `IncludeSCAn=Yes` (shear center in the analysis) on its channel only, and
 the angle probe showed SAP does not twist single angles. The `.std` notice says SAP twists tees and double angles too,
