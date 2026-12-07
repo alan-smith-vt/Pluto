@@ -323,6 +323,10 @@ The whole picture, CAESAR and STAAD included, with the commands for each job:
 >   - `-In <name>.std -Xlsx -Out <name>` stamps that the workbook and that `.std` are one model (`"own":false`), so
 >     the `.std` is left alone until the workbook's model changes;
 >   - `-RunStaad` does not run STAAD on a model that was not written.
+>
+>   The file it writes holds the comments and the job information of the model's own `.std`, each comment above
+>   the line of the item it stood before ([[vault/format/frame-to-staad|frame-to-staad]], "The comments of a model").
+>   The workbook shows none of them: they ride in its hidden base.
 > - `-Xlsx`: writes `<base>.xlsx` and its launchers. **An existing `<base>.xlsx`** is replaced when this runner wrote
 >   it and nobody has saved it since (the stamp's `xlsx` part holds its fingerprint). One with edits asks first:
 >   "Overwrite the workbook?", Keep by default; Overwrite keeps the old one as `<base>.xlsx.bak`. A run with no one to
