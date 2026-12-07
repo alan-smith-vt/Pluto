@@ -165,6 +165,14 @@ function Assert-CfOutsideRepo([string]$Path) {
 
 function Need([string]$Name, $Value) { if (-not $Value) { Stop-CfArgs "$Verb needs -$Name." } }
 
+# The folder a verb writes into is tried before its long steps (the templates read, the model read): a file is made
+# in it as a workbook's is, and removed. A folder the system will not let the tool write in stops the run here, with
+# the system's own reason and what to do, in place of an error about a temp file after the reading is done.
+function Assert-CfWritable([string]$Folder) {
+    $why = [CalcFlow.SharedFile]::CannotWriteIn($Folder)
+    if ($why) { Stop-CfArgs $why }
+}
+
 function Show-CfProblems($Problems, [string]$Indent = '') {
     foreach ($p in $Problems) {
         $color = if ($p.Severity -eq 'Error') { 'Red' } else { 'Yellow' }
@@ -820,6 +828,7 @@ switch ($Verb) {
         if ($Templates) { $tdir = Get-CfFull $Templates[0] }
         $there = $tdir -and (Test-Path -LiteralPath $tdir -PathType Container)
         if (-not $there -and -not $From) { Stop-CfArgs "The templates folder is not there: $tdir" }
+        Assert-CfWritable $folder
         if (Test-Path -LiteralPath $wb) {
             Write-Host ("kept     {0}: the master is yours once written. Its Refresh config brings it up to date with the templates folder." -f $wb)
             foreach ($f in [CalcFlow.EngineerWorkbook]::WriteLaunchers($folder, $script)) { Write-Host "written  $f" -ForegroundColor Green }
@@ -878,6 +887,7 @@ switch ($Verb) {
             }
         }
         elseif (-not $Templates -and -not (Test-Path -LiteralPath $wb)) { Stop-CfArgs 'setup needs -Master <the master CalcFlow.xlsx> or -Templates <the templates folder>.' }
+        Assert-CfWritable $folder
         if (-not (Test-Path -LiteralPath $folder -PathType Container)) { New-Item -ItemType Directory -Force -Path $folder | Out-Null }
         Write-Host ''
         Write-Host "folder   $folder"
@@ -981,6 +991,7 @@ switch ($Verb) {
         Assert-CfOutsideRepo $folder
         $wb = Join-Path $folder ([CalcFlow.EngineerWorkbook]::FileName)
         if (Test-Path -LiteralPath $wb) { Stop-CfArgs "$wb exists: the workbook is yours once written and is never overwritten." }
+        Assert-CfWritable $folder
         $pkg = $null; $h = $null; $tdir = ''
         if ($Anl) { $pkg = Read-CfAnl (Get-CfFull $Anl) $folder }
         if ($Templates) {
