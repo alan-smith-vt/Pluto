@@ -133,6 +133,12 @@ public static class FrameS2k
         if (t == "CONNECTIVITY - FRAME") { kind = "frame"; main = true; return key("Frame"); }
         if (t.StartsWith("FRAME ") && key("Frame")) { kind = "frame"; return true; }
         if (t == StaadDesign.TMembers && key("Frame")) { kind = "frame"; return true; }       // a frame's STAAD design values (Pluto's own table)
+        // a comment of the model's .std, kept with its item (StaadCarry.Comments); the model's own stay in Source
+        if (t.StartsWith(StaadCarry.Comments + " - ", StringComparison.Ordinal))
+        {
+            kind = key("Joint") ? "joint" : key("Frame") ? "frame" : key("Material") ? "material" : key("LoadPat") ? "pattern" : key("Case") ? "case" : key("ComboName") ? "combo" : null;
+            return kind != null;
+        }
         if (t.StartsWith("LINK PROPERTY DEFINITIONS") && key("Link")) { kind = "linkprop"; main = t.StartsWith("LINK PROPERTY DEFINITIONS 01"); return true; }
         if (t == "CONNECTIVITY - LINK") { kind = "link"; main = true; return key("Link"); }
         if (t.StartsWith("LINK ") && key("Link")) { kind = "link"; return true; }

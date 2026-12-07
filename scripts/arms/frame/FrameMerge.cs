@@ -39,6 +39,9 @@ public static class FrameMerge
 
     static void Staad(S2kDoc doc, S2kDoc from, List<string> notes)
     {
+        // (the comments of the master's own .std go with its items, and SAP's file has neither: said, not carried)
+        int commentLines = from.Tables.Where(x => x.Name.StartsWith(StaadCarry.Comments, StringComparison.Ordinal)).Sum(x => x.Rows.Count());
+        if (commentLines > 0) notes.Add("merge: the comments of the master's .std (" + commentLines.ToString(Inv) + " lines) are not carried into a model merged from SAP's file");
         string[] whole = { StaadDesign.TDesign, StaadDesign.TParams, StaadDesign.TRun };
         var members = from.Table(StaadDesign.TMembers);
         var loads = from.Table(StaadCarry.Loads);
