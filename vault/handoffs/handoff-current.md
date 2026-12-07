@@ -217,6 +217,15 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   `master -From` stopped: the system would not make the workbook's temp file in the folder given ("Could not find
   file ...tmp"); the cause of that on the one folder is not known. Since then `master`, `setup` and `new` try their
   folder before anything is read, and say a refusal in plain words with what to do.
+- **A model made in STAAD, in the frame workbook (2026-12-07).** The user's first `Setup.cmd` on a real model was
+  refused on 16 things of six kinds. On their word the frame workbook takes them (and self weight sideways, which sat
+  behind): a material line written twice, a `PRINT` before the analysis, a `G` of its own, a load a hair past a
+  member's end, self weight on some members or sideways (SAP's gravity load on each frame), table shapes kept by
+  name where SAP's section library is not on the machine ("A first real model made in STAAD" in
+  [[vault/format/frame-to-staad|frame-to-staad]]). Setup names the workbook after the model, with no `_std`: right
+  after Setup nothing is written, and from the first change on Run all asks before it writes over the `.std`, every
+  time, keeping a dated copy of a model the tool did not write. **Not run in STAAD; the user's model not seen again
+  yet:** more refusals may sit behind the first.
 - **The plate models written by the tool (2026-12-07, increment 3):** with `Write models` = Automatic on Start, the
   run writes each model that waits by running its template's own macro on the mark's filled-in copy, in an Excel
   of its own with macros on for it only, and answers the macro's Save As window and its one-button message
@@ -230,11 +239,12 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   the lib; a change to one goes to the other.
 - **Seen by the user and good (2026-12-07):** Run all, the design summary after Run calcs on a real project, and a
   real plate model through Run STAAD (centre von Mises, `Stress check` = agrees).
-- **Waiting on the user:** `master -From` again after the pull (into a folder a project runs in; into the one that
+- **Waiting on the user:** `Setup.cmd` again on their model (the next refusals, if any; then the dated copy and
+  the new `.std` compared in STAAD); `master -From` again after the pull (into a folder a project runs in; into the one that
   failed it now says why at once), and the rest of their try of `Setup.cmd`; a first try of `Write models` = Automatic on one
   base plate mark (send the model's `.macro.log` if it is not written); a look at the viewer or a section cut on a
   plate model, since their parser was extended and now passes over echoed comments.
-- **Next:** what the first try of `Write models` shows. On hold at the user's word: a way to link a related calc
+- **Next:** what the second Setup on the user's model shows; what the first try of `Write models` shows. On hold at the user's word: a way to link a related calc
   sheet by hand. Not planned: section dimensions looked up from the shape.
 
 Last sessions: [[vault/handoffs/handoff-2026-12-07|handoff-2026-12-07]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-03|handoff-2026-12-03]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-03b|handoff-2026-12-03b]] (`pipestress`), [[vault/handoffs/handoff-2026-12-02|handoff-2026-12-02]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-01|handoff-2026-12-01]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-30|handoff-2026-11-30]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-25|handoff-2026-11-25]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-24b|handoff-2026-11-24b]] (STAAD results in the viewer), [[vault/handoffs/handoff-2026-11-24|handoff-2026-11-24]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-23|handoff-2026-11-23]] (`pipestress`).

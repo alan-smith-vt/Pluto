@@ -82,13 +82,26 @@ A project with no frame workbook (the `Frame workbook` setting blank) starts at 
 - **A master can be made from a project's workbook,** with what is set up in it and without its model, so that nothing already set up is typed again.
 
 Of increment 2 (2026-12-07):
-- The workbook written from `<name>.std` is `<name>_std.xlsx`, the frame runner's own naming: Run all then writes `<name>_std.std`, and the model the project started from is never written over.
+- The workbook written from `<name>.std` was `<name>_std.xlsx`, the frame runner's own naming, so that the model the project started from was never written over. **Changed on the engineer's word the same day** (below).
 - A folder with neither a `.std` nor a frame workbook: Setup stops and sets nothing up.
 - A master made from a project's workbook leaves the load cases behind with the beams: both are kept by number.
 - Several frame workbooks in a folder: Setup stops and names them. It does not ask in its window which to take.
 - A `CalcFlow.xlsx` that is in the folder is kept as it is, its `Frame workbook` setting too: Setup says what to type there.
 - The master's folder gets the usual launchers besides `Setup.cmd`. Only its Refresh config has work to do there.
 - A frame workbook that has its launchers keeps them; one without gets them written, the workbook itself untouched.
+
+**The engineer's word after the first Setup on a real model (2026-12-07):**
+- **Only extend the frame workbook.** The model was refused on 16 things of six kinds, a seventh behind them. Offered besides: running a project straight from its `.std`; not taken. The workbook takes those kinds now ([[vault/format/frame-to-staad|frame-to-staad]], "A first real model made in STAAD").
+- **No `_std`: the workbook writes over the model's own `.std`,** asked first, **every time** it is to be written, with a dated copy kept of a model the tool did not write. Offered besides: asking only when the `.std` is not the tool's own; asking once at Setup.
+- **Each material has its own `TYPE` line,** by the engineer's account, so why two of them were not read on that file is open: a line written twice is taken once, a blank of another kind between the two words is read as a blank, and a line still not taken says why.
+
+Chosen by the builder there, to be changed on the engineer's word:
+- Nothing is asked while the workbook holds the model the `.std` on disk was read from or written as (a workbook saved again unchanged).
+- A no stops Run all; it does not go on with the old model.
+- The copy is `<name> (before <date time>).std`, beside the model.
+- A load a hair past a member's end is written back at the end, not as typed; "a hair" is the typed digits and 0.5 % of the length.
+- Self weight on some members, or sideways, is SAP's gravity load on each frame: it goes with the frame, and has no sheet in the workbook yet.
+- A table shape is kept by name where SAP's section library is not on the machine; angles are not.
 
 Of increment 3 (2026-12-07):
 - The models are written inside the run, after the calcs and before STAAD, so one Run calcs (or Run all) with both settings on Automatic writes a model and analyses it.
@@ -112,6 +125,10 @@ Of the whole:
 
 ## Not known
 
+- Whether STAAD gives the same results for the engineer's model and for the workbook's writing of it: nothing here
+  runs STAAD. The check is theirs: the dated copy and the new `.std`, support reactions compared.
+- What else in that model the frame workbook cannot hold: a member whose section was refused was not looked at
+  further, so more may show on the next try.
 - Whether macros may run under automation on the engineer's machine, which kind of Save As window the macro
   opens (the watcher expects a standard dialog whose name box takes a full path), and whether it needs more than
   its sheet shown. The first try of increment 3 may fail; the manual step remains, and the model's `.macro.log`
