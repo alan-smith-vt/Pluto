@@ -97,6 +97,9 @@
 #   -Force          replace a .s2k, .std or workbook changed since this runner wrote it (see -S2k, -Std, -Xlsx)
 #   -Refresh        -In <x>.xlsx: the workbook in this version's layout, written over itself with every typed cell
 #                   kept (the previous file stays as <x>.xlsx.bak)
+#   -Launchers      -In <x>.xlsx: the workbook's launchers written again beside it, the workbook itself untouched (a
+#                   workbook brought into a folder without them, or a repo that moved). Their outputs take the
+#                   workbook's name. CalcFlow's Setup uses it for a frame workbook that has none.
 #   -Out <base>     default beside the input, same name with spaces -> underscores ("<name>_edit" for a workbook beside
 #                   the <name>.s2k it was made from); an existing folder or a path ending in \ or / means
 #                   <folder>\<name>; a trailing .s2k or .xlsx is dropped. Outputs inside this repo are refused.
@@ -140,6 +143,7 @@ param(
     [switch]$Open,
     [switch]$NewWorkbook,
     [switch]$Refresh,
+    [switch]$Launchers,
     [string]$Units,
     [string]$SapVersion,
     [string]$SapLibrary,
@@ -270,6 +274,8 @@ if ($In) {
     elseif ($ext -eq ".xlsx") { $kind = $(if (XlsxHas $inPath "pluto-pipe-workbook") { "pipe" } else { "xlsx" }) }
     else { Fail ("Build-Frame: {0}: give a SAP2000 .s2k (or .`$2k), a frame workbook .xlsx, a .frame.json model, a STAAD .std, or a CAESAR model (.cii, .toml, .pipe.json, its workbook) to seed one" -f $inPath) }
     if ($Refresh -and $kind -ne "xlsx") { Fail "Build-Frame: -Refresh takes -In <frame workbook>.xlsx" }
+    if ($Launchers -and $kind -ne "xlsx") { Fail "Build-Frame: -Launchers takes -In <frame workbook>.xlsx" }
+    if ($Launchers -and (InRepo ([IO.Path]::GetDirectoryName($inPath)))) { Fail ("Build-Frame: refusing to write launchers inside the Pluto repo ({0}): a project's workbook is kept outside it" -f $repoRoot) }
     if ($Watch -and $kind -ne "xlsx") { Fail "Build-Frame: -Watch follows a frame workbook: -In <name>.xlsx (a CAESAR model seeds once: -In <job> -Xlsx, then watch that workbook)" }
     if ($Watch -and -not ($S2k -or $Std -or $Json -or $Preview)) { $Preview = $true }
     if ($Open -and $Watch) { Fail "Build-Frame: -Open is not for -Watch (it would start SAP on every save)" }
@@ -380,6 +386,16 @@ if ($NewWorkbook) {
         Say "write" ("{0}: an empty frame model ({1}) to edit in Excel; then Build-Frame.ps1 -In ""{0}"" -Preview" -f $xlsxFile, $model.Units)
         Say-Launchers ($run.WriteLaunchers())
         Result ("{""kind"":""new"",""xlsx"":" + (Q $xlsxFile) + ",""units"":" + (Q $model.Units) + "}") "an empty workbook written"
+        exit 0
+    } catch { Fail (Innermost $_) }
+}
+
+# ---- -Launchers: the workbook's launchers again, the workbook itself left as it is ----
+if ($Launchers) {
+    try {
+        $run = [FrameWorkbookRun]::For($inPath, $repoRoot, $null)
+        Say-Launchers ($run.WriteLaunchers())
+        Result ("{""kind"":""launchers"",""xlsx"":" + (Q $inPath) + "}") "the launchers written"
         exit 0
     } catch { Fail (Innermost $_) }
 }
