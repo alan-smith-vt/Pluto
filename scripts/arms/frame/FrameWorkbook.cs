@@ -959,14 +959,14 @@ public static class FrameWorkbook
         };
         var x0 = new WbStart.Texts
         {
-            Heading = "SAP2000 frame model workbook",
+            Heading = "Frame model workbook",
             Subtitle = "made from " + (string.IsNullOrEmpty(sourceName) ? "a new model" : sourceName) + "   |   units: " + units + (light ? "   |   live checks: light (over 5,000 frames)" : ""),
             Steps = new[]
             {
                 "1   Edit the white cells. A dropdown offers the allowed values; selecting a cell shows a hint; the red corner on a header holds its note.",
                 "2   Red cells will stop the build; amber ones are worth a look. The checks below count them as you type.",
                 "3   Frames take a release preset (Releases sheet), a section (Sections) and optional Kind / Line; loads name their frames by label, range (C1:C9), group:, line:, kind:, section: or all.",
-                "4   Save, then build: the links under Build it from here, or Build-Frame.ps1 -In <this>.xlsx -Preview (the viewer) or -S2k (SAP2000). -Watch rebuilds on every save.",
+                "4   Save, then build: the links under Build it from here, or Build-Frame.ps1 -In <this>.xlsx -Preview (the viewer), -S2k (SAP2000) or -Std (STAAD.Pro). -Watch rebuilds on every save.",
                 "5   Keep the Id column. It ties each row to the model this workbook was written from; leave it blank on a new row.",
             },
             CheckNote = "A check counts cells or rows. Red counts stop the build; amber ones (joints nothing uses, copied Ids) may be fine.",
