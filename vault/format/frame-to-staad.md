@@ -596,7 +596,7 @@ written with a notice: plates (element formulation, large on coarse meshes) and 
 > - **Any `PRINT` command of a `.std` starts a section of its own** (`AnlIndexer.MatchSectionHeader`, for a `.std`
 >   only). Before, one the indexer did not know was a line of the block before it.
 > - **A hair past the end:** the distance is the member's length to the digits it is typed with (within half a unit
->   of its last digit) and within 0.5 % of the length. `1.67` on a member 1.6667 long is the end; `1.7` and `2` are
+>   of its last digit) and within 0.5 % of the length. `2.33` on a member 2.3333 long is the end; `2.4` and `3` are
 >   refused as before.
 > - **Self weight, limits (each refused in words):** a plate in the list, or sideways self weight on a model with
 >   plates (members only); a member with rigid end zones (the writer's end-zone weight is the whole model's,
