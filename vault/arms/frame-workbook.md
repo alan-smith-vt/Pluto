@@ -136,6 +136,10 @@ The whole picture, CAESAR and STAAD included, with the commands for each job:
 > empty. Now only the five typed tables are loads. Any other load table stays with its joint or frame and is carried
 > as written, listed on Carried. Checked: a rack with a `FRAME LOADS - GRAVITY` row goes to a workbook and back byte
 > for byte, where the previous build lost the row.
+>
+> Since 2026-12-07 `FRAME LOADS - GRAVITY` is also what STAAD's self weight on some members only, or sideways, is
+> read as, and `-Std` writes it back as `SELFWEIGHT` ([[vault/format/frame-to-staad|frame-to-staad]]). It still has
+> no sheet: the rows go with their frames, and a frame added in the workbook is not under them.
 
 > [!info]- Temperature gradients do not reach SAP as gradients (2026-11-07)
 > SAP 24.2 read the Temperature sheet's old `Temp Gradient 2` / `Temp Gradient 3` as a uniform temperature (found by
@@ -305,10 +309,20 @@ The whole picture, CAESAR and STAAD included, with the commands for each job:
 >   - Reading a `.std`, the same library gives a `TABLE ST` shape picked in STAAD (no SAP row in its comment) its SAP
 >     catalog row.
 > - `-Std`: writes `<base>.std` for STAAD.Pro (`FrameStd`, [[vault/format/frame-to-staad|frame-to-staad]]): exact or
->   refused, every refusal on a `[refuse]` line; notices on `[notice] std:` lines. An existing `.std` is replaced only
->   when this runner wrote it (the stamp's `std` part) or nothing would change; STAAD saves its own edits into the
->   `.std`, so anything else needs `-Force`. A `.std` that would not change is left as it is (2026-12-03): its time
->   says when the model last changed, which is how CalcFlow's Run all knows the results beside it are still its own.
+>   refused, every refusal on a `[refuse]` line; notices on `[notice] std:` lines. A `.std` that would not change is
+>   left as it is (2026-12-03): its time says when the model last changed, which is how CalcFlow's Run all knows the
+>   results beside it are still its own. **An existing `.std` is never written over without a yes** (`Confirm-Std`,
+>   2026-12-07, the engineer's word: a workbook may be the editor of a model made in STAAD, under the model's own
+>   name):
+>   - nothing to write when the bytes are the same, or when the `.std` on disk is this very model already (the
+>     stamp's `std` part holds the model's hash: the file it was read into, or written as);
+>   - otherwise asked in the window, every time; `-Force` says yes beforehand;
+>   - with no window to ask in (input or output taken by another program), nothing is written: exit code 3 and
+>     `RESULT {"needsYes":true ...}`, for a caller that asks itself (CalcFlow's Run all);
+>   - a `.std` the runner did not write itself is kept first as `<base> (before <date time>).std`;
+>   - `-In <name>.std -Xlsx -Out <name>` stamps that the workbook and that `.std` are one model (`"own":false`), so
+>     the `.std` is left alone until the workbook's model changes;
+>   - `-RunStaad` does not run STAAD on a model that was not written.
 > - `-Xlsx`: writes `<base>.xlsx` and its launchers. **An existing `<base>.xlsx`** is replaced when this runner wrote
 >   it and nobody has saved it since (the stamp's `xlsx` part holds its fingerprint). One with edits asks first:
 >   "Overwrite the workbook?", Keep by default; Overwrite keeps the old one as `<base>.xlsx.bak`. A run with no one to
