@@ -44,11 +44,20 @@ namespace CalcFlow
         // every step that is due, in order (cs/Flow.cs): from the frame workbook the model is kept in, when one is named
         public const string AllLauncher = "Run all.cmd";
         public const string FrameSetting = "Frame workbook";
+        // a project set up from a master workbook (CalcFlow.ps1 master, setup): the launcher written beside the master,
+        // to be copied into a project's folder
+        public const string SetupLauncher = "Setup.cmd";
 
         // the workbook and its launchers in dir; script: the full path of CalcFlow.ps1. pkg (the model read from the
         // .anl) fills Model Config and Load Cases, harvest (the templates learned) the schedule tabs; either may be
         // null. Returns the files written.
         public static string[] WriteNew(string dir, string script, AnalysisPackage pkg, HarvestResult harvest, string templatesDir)
+        {
+            return WriteNew(dir, script, pkg, harvest, templatesDir, "");
+        }
+
+        // frameWorkbook: the Frame workbook setting to start with ("" none)
+        public static string[] WriteNew(string dir, string script, AnalysisPackage pkg, HarvestResult harvest, string templatesDir, string frameWorkbook)
         {
             Directory.CreateDirectory(dir);
             string wb = Path.Combine(dir, FileName);
@@ -58,6 +67,7 @@ namespace CalcFlow
             var settings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             settings[TemplatesSetting] = templatesDir ?? "";
             settings[FillSetting] = string.Join(", ", Harvest.InputFills.ToArray());
+            if (!string.IsNullOrEmpty(frameWorkbook)) settings[FrameSetting] = frameWorkbook;
             bool models = tabs.Any(x => x.Name == ProjectBook.ModelsTab);
             var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models) };
             sheets.AddRange(tabs);
@@ -67,6 +77,47 @@ namespace CalcFlow
             var files = new List<string> { wb };
             files.AddRange(WriteLaunchers(dir, script, models));
             return files.ToArray();
+        }
+
+        // A project's workbook as a copy of the master (a CalcFlow.xlsx with no model, whose templates and marks are
+        // set up once for every project), with its Frame workbook setting typed in. The master is read as it was last
+        // saved, also while Excel has it open, and is not changed. Never over an existing workbook.
+        public static string CopyFromMaster(string master, string dir, string frameWorkbook)
+        {
+            Directory.CreateDirectory(dir);
+            string wb = Path.Combine(dir, FileName);
+            if (File.Exists(wb)) throw new Exception(wb + " exists: the workbook is yours once written and is never overwritten.");
+            var writes = new List<CellWrite>();
+            if (!string.IsNullOrEmpty(frameWorkbook))
+            {
+                XSheet start = Xlsx.Read(master, 4).Sheet("Start");
+                int row = -1;
+                for (int r = 0; start != null && r < start.Rows.Count && r < 200; r++)
+                    if (string.Equals(start.Text(r, 0).Trim(), FrameSetting, StringComparison.OrdinalIgnoreCase)) { row = r; break; }
+                if (row < 0) throw new Exception("the master (" + master + ") has no '" + FrameSetting + "' setting on its Start tab: it was made before Run all. Run its Refresh config once, then set the project up again.");
+                writes.Add(new CellWrite("Start", "B" + (row + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), frameWorkbook));
+            }
+            XlsxPatch.Write(master, wb, writes, false);
+            return wb;
+        }
+
+        // Setup.cmd beside the master: copied into a project's folder and double-clicked there, it sets the folder up
+        // (CalcFlow.ps1 setup) from this master and, where no master is there, this templates folder.
+        public static string WriteSetup(string dir, string script, string master, string templatesDir)
+        {
+            var sb = new StringBuilder();
+            sb.Append("@echo off\n");
+            sb.Append("rem CalcFlow: sets the folder this file is in up as a project. Written beside the master workbook\n");
+            sb.Append("rem (CalcFlow.ps1 master): copy it into a project's folder and double-click it there.\n");
+            sb.Append("title CalcFlow - Setup\n");
+            sb.Append("echo " + Echo("Sets this folder up as a project: the frame workbook (a blank one when there is none here),") + "\n");
+            sb.Append("echo " + Echo(FileName + " as a copy of the master, and every launcher. Nothing that is here already is written over.") + "\n");
+            sb.Append("echo.\n");
+            sb.Append("\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -ExecutionPolicy Bypass -File \"" + Bat(script) +
+                "\" setup -Out \"%~dp0.\" -Master \"" + Bat(master) + "\" -Templates \"" + Bat(templatesDir) + "\"\n");
+            sb.Append("echo.\n");
+            sb.Append("pause\n");
+            return WriteLauncher(dir, SetupLauncher, sb.ToString());
         }
 
         public static string[] WriteNew(string dir, string script) { return WriteNew(dir, script, null, null, ""); }

@@ -9,6 +9,7 @@ using System.Text.RegularExpressions;
 // are here, as plain functions on files, so that they are tested without STAAD or Excel:
 //
 //   FrameBase   where the frame workbook's outputs go: beside it, under the name its own launchers write them
+//   FrameWorkbooks   the frame workbooks of a folder (Setup takes the one that is there, or makes a blank one)
 //   StdDue      the STAAD model (.std) is to be written again from the frame workbook, and why ("": it is not)
 //   Prints      what a .std prints after its analysis; Missing: the rows to add for what CalcFlow reads
 //   StaadDue    the model has no results, or older ones
@@ -42,6 +43,34 @@ namespace CalcFlow
         {
             Match m = Regex.Match(json ?? "", "\"" + Regex.Escape(key) + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
             return m.Success ? m.Groups[1].Value : "";
+        }
+
+        // The workbook is one of Pluto's frame workbooks: it has the sheets a frame model is kept on. (Told by its
+        // sheets, since this batch cannot name the frame workbook's own reader.)
+        public static bool IsFrameWorkbook(string path)
+        {
+            try
+            {
+                XWorkbook wb = Xlsx.Read(path, 2);
+                return wb.Sheet("Joints") != null && wb.Sheet("Frames") != null && wb.Sheet(RunSheet) != null;
+            }
+            catch (Exception) { return false; }
+        }
+
+        // the frame workbooks of a folder, by name (CalcFlow's own workbooks, their copies and Excel's lock files apart)
+        public static List<string> FrameWorkbooks(string folder)
+        {
+            var list = new List<string>();
+            if (!Directory.Exists(folder)) return list;
+            foreach (string f in Directory.GetFiles(folder, "*.xlsx").OrderBy(x => Path.GetFileName(x), StringComparer.OrdinalIgnoreCase))
+            {
+                string n = Path.GetFileName(f);
+                if (n.StartsWith("~$", StringComparison.Ordinal)) continue;
+                if (n.StartsWith(Path.GetFileNameWithoutExtension(EngineerWorkbook.FileName), StringComparison.OrdinalIgnoreCase)) continue;
+                if (n.StartsWith(Path.GetFileNameWithoutExtension(ModelData.FileName), StringComparison.OrdinalIgnoreCase)) continue;
+                if (IsFrameWorkbook(f)) list.Add(f);
+            }
+            return list;
         }
 
         // <folder>\<name> of the frame workbook's outputs. Its own "<name> - std.cmd" says the name (the workbook's,

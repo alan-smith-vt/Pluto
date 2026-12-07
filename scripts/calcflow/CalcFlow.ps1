@@ -12,6 +12,18 @@
                     missing or older. Without one it starts from the "Anl file" setting (or -Anl). Then post-process
                     when the results are new, refresh when the model or the templates differ from the workbook,
                     and calcs. It stops, with exit code 0, while no beam end has a connection: that is the engineer's.
+    master          the master workbook, once, in a central folder: -Out <central folder> -Templates <folder>
+                    -> CalcFlow.xlsx with no model (the templates, the connection marks and their inputs, the settings
+                    do not depend on a model: set them up there, once, and keep it current with its Refresh config)
+                    and Setup.cmd beside it, which holds the paths of this tool, the master and the templates folder.
+                    Run again on a master that is there, it writes Setup.cmd and the launchers again.
+    setup           a project's folder set up, by Setup.cmd copied into it: -Out <project folder> [-Master <the master
+                    CalcFlow.xlsx>] [-Templates <folder>]. Nothing that is there is written over.
+                    1. the frame workbook: the one in the folder; none there, a blank one named after the folder
+                       (scripts\frame\Build-Frame.ps1 -NewWorkbook, in kip and inch); several, it stops and names them;
+                    2. CalcFlow.xlsx: a copy of the master with "Frame workbook" set (later changes to the master do not
+                       reach it); with no master, made from -Templates as new makes it;
+                    3. the launchers: CalcFlow's (Run all.cmd among them) and the frame workbook's own.
     new             the engineer's workbook and its launchers, once: -Out <project folder> [-Anl <file>]
                     [-Templates <folder>] [-InputFill <colour>: the fill of the cells to fill in when it is not yellow]
                     -> CalcFlow.xlsx: Start (the steps as link cells, the settings), Model Config (one row per beam of
@@ -84,7 +96,7 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory, Position = 0)][ValidateSet('all', 'new', 'post-process', 'refresh', 'launchers', 'check', 'calcs', 'excel-check', 'map', 'harvest', 'library-new', 'library-export', 'register-new', 'plan', 'run', 'summary', 'staad')][string]$Verb,
+    [Parameter(Mandatory, Position = 0)][ValidateSet('all', 'master', 'setup', 'new', 'post-process', 'refresh', 'launchers', 'check', 'calcs', 'excel-check', 'map', 'harvest', 'library-new', 'library-export', 'register-new', 'plan', 'run', 'summary', 'staad')][string]$Verb,
     [string[]]$Templates,
     [string]$Library,
     [string]$Harvest,
@@ -101,6 +113,7 @@ param(
     [switch]$Visible,
     [switch]$KeepRun,
     [string]$Workbook,
+    [string]$Master,
     [string]$Anl,
     [switch]$NoOpen,
     [switch]$NoWait,
@@ -160,11 +173,13 @@ function Open-CfPlan {
     return [pscustomobject]@{ Dir = $planDir; Set = $set; Work = $workDir; Library = $lib; Rev = $r }
 }
 
-# the STAAD models written from filled-in copies (a template that makes a model): what waits for each, in words
+# the STAAD models of the calcs whose template makes one: what waits for each, in words. The tool writes no such
+# model: the engineer does, with the template's macro, and the line says so (the first wording, "are written from
+# these calcs", read as if the run had written them).
 function Show-CfModels($Sum) {
     if ($Sum.Models.Count -eq 0) { return }
     $wait = @($Sum.Models | Where-Object { $_.Waiting })
-    Write-Host ("models   {0} model(s) are written from these calcs: {1} waiting, {2} with nothing left to do. They are saved in {3}" -f $Sum.Models.Count, $wait.Count, ($Sum.Models.Count - $wait.Count), $Sum.ModelsDir)
+    Write-Host ("models   {0} calc(s) make a STAAD model, which you write with the template's macro (the tool does not): {1} waiting, {2} with nothing left to do. The models go in {3}" -f $Sum.Models.Count, $wait.Count, ($Sum.Models.Count - $wait.Count), $Sum.ModelsDir)
     $n = 0
     foreach ($m in $wait) {
         $n++
@@ -387,6 +402,36 @@ function Read-CfAnl([string]$AnlPath, [string]$ProjectDir) {
     return [CalcFlow.AnalysisPackage]::Load($pkgDir)
 }
 
+# the template workbooks of -Templates learned (new, master, setup): what each asks for and gives
+function Read-CfTemplates {
+    $tdir = Get-CfFull $Templates[0]
+    $tfiles = Get-CfTemplateFiles $Templates
+    if ($tfiles.Count -eq 0) { Stop-CfArgs "No template workbooks found in $tdir." }
+    Set-CfInputFills $InputFill
+    $h = [CalcFlow.Harvest]::Run([string[]]$tfiles, $tdir)
+    foreach ($k in $h.Skipped) { Write-Host ("[skip ] {0}: {1}" -f $k[0], $k[1]) -ForegroundColor Yellow }
+    foreach ($p in $h.Problems) { Write-Host "[error] $p" -ForegroundColor Red }
+    Write-Host ("learned  {0} template workbook(s): {1} inputs, {2} results" -f $h.Templates.Count, $h.Inputs.Count, $h.Outputs.Count)
+    Show-CfColoured $h
+    return $h
+}
+
+# the frame workbook's runner (scripts\frame\Build-Frame.ps1) as a process of its own, its report shown; its exit code
+function Invoke-CfFrame {
+    $exe = (Get-Process -Id $PID).Path
+    $runner = Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'frame') 'Build-Frame.ps1'
+    # (its report only: redirected, it is plain lines. Its error stream is left to the console, as Windows PowerShell
+    # 5.1 turns a redirected error line of a program into an error of this script)
+    $o = & $exe -NoProfile -ExecutionPolicy Bypass -File $runner @args
+    $code = $LASTEXITCODE
+    foreach ($l in @($o)) {
+        $line = "$l"
+        if (-not $line.Trim() -or $line -match '^\[(step|load)\s*\]' -or $line -like 'RESULT *') { continue }
+        Write-Host "  $line"
+    }
+    return $code
+}
+
 # the project's current model (the last .anl post-processed); stops when there is none
 function Get-CfCurrentPackage([string]$ProjectDir) {
     $work = Join-Path $ProjectDir 'calcflow'
@@ -508,16 +553,7 @@ switch ($Verb) {
             $why = [CalcFlow.Flow]::StdDue($fwb, $base)
             if ($why) {
                 Write-CfAll ("the STAAD model: writing {0} from {1} ({2})" -f $stdName, $fname, $why) 'Cyan'
-                $runner = Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'frame') 'Build-Frame.ps1'
-                # (its report only: redirected, it is plain lines. Its error stream is left to the console, as Windows
-                # PowerShell 5.1 turns a redirected error line of a program into an error of this script)
-                $o = & $exe -NoProfile -ExecutionPolicy Bypass -File $runner -In $fwb -Out $base -Std
-                $code = $LASTEXITCODE
-                foreach ($l in @($o)) {
-                    $line = "$l"
-                    if (-not $line.Trim() -or $line -match '^\[(step|load)\s*\]' -or $line -like 'RESULT *') { continue }
-                    Write-Host "  $line"
-                }
+                $code = Invoke-CfFrame -In $fwb -Out $base -Std
                 if ($code -ne 0) {
                     Write-CfAll ("stopped: {0} was not written. The lines above name what the frame workbook has to change." -f $stdName) 'Red'
                     if ($why -like 'it was changed*') { Write-Host ("         {0} was edited outside the frame workbook (STAAD.Pro saves its edits into it). To have it written again from the workbook, move or delete it first: its edits are not in the workbook." -f $std) -ForegroundColor Red }
@@ -653,10 +689,159 @@ switch ($Verb) {
         if ($PSBoundParameters.ContainsKey('StaadSeconds')) { $pass += @('-StaadSeconds', "$StaadSeconds") }
         & $exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath calcs -Workbook $wb -Engine $Engine @pass
         $code = $LASTEXITCODE
-        if ($code -eq 0) { Write-CfAll 'done: every step that was due is done. The summary is in calcflow\reports.' 'Green' }
-        else { Write-CfAll 'stopped: the lines above say what to fix. Then run Run all again.' 'Red' }
+        # the models that still wait (a template that makes a STAAD model): writing one is the engineer's, with the
+        # template's macro, so a run that leaves some waiting is not said to be done
+        $waiting = 0
+        if ($code -eq 0) {
+            try {
+                $work = Join-Path $dir 'calcflow'
+                $planSet = [CalcFlow.PlanSet]::Load((Join-Path $work 'plan'))
+                $waiting = @([CalcFlow.Models]::Build($planSet, [CalcFlow.Library]::Load($planSet.Source('library')), $work, $planSet.DefaultRev, $false) | Where-Object { $_.Waiting }).Count
+            }
+            catch { $waiting = 0 }
+        }
+        if ($code -ne 0) { Write-CfAll 'stopped: the lines above say what to fix. Then run Run all again.' 'Red' }
+        elseif ($waiting -gt 0) {
+            Write-CfAll ("waits for you: {0} STAAD model(s) are not written or not analysed yet (the 'models' lines above say what each needs)." -f $waiting) 'Yellow'
+            Write-Host '         Run all does not write a plate model: open its filled-in calc, run the template''s macro and save the .std where its line says.'
+            Write-Host '         Then run Run all again: with Run STAAD = Automatic on the Start tab it analyses them and reads their stresses.'
+        }
+        else { Write-CfAll 'done: every step that was due is done. The summary is in calcflow\reports.' 'Green' }
         & $reopen
         exit $code
+    }
+    'master' {
+        Need 'Out' $Out; Need 'Templates' $Templates
+        $folder = [IO.Path]::GetFullPath((Get-CfFull $Out)).TrimEnd('\', '/')
+        Assert-CfOutsideRepo $folder
+        $tdir = Get-CfFull $Templates[0]
+        if (-not (Test-Path -LiteralPath $tdir -PathType Container)) { Stop-CfArgs "The templates folder is not there: $tdir" }
+        $script = Join-Path $PSScriptRoot 'CalcFlow.ps1'
+        $wb = Join-Path $folder ([CalcFlow.EngineerWorkbook]::FileName)
+        if (Test-Path -LiteralPath $wb) {
+            Write-Host ("kept     {0}: the master is yours once written. Its Refresh config brings it up to date with the templates folder." -f $wb)
+            foreach ($f in [CalcFlow.EngineerWorkbook]::WriteLaunchers($folder, $script)) { Write-Host "written  $f" -ForegroundColor Green }
+        }
+        else {
+            $h = Read-CfTemplates
+            $files = [CalcFlow.EngineerWorkbook]::WriteNew($folder, $script, $null, $h, $tdir)
+            $line = [CalcFlow.ProjectBook]::SheetsLine($wb); if ($line) { Write-Host "sheets   $line" }
+            foreach ($f in $files) { Write-Host "written  $f" -ForegroundColor Green }
+        }
+        $setup = [CalcFlow.EngineerWorkbook]::WriteSetup($folder, $script, $wb, $tdir)
+        Write-Host "written  $setup" -ForegroundColor Green
+        Write-Host ''
+        Write-Host 'next     1. Open the master and set up what every project shares: the Templates and Outputs tabs, the connection'
+        Write-Host '            marks on Connection Lib and their rows on the template tabs, the settings on Start. It has no model:'
+        Write-Host '            Model Config, Load Cases and the beam-end tabs are filled in each project.'
+        Write-Host ("         2. For a project: copy {0} into the project's folder and double-click it there." -f [CalcFlow.EngineerWorkbook]::SetupLauncher)
+        Write-Host '            A project takes the master as it is saved then; later changes to the master do not reach it.'
+        exit 0
+    }
+    'setup' {
+        Need 'Out' $Out
+        $folder = [IO.Path]::GetFullPath((Get-CfFull $Out)).TrimEnd('\', '/')
+        Assert-CfOutsideRepo $folder
+        $script = Join-Path $PSScriptRoot 'CalcFlow.ps1'
+        $name = [CalcFlow.EngineerWorkbook]::FileName
+        $wb = Join-Path $folder $name
+        $frameKey = [CalcFlow.EngineerWorkbook]::FrameSetting
+        $masterPath = ''
+        if ($Master) {
+            $masterPath = [IO.Path]::GetFullPath((Get-CfFull $Master))
+            if ([IO.Path]::GetDirectoryName($masterPath).TrimEnd('\', '/') -eq $folder) {
+                Stop-CfArgs ("This is the master's own folder: copy {0} into a project's folder and run it there." -f [CalcFlow.EngineerWorkbook]::SetupLauncher)
+            }
+            if (-not (Test-Path -LiteralPath $wb) -and -not (Test-Path -LiteralPath $masterPath -PathType Leaf)) {
+                Stop-CfArgs ("The master workbook is not there: $masterPath. Make it again (CalcFlow.ps1 master -Out <its folder> -Templates <folder>), or set this folder up without one: CalcFlow.ps1 setup -Out <this folder> -Templates <folder>.")
+            }
+        }
+        elseif (-not $Templates -and -not (Test-Path -LiteralPath $wb)) { Stop-CfArgs 'setup needs -Master <the master CalcFlow.xlsx> or -Templates <the templates folder>.' }
+        if (-not (Test-Path -LiteralPath $folder -PathType Container)) { New-Item -ItemType Directory -Force -Path $folder | Out-Null }
+        Write-Host ''
+        Write-Host "folder   $folder"
+
+        # ---- 1. the frame workbook: the one that is here, else a blank one named after the folder
+        $named = ''
+        if (Test-Path -LiteralPath $wb) {
+            $set = [CalcFlow.EngineerWorkbook]::Settings($wb)
+            if ($set.ContainsKey($frameKey)) { $named = "$($set[$frameKey])".Trim() }
+        }
+        $frames = @([CalcFlow.Flow]::FrameWorkbooks($folder))
+        $frameName = ''
+        if ($named) {
+            $frameName = $named
+            Write-Host ("frame    {0}: named on {1}'s Start tab" -f $named, $name)
+        }
+        elseif ($frames.Count -gt 1) {
+            Write-Host ("stopped  {0} frame workbooks are in this folder: {1}." -f $frames.Count, ((@($frames | ForEach-Object { [IO.Path]::GetFileName($_) })) -join ', ')) -ForegroundColor Red
+            Write-Host '         Setup cannot tell which one the project is. Keep one here (move the others), then run Setup again.' -ForegroundColor Red
+            exit 1
+        }
+        elseif ($frames.Count -eq 1) {
+            $frameName = [IO.Path]::GetFileName($frames[0])
+            Write-Host ("frame    {0}: the frame workbook of this folder, left as it is" -f $frameName)
+        }
+        else {
+            $leaf = [IO.Path]::GetFileName($folder)
+            if (-not $leaf) { $leaf = 'frame' }
+            $new = Join-Path $folder ($leaf + '.xlsx')
+            if (Test-Path -LiteralPath $new) {
+                Write-Host ("stopped  {0} is here and is not a frame workbook, and a blank frame workbook would take that name." -f [IO.Path]::GetFileName($new)) -ForegroundColor Red
+                Write-Host '         Move or rename it, then run Setup again.' -ForegroundColor Red
+                exit 1
+            }
+            Write-Host ("frame    none is here: making a blank one, {0} (kip and inch)" -f [IO.Path]::GetFileName($new))
+            if ((Invoke-CfFrame -NewWorkbook -Out $new) -ne 0) {
+                Write-Host 'stopped  the blank frame workbook was not written (the lines above say why).' -ForegroundColor Red
+                exit 1
+            }
+            $frameName = [IO.Path]::GetFileName($new)
+        }
+        # its own launchers, where it has none (a workbook brought here without them): the workbook is not touched
+        $framePath = $frameName
+        if ($framePath -and -not [IO.Path]::IsPathRooted($framePath)) { $framePath = Join-Path $folder $framePath }
+        if ($framePath -and (Test-Path -LiteralPath $framePath -PathType Leaf)) {
+            $stdCmd = Join-Path ([IO.Path]::GetDirectoryName($framePath)) ([IO.Path]::GetFileNameWithoutExtension($framePath) + ' - std.cmd')
+            if (-not (Test-Path -LiteralPath $stdCmd)) {
+                Write-Host ("frame    {0} has no launchers beside it: writing them" -f [IO.Path]::GetFileName($framePath))
+                if ((Invoke-CfFrame -In $framePath -Launchers) -ne 0) { Write-Host '[note ] its launchers were not written (the lines above say why): its Start sheet has a Refresh command that writes them.' -ForegroundColor Yellow }
+            }
+        }
+        elseif ($framePath) { Write-Host ("[note ] {0} is not there: Run all will say so. Put the frame workbook here, or correct the setting." -f $framePath) -ForegroundColor Yellow }
+
+        # ---- 2. CalcFlow.xlsx: a copy of the master, never over one that is here
+        if (Test-Path -LiteralPath $wb) {
+            Write-Host ("kept     {0}: it is yours once written, and is never written over" -f $wb)
+            if (-not $named -and $frameName) { Write-Host ("[note ] its `"{0}`" setting (Start tab) is blank: type {1} there, and Run all starts from it." -f $frameKey, $frameName) -ForegroundColor Yellow }
+        }
+        elseif ($masterPath) {
+            try { [void][CalcFlow.EngineerWorkbook]::CopyFromMaster($masterPath, $folder, $frameName) }
+            catch {
+                $why = $_.Exception.Message
+                if ($_.Exception.InnerException) { $why = $_.Exception.InnerException.Message }
+                Write-Host "stopped  $why" -ForegroundColor Red
+                exit 1
+            }
+            Write-Host ("written  {0}: a copy of the master as it is saved now ({1}), with `"{2}`" = {3}" -f $wb, $masterPath, $frameKey, $frameName) -ForegroundColor Green
+        }
+        else {
+            $tdir = Get-CfFull $Templates[0]
+            $h = Read-CfTemplates
+            [void][CalcFlow.EngineerWorkbook]::WriteNew($folder, $script, $null, $h, $tdir, $frameName)
+            Write-Host ("written  {0}: made from the templates folder (no master was given), with `"{1}`" = {2}" -f $wb, $frameKey, $frameName) -ForegroundColor Green
+        }
+
+        # ---- 3. the launchers
+        foreach ($f in [CalcFlow.EngineerWorkbook]::WriteLaunchers($folder, $script)) { Write-Host "written  $f" -ForegroundColor Green }
+
+        # ---- 4. what to do next
+        Write-Host ''
+        Write-Host ("next     1. Open {0} and build the model (its Start sheet has its own steps and links)." -f $frameName)
+        Write-Host ("         2. Double-click {0}, or click Run all on {1}'s Start tab: it writes the STAAD model, runs STAAD," -f [CalcFlow.EngineerWorkbook]::AllLauncher, $name)
+        Write-Host '            reads the results, brings the workbook up to date, and stops for you to choose a connection at the beam ends.'
+        Write-Host '         3. Choose them on Model Config, mark the load cases, and run Run all again: it carries on to the calcs.'
+        exit 0
     }
     'new' {
         Need 'Out' $Out
@@ -668,14 +853,7 @@ switch ($Verb) {
         if ($Anl) { $pkg = Read-CfAnl (Get-CfFull $Anl) $folder }
         if ($Templates) {
             $tdir = Get-CfFull $Templates[0]
-            $tfiles = Get-CfTemplateFiles $Templates
-            if ($tfiles.Count -eq 0) { Stop-CfArgs "No template workbooks found in $tdir." }
-            Set-CfInputFills $InputFill
-            $h = [CalcFlow.Harvest]::Run([string[]]$tfiles, $tdir)
-            foreach ($k in $h.Skipped) { Write-Host ("[skip ] {0}: {1}" -f $k[0], $k[1]) -ForegroundColor Yellow }
-            foreach ($p in $h.Problems) { Write-Host "[error] $p" -ForegroundColor Red }
-            Write-Host ("learned  {0} template workbook(s): {1} inputs, {2} results" -f $h.Templates.Count, $h.Inputs.Count, $h.Outputs.Count)
-            Show-CfColoured $h
+            $h = Read-CfTemplates
         }
         $files = [CalcFlow.EngineerWorkbook]::WriteNew($folder, (Join-Path $PSScriptRoot 'CalcFlow.ps1'), $pkg, $h, $tdir)
         if ($h) { $line = [CalcFlow.ProjectBook]::SheetsLine($wb); if ($line) { Write-Host "sheets   $line" } }

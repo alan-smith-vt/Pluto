@@ -58,7 +58,7 @@ A project with no frame workbook (the `Frame workbook` setting blank) starts at 
 
 1. **`Run all`, with what exists** (built 2026-12-03): steps 1 to 7, 9 and 10. The plate `.std` stays manual. See
    "Run all" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]].
-2. **The master workbook and `Setup.cmd`** (not built):
+2. **The master workbook and `Setup.cmd`** (built 2026-12-07; "The master workbook and Setup.cmd" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]]):
    - `CalcFlow.ps1 master -Out <central folder> -Templates <folder>` makes a `CalcFlow.xlsx` with no model and
      writes `Setup.cmd` beside it;
    - `Setup.cmd`, copied into a project folder, runs `setup`: the frame workbook found there or a blank one named
@@ -74,6 +74,14 @@ A project with no frame workbook (the `Frame workbook` setting blank) starts at 
    - every window seen is logged beside the models.
 
 ## Choices made by the builder, to be changed on the engineer's word
+
+Of increment 2 (2026-12-07):
+- Several frame workbooks in a folder: Setup stops and names them. It does not ask in its window which to take.
+- A `CalcFlow.xlsx` that is in the folder is kept as it is, its `Frame workbook` setting too: Setup says what to type there.
+- The master's folder gets the usual launchers besides `Setup.cmd`. Only its Refresh config has work to do there.
+- A frame workbook that has its launchers keeps them; one without gets them written, the workbook itself untouched.
+
+Of the whole:
 
 - The first master is made by one typed command; every project after that starts from `Setup.cmd`.
 - A blank frame workbook is named after its folder, in kip and inch.
