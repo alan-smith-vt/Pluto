@@ -224,8 +224,14 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   name where SAP's section library is not on the machine ("A first real model made in STAAD" in
   [[vault/format/frame-to-staad|frame-to-staad]]). Setup names the workbook after the model, with no `_std`: right
   after Setup nothing is written, and from the first change on Run all asks before it writes over the `.std`, every
-  time, keeping a dated copy of a model the tool did not write. **Not run in STAAD; the user's model not seen again
+  time, keeping a dated copy of a model the tool did not write. The model's comments and its job information come
+  back in the file the workbook writes, each comment above the line of the item it stood before ("The comments of a
+  model" in [[vault/format/frame-to-staad|frame-to-staad]]). **Not run in STAAD; the user's model not seen again
   yet:** more refusals may sit behind the first.
+- **Open with the user: the master's template tabs (2026-12-07).** Fields they could not fill in a master are ones
+  whose Source starts as the model's to give: a load table's column the model cannot fill (`Typed per beam end`), or
+  an ordinary cell whose label reads like a force, node, beam, load case or section. Proposed and waiting for their
+  yes: such a table column starts as `Typed here`. Asked for: examples of the ordinary cells. Nothing changed yet.
 - **The plate models written by the tool (2026-12-07, increment 3):** with `Write models` = Automatic on Start, the
   run writes each model that waits by running its template's own macro on the mark's filled-in copy, in an Excel
   of its own with macros on for it only, and answers the macro's Save As window and its one-button message
