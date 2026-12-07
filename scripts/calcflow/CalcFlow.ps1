@@ -17,10 +17,15 @@
                     do not depend on a model: set them up there, once, and keep it current with its Refresh config)
                     and Setup.cmd beside it, which holds the paths of this tool, the master and the templates folder.
                     Run again on a master that is there, it writes Setup.cmd and the launchers again.
+                    -From <a project's CalcFlow.xlsx> [-Templates <folder>]: the master is made from that workbook
+                    as it was last saved, with everything set up in it and without its model (the beams of Model
+                    Config and their connections, the values typed per beam end and the load cases are left behind:
+                    they are kept by number and would land on another model's beams). The project's is not changed.
     setup           a project's folder set up, by Setup.cmd copied into it: -Out <project folder> [-Master <the master
                     CalcFlow.xlsx>] [-Templates <folder>]. Nothing that is there is written over.
-                    1. the frame workbook: the one in the folder; none there, a blank one named after the folder
-                       (scripts\frame\Build-Frame.ps1 -NewWorkbook, in kip and inch); several, it stops and names them;
+                    1. the frame workbook: the one in the folder; none there, it is written from the STAAD model
+                       (.std) that is in the folder (scripts\frame\Build-Frame.ps1 -In <the .std> -Xlsx: <name>_std.xlsx,
+                       the model itself left as it is); several workbooks or models, or neither, it stops and says;
                     2. CalcFlow.xlsx: a copy of the master with "Frame workbook" set (later changes to the master do not
                        reach it); with no master, made from -Templates as new makes it;
                     3. the launchers: CalcFlow's (Run all.cmd among them) and the frame workbook's own.
@@ -114,6 +119,7 @@ param(
     [switch]$KeepRun,
     [string]$Workbook,
     [string]$Master,
+    [string]$From,
     [string]$Anl,
     [switch]$NoOpen,
     [switch]$NoWait,
@@ -711,16 +717,44 @@ switch ($Verb) {
         exit $code
     }
     'master' {
-        Need 'Out' $Out; Need 'Templates' $Templates
+        Need 'Out' $Out
+        if (-not $From) { Need 'Templates' $Templates }
         $folder = [IO.Path]::GetFullPath((Get-CfFull $Out)).TrimEnd('\', '/')
         Assert-CfOutsideRepo $folder
-        $tdir = Get-CfFull $Templates[0]
-        if (-not (Test-Path -LiteralPath $tdir -PathType Container)) { Stop-CfArgs "The templates folder is not there: $tdir" }
         $script = Join-Path $PSScriptRoot 'CalcFlow.ps1'
         $wb = Join-Path $folder ([CalcFlow.EngineerWorkbook]::FileName)
+        # -From: a project's workbook to make the master from; its templates folder and input fill, where none is given
+        $source = ''
+        if ($From) {
+            $source = [IO.Path]::GetFullPath((Get-CfFull $From))
+            if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { Stop-CfArgs "No such workbook: $source (-From takes a project's CalcFlow.xlsx)." }
+            if ($source -eq $wb) { Stop-CfArgs "-From is the master itself: give a project's CalcFlow.xlsx." }
+            if (Test-Path -LiteralPath $wb) { Stop-CfArgs "$wb exists: the master is yours once written and is never written over. To make it again from a project's workbook, move it away first." }
+            $was = [CalcFlow.EngineerWorkbook]::Settings($source)
+            $k = [CalcFlow.EngineerWorkbook]::TemplatesSetting
+            if (-not $Templates -and $was.ContainsKey($k) -and "$($was[$k])".Trim()) { $Templates = @("$($was[$k])".Trim()) }
+            $k = [CalcFlow.EngineerWorkbook]::FillSetting
+            if (-not $InputFill -and $was.ContainsKey($k) -and "$($was[$k])".Trim()) { $InputFill = @("$($was[$k])".Trim()) }
+        }
+        $tdir = ''
+        if ($Templates) { $tdir = Get-CfFull $Templates[0] }
+        $there = $tdir -and (Test-Path -LiteralPath $tdir -PathType Container)
+        if (-not $there -and -not $From) { Stop-CfArgs "The templates folder is not there: $tdir" }
         if (Test-Path -LiteralPath $wb) {
             Write-Host ("kept     {0}: the master is yours once written. Its Refresh config brings it up to date with the templates folder." -f $wb)
             foreach ($f in [CalcFlow.EngineerWorkbook]::WriteLaunchers($folder, $script)) { Write-Host "written  $f" -ForegroundColor Green }
+        }
+        elseif ($From) {
+            Write-Host "from     $source (as it was last saved; it is not changed)"
+            $h = $null
+            if ($there) { $h = Read-CfTemplates }
+            else { Write-Host ("[note ] the templates folder is not there ({0}): the template tabs are taken as the project has them" -f $tdir) -ForegroundColor Yellow }
+            $notes = New-Object 'System.Collections.Generic.List[string]'
+            $files = [CalcFlow.EngineerWorkbook]::MasterFrom($source, $folder, $script, $h, $tdir, $notes)
+            foreach ($n in $notes) { Write-Host "[note ] $n" -ForegroundColor Yellow }
+            $line = [CalcFlow.ProjectBook]::SheetsLine($wb); if ($line) { Write-Host "sheets   $line" }
+            foreach ($f in $files) { Write-Host "written  $f" -ForegroundColor Green }
+            Write-Host '         The master holds what was set up in the project (templates, results, marks and their inputs, settings), without its model.'
         }
         else {
             $h = Read-CfTemplates
@@ -731,9 +765,16 @@ switch ($Verb) {
         $setup = [CalcFlow.EngineerWorkbook]::WriteSetup($folder, $script, $wb, $tdir)
         Write-Host "written  $setup" -ForegroundColor Green
         Write-Host ''
-        Write-Host 'next     1. Open the master and set up what every project shares: the Templates and Outputs tabs, the connection'
-        Write-Host '            marks on Connection Lib and their rows on the template tabs, the settings on Start. It has no model:'
-        Write-Host '            Model Config, Load Cases and the beam-end tabs are filled in each project.'
+        if ($From) {
+            Write-Host 'next     1. Open the master and look over what it carried from the project: the Templates and Outputs tabs, the'
+            Write-Host '            connection marks on Connection Lib and their rows on the template tabs, the settings on Start. It has'
+            Write-Host '            no model: Model Config, Load Cases and the beam-end tabs are filled in each project.'
+        }
+        else {
+            Write-Host 'next     1. Open the master and set up what every project shares: the Templates and Outputs tabs, the connection'
+            Write-Host '            marks on Connection Lib and their rows on the template tabs, the settings on Start. It has no model:'
+            Write-Host '            Model Config, Load Cases and the beam-end tabs are filled in each project.'
+        }
         Write-Host ("         2. For a project: copy {0} into the project's folder and double-click it there." -f [CalcFlow.EngineerWorkbook]::SetupLauncher)
         Write-Host '            A project takes the master as it is saved then; later changes to the master do not reach it.'
         exit 0
@@ -761,7 +802,7 @@ switch ($Verb) {
         Write-Host ''
         Write-Host "folder   $folder"
 
-        # ---- 1. the frame workbook: the one that is here, else a blank one named after the folder
+        # ---- 1. the frame workbook: the one that is here, else written from the STAAD model that is here
         $named = ''
         if (Test-Path -LiteralPath $wb) {
             $set = [CalcFlow.EngineerWorkbook]::Settings($wb)
@@ -783,20 +824,31 @@ switch ($Verb) {
             Write-Host ("frame    {0}: the frame workbook of this folder, left as it is" -f $frameName)
         }
         else {
-            $leaf = [IO.Path]::GetFileName($folder)
-            if (-not $leaf) { $leaf = 'frame' }
-            $new = Join-Path $folder ($leaf + '.xlsx')
-            if (Test-Path -LiteralPath $new) {
-                Write-Host ("stopped  {0} is here and is not a frame workbook, and a blank frame workbook would take that name." -f [IO.Path]::GetFileName($new)) -ForegroundColor Red
-                Write-Host '         Move or rename it, then run Setup again.' -ForegroundColor Red
+            # no frame workbook yet: it is written from the project's STAAD model, and the model stays as it is
+            $stds = @([CalcFlow.Flow]::StdModels($folder))
+            if ($stds.Count -eq 0) {
+                Write-Host 'stopped  no STAAD model (.std) and no frame workbook is in this folder.' -ForegroundColor Red
+                Write-Host '         Setup starts from the project''s STAAD model: put its .std here (or its frame workbook), then run Setup again.' -ForegroundColor Red
                 exit 1
             }
-            Write-Host ("frame    none is here: making a blank one, {0} (kip and inch)" -f [IO.Path]::GetFileName($new))
-            if ((Invoke-CfFrame -NewWorkbook -Out $new) -ne 0) {
-                Write-Host 'stopped  the blank frame workbook was not written (the lines above say why).' -ForegroundColor Red
+            if ($stds.Count -gt 1) {
+                Write-Host ("stopped  {0} STAAD models are in this folder: {1}." -f $stds.Count, ((@($stds | ForEach-Object { [IO.Path]::GetFileName($_) })) -join ', ')) -ForegroundColor Red
+                Write-Host '         Setup cannot tell which one the project is. Keep one here (move the others), then run Setup again.' -ForegroundColor Red
                 exit 1
             }
-            $frameName = [IO.Path]::GetFileName($new)
+            $stdName = [IO.Path]::GetFileName($stds[0])
+            Write-Host ("frame    none is here: writing it from the STAAD model {0}, which is left as it is" -f $stdName)
+            if ((Invoke-CfFrame -In $stds[0] -Xlsx) -ne 0) {
+                Write-Host ("stopped  the frame workbook was not written from {0}: the lines above say what in the model it cannot take." -f $stdName) -ForegroundColor Red
+                exit 1
+            }
+            $made = @([CalcFlow.Flow]::FrameWorkbooks($folder))
+            if ($made.Count -ne 1) {
+                Write-Host ("stopped  the frame workbook written from {0} was not found in this folder." -f $stdName) -ForegroundColor Red
+                exit 1
+            }
+            $frameName = [IO.Path]::GetFileName($made[0])
+            Write-Host ("frame    {0}: the model from here on. Run all writes its own .std from it ({1}.std) and leaves {2} alone." -f $frameName, [IO.Path]::GetFileNameWithoutExtension($frameName), $stdName)
         }
         # its own launchers, where it has none (a workbook brought here without them): the workbook is not touched
         $framePath = $frameName
@@ -837,7 +889,7 @@ switch ($Verb) {
 
         # ---- 4. what to do next
         Write-Host ''
-        Write-Host ("next     1. Open {0} and build the model (its Start sheet has its own steps and links)." -f $frameName)
+        Write-Host ("next     1. Open {0} and finish the model there (its Start sheet has its own steps and links)." -f $frameName)
         Write-Host ("         2. Double-click {0}, or click Run all on {1}'s Start tab: it writes the STAAD model, runs STAAD," -f [CalcFlow.EngineerWorkbook]::AllLauncher, $name)
         Write-Host '            reads the results, brings the workbook up to date, and stops for you to choose a connection at the beam ends.'
         Write-Host '         3. Choose them on Model Config, mark the load cases, and run Run all again: it carries on to the calcs.'

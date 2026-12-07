@@ -61,9 +61,10 @@ A project with no frame workbook (the `Frame workbook` setting blank) starts at 
 2. **The master workbook and `Setup.cmd`** (built 2026-12-07; "The master workbook and Setup.cmd" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]]):
    - `CalcFlow.ps1 master -Out <central folder> -Templates <folder>` makes a `CalcFlow.xlsx` with no model and
      writes `Setup.cmd` beside it;
-   - `Setup.cmd`, copied into a project folder, runs `setup`: the frame workbook found there or a blank one named
-     after the folder, `CalcFlow.xlsx` copied from the master with `Frame workbook` set (never over an existing
-     one), and every launcher.
+   - `Setup.cmd`, copied into a project folder, runs `setup`: the frame workbook found there, or written from the
+     STAAD model that is there (first built as a blank one named after the folder; changed on the engineer's word),
+     `CalcFlow.xlsx` copied from the master with `Frame workbook` set (never over an existing one), and every
+     launcher.
 3. **The plate `.std` written by the tool** (not built; Windows and Excel only):
    - a Start setting `Write models` = Manual (default) or Automatic, and a Templates column `Model macro`;
    - a stage of its own with macros on for that stage only: it opens the filled-in copy, moves an existing `.std`
@@ -75,7 +76,14 @@ A project with no frame workbook (the `Frame workbook` setting blank) starts at 
 
 ## Choices made by the builder, to be changed on the engineer's word
 
+**The engineer's word on increment 2, after its first build (2026-12-07):**
+- **No blank frame workbook.** A project starts from an initial STAAD model: Setup writes the frame workbook from the `.std` in the folder.
+- **A master can be made from a project's workbook,** with what is set up in it and without its model, so that nothing already set up is typed again.
+
 Of increment 2 (2026-12-07):
+- The workbook written from `<name>.std` is `<name>_std.xlsx`, the frame runner's own naming: Run all then writes `<name>_std.std`, and the model the project started from is never written over.
+- A folder with neither a `.std` nor a frame workbook: Setup stops and sets nothing up.
+- A master made from a project's workbook leaves the load cases behind with the beams: both are kept by number.
 - Several frame workbooks in a folder: Setup stops and names them. It does not ask in its window which to take.
 - A `CalcFlow.xlsx` that is in the folder is kept as it is, its `Frame workbook` setting too: Setup says what to type there.
 - The master's folder gets the usual launchers besides `Setup.cmd`. Only its Refresh config has work to do there.

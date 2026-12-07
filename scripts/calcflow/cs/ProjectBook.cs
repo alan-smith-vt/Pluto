@@ -331,6 +331,15 @@ namespace CalcFlow
         // a template whose input or result cells the engineer gave. notes: what a refresh has to say.
         public static List<XOutSheet> Sheets(AnalysisPackage pkg, HarvestResult harvest, XWorkbook old, string templatesDir, List<string> notes)
         {
+            return Sheets(pkg, harvest, old, templatesDir, notes, false);
+        }
+
+        // withoutModel: what the saved workbook holds of its model is left behind (a master made from a project's
+        // workbook): the beams of Model Config with the connection at each end, the values typed per beam end, and the
+        // load cases. They are kept by beam and case number, and would land on another model's beams of the same
+        // numbers. Everything that does not depend on a model is carried over as in a refresh.
+        public static List<XOutSheet> Sheets(AnalysisPackage pkg, HarvestResult harvest, XWorkbook old, string templatesDir, List<string> notes, bool withoutModel)
+        {
             if (notes == null) notes = new List<string>();
             var sheets = new List<XOutSheet>();
             var names = new HashSet<string>(Reserved, StringComparer.OrdinalIgnoreCase);
@@ -342,6 +351,14 @@ namespace CalcFlow
             _sources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             List<Dictionary<string, string>> oldTemplates = OldTab(old, TemplatesTab), oldCells = OldTab(old, CellsTab), oldLib = OldTab(old, ConnectionLib),
                 oldModel = OldTab(old, ModelConfig), oldOuts = OldTab(old, OutputsTab), oldMaps = OldTab(old, SignMaps), oldCases = OldTab(old, LoadCases);
+            if (withoutModel)
+            {
+                int ends = oldModel.Sum(b => (V(b, "Connection I").Length > 0 ? 1 : 0) + (V(b, "Connection J").Length > 0 ? 1 : 0));
+                if (oldModel.Count > 0) notes.Add(oldModel.Count + " beam(s) of the project's model are left behind (" + ends + " beam end(s) had a connection): " + ModelConfig + " is filled from each project's own model");
+                if (oldCases.Count > 0) notes.Add(oldCases.Count + " load case(s) of the project's model are left behind: " + LoadCases + " is filled from each project's own model");
+                oldModel = new List<Dictionary<string, string>>();
+                oldCases = new List<Dictionary<string, string>>();
+            }
             // Each template has an ID that never changes (T001, T002 ...) and a short name of the engineer's. Its tab, and
             // every place that names the template, is called by both: "T012 Short name". A saved workbook is brought
             // to that here, before anything is looked up by name: a template with no ID yet takes the next number and
