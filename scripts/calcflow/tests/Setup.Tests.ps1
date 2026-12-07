@@ -103,7 +103,7 @@ function Set-Std([string]$Path) { [IO.File]::WriteAllText($Path, ($portal -repla
 if ($win) { $engine = Join-Path $tmp 'engine.cmd'; [IO.File]::WriteAllText($engine, "@echo off`r`ncopy /y ""$anl"" ""%~n2.anl"" > nul`r`n") }
 else { $engine = Join-Path $tmp 'engine.sh'; [IO.File]::WriteAllText($engine, "#!/bin/sh`ncp ""$anl"" ""`${2%.std}.anl""`n"); & chmod +x $engine }
 
-Test 'Setup in a folder with the project''s STAAD model: the frame workbook is written from it and the model left as it is; a copy of the master names the workbook; the launchers' {
+Test 'Setup in a folder with the project''s STAAD model: the frame workbook is written from it under the model''s own name and the model left as it is; a copy of the master names the workbook; the launchers; Run all then writes nothing' {
     $proj = Join-Path $tmp 'Pipe Rack'
     New-Item -ItemType Directory -Force -Path $proj | Out-Null
     $std = Join-Path $proj 'Pipe Rack.std'
@@ -112,35 +112,89 @@ Test 'Setup in a folder with the project''s STAAD model: the frame workbook is w
     $o = Invoke-CfCli setup -Out (Join-Path $proj '.') -Master $master -Templates $lib
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-Equal (& $said $o 'frame    none is here: writing it from the STAAD model Pipe Rack.std, which is left as it is') 1 ($o -join "`n")
-    Assert-Equal (& $said $o 'frame    Pipe_Rack_std.xlsx: the model from here on. Run all writes its own .std from it (Pipe_Rack_std.std) and leaves Pipe Rack.std alone.') 1 ($o -join "`n")
-    foreach ($f in 'Pipe_Rack_std.xlsx', 'Pipe_Rack_std - std.cmd', 'Pipe_Rack_std - run STAAD.cmd', 'CalcFlow.xlsx', 'Run all.cmd', 'Check.cmd', 'Run calcs.cmd', 'Refresh config.cmd', 'Post-process ANL.cmd') {
+    Assert-Equal (& $said $o 'frame    Pipe Rack.xlsx: the model from here on. Pipe Rack.std is left as it is until the workbook changes.') 1 ($o -join "`n")
+    Assert-Equal (& $said $o '         Run all then asks before it writes Pipe Rack.std from the workbook, every time, and keeps a dated copy of a model the tool did not write.') 1 ($o -join "`n")
+    foreach ($f in 'Pipe Rack.xlsx', 'Pipe Rack - std.cmd', 'Pipe Rack - run STAAD.cmd', 'CalcFlow.xlsx', 'Run all.cmd', 'Check.cmd', 'Run calcs.cmd', 'Refresh config.cmd', 'Post-process ANL.cmd') {
         Assert-True (Test-Path -LiteralPath (Join-Path $proj $f)) "$f in the project's folder"
     }
-    Assert-True ([CalcFlow.Flow]::IsFrameWorkbook((Join-Path $proj 'Pipe_Rack_std.xlsx'))) 'it is a frame workbook'
+    Assert-True ([CalcFlow.Flow]::IsFrameWorkbook((Join-Path $proj 'Pipe Rack.xlsx'))) 'it is a frame workbook'
+    Assert-Equal ([CalcFlow.Flow]::FrameBase((Join-Path $proj 'Pipe Rack.xlsx'))) (Join-Path $proj 'Pipe Rack') 'its .std is the model itself'
     Assert-Equal ([CalcFlow.SharedFile]::Sha256($std)) $was 'the STAAD model is not touched'
     $wb = Join-Path $proj 'CalcFlow.xlsx'
     $set = [CalcFlow.EngineerWorkbook]::Settings($wb)
-    Assert-Equal "$($set['Frame workbook'])|$($set['Templates folder'])" "Pipe_Rack_std.xlsx|$lib"
+    Assert-Equal "$($set['Frame workbook'])|$($set['Templates folder'])" "Pipe Rack.xlsx|$lib"
     $b = [CalcFlow.Xlsx]::Read($wb)
     Assert-Equal "$($b.Sheet('Connection Lib').Text(2, 0))|$($b.Sheet('T001 Tie-Check').Text(5, 1))" 'TC-1|45' 'the master''s marks and their inputs are in the project'
     Assert-Equal ([CalcFlow.XlsxCheck]::Tables($wb) + [CalcFlow.XlsxCheck]::Validations($wb)).Count 0
     Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings($master)['Frame workbook']) '' 'the master is not changed'
-    Assert-Equal (& $said $o 'next     1. Open Pipe_Rack_std.xlsx and finish the model there*') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'next     1. Open Pipe Rack.xlsx and finish the model there*') 1 ($o -join "`n")
     Copy-Item -LiteralPath $wb -Destination (Join-Path $dir 'CalcFlow from master.xlsx') -Force
     # again: nothing that is there is written over
-    $h1 = [CalcFlow.SharedFile]::Sha256($wb); $h2 = [CalcFlow.SharedFile]::Sha256((Join-Path $proj 'Pipe_Rack_std.xlsx'))
+    $h1 = [CalcFlow.SharedFile]::Sha256($wb); $h2 = [CalcFlow.SharedFile]::Sha256((Join-Path $proj 'Pipe Rack.xlsx'))
     $o = Invoke-CfCli setup -Out $proj -Master $master -Templates $lib
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
-    Assert-Equal (& $said $o 'frame    Pipe_Rack_std.xlsx: named on CalcFlow.xlsx''s Start tab') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'frame    Pipe Rack.xlsx: named on CalcFlow.xlsx''s Start tab') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'kept     *CalcFlow.xlsx: it is yours once written, and is never written over') 1 ($o -join "`n")
-    Assert-Equal "$([CalcFlow.SharedFile]::Sha256($wb))|$([CalcFlow.SharedFile]::Sha256((Join-Path $proj 'Pipe_Rack_std.xlsx')))" "$h1|$h2"
-    # Run all from there: the workbook's own .std is written beside the model it came from, which stays as it was
+    Assert-Equal "$([CalcFlow.SharedFile]::Sha256($wb))|$([CalcFlow.SharedFile]::Sha256((Join-Path $proj 'Pipe Rack.xlsx')))" "$h1|$h2"
+    # Run all from there: the workbook was read from the model, so the two are one: nothing is written, and STAAD runs
+    # on the model as the engineer left it
     $o = Invoke-CfCli all -Workbook $wb -NoOpen -StaadProgram $engine
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
-    Assert-Equal (& $said $o 'all      the STAAD model: writing Pipe_Rack_std.std from Pipe_Rack_std.xlsx (it is not written yet)') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      the STAAD model: Pipe Rack.std and Pipe Rack.xlsx are one model, nothing to write') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      STAAD: analysing Pipe Rack.std (it has no results yet):*') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'all      waits for you: no beam end has a connection yet.') 1 ($o -join "`n")
-    Assert-True (Test-Path -LiteralPath (Join-Path $proj 'Pipe_Rack_std.std')) 'the workbook''s own .std'
     Assert-Equal ([CalcFlow.SharedFile]::Sha256($std)) $was 'the STAAD model the project started from is still as it was'
+    Assert-Equal @(Get-ChildItem -LiteralPath $proj -Filter '*.std').Count 1 'no other .std is written'
+}
+
+Test 'after a change in the frame workbook the model is written over only on a yes, every time: with no one to ask nothing is written; on a yes the model as it was is kept as a dated copy, once' {
+    $proj = Join-Path $tmp 'Pipe Rack'
+    $wb = Join-Path $proj 'CalcFlow.xlsx'; $std = Join-Path $proj 'Pipe Rack.std'; $frame = Join-Path $proj 'Pipe Rack.xlsx'
+    $was = [CalcFlow.SharedFile]::Sha256($std)
+    $copies = { @(Get-ChildItem -LiteralPath $proj -Filter 'Pipe Rack (before *).std') }
+    # the row of the workbook's STAAD run sheet that prints the member forces
+    $run = [CalcFlow.Xlsx]::Read($frame).Sheet('STAAD run')
+    $at = ''
+    for ($r = 0; $r -lt 40 -and -not $at; $r++) { for ($c = 0; $c -lt 12; $c++) { if ($run.Text($r, $c) -eq 'PRINT MEMBER FORCES ALL') { $at = [CalcFlow.Xlsx]::Ref($r, $c) } } }
+    Assert-True ($at.Length -gt 0) 'the prints of the model are on the STAAD run sheet'
+    Set-Cells $frame @(, @('STAAD run', $at, 'PRINT MEMBER FORCES LIST 1 TO 3'))
+    $o = Invoke-CfCli all -Workbook $wb -NoOpen -StaadProgram $engine
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      the STAAD model: writing Pipe Rack.std from Pipe Rack.xlsx (the frame workbook has changed since it was written)') 1 ($o -join "`n")
+    Assert-Equal (& $said $o '         This puts the workbook''s model in the place of Pipe Rack.std, in the tool''s own writing of it. The model as it is now is kept beside it as a dated copy.') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      waits for you: writing over Pipe Rack.std needs your yes, and there is no window here to ask in.') 1 ($o -join "`n")
+    Assert-Equal (& $said $o '         Run all asks in its own window (Run all.cmd); from a script, add -OverwriteModel.') 1 ($o -join "`n")
+    Assert-Equal (& $said $o '*`[ask*') 0 'the runner''s own line about the question is not shown twice'
+    Assert-Equal (& $said $o 'all      STAAD*') 0 'the run stops there'
+    Assert-Equal ([CalcFlow.SharedFile]::Sha256($std)) $was 'nothing is written without a yes'
+    Assert-Equal (& $copies).Count 0
+    # yes: the model as it was is kept, then written over; STAAD runs on the new model
+    $o = Invoke-CfCli all -Workbook $wb -NoOpen -StaadProgram $engine -OverwriteModel
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o '*Pipe Rack (before *).std: the model as it was') 1 ($o -join "`n")
+    $kept = & $copies
+    Assert-Equal $kept.Count 1
+    Assert-Equal ([CalcFlow.SharedFile]::Sha256($kept[0].FullName)) $was 'the copy is the model as the engineer left it'
+    Assert-Match $kept[0].Name '^Pipe Rack \(before \d{4}-\d{2}-\d{2} \d{6}\)\.std$'
+    Assert-True ([IO.File]::ReadAllText($std).Contains('PRINT MEMBER FORCES LIST 1 TO 3')) 'the model is the workbook''s now'
+    Assert-Equal (& $said $o 'all      STAAD: analysing Pipe Rack.std (its results are older than the model):*') 1 ($o -join "`n")
+    # nothing changed since: nothing to write, nothing asked
+    $o = Invoke-CfCli all -Workbook $wb -NoOpen -StaadProgram $engine
+    Assert-Equal (& $said $o 'all      the STAAD model: Pipe Rack.std and Pipe Rack.xlsx are one model, nothing to write') 1 ($o -join "`n")
+    # a second change is asked again; the .std is the tool's own now, so no second copy is kept
+    Set-Cells $frame @(, @('STAAD run', $at, 'PRINT MEMBER FORCES ALL'))
+    $t0 = [CalcFlow.SharedFile]::Sha256($std)
+    $o = Invoke-CfCli all -Workbook $wb -NoOpen -StaadProgram $engine
+    Assert-Equal (& $said $o '         This puts the workbook''s model in the place of Pipe Rack.std, in the tool''s own writing of it.') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      waits for you: writing over Pipe Rack.std needs your yes, and there is no window here to ask in.') 1 ($o -join "`n")
+    Assert-Equal ([CalcFlow.SharedFile]::Sha256($std)) $t0
+    $o = Invoke-CfCli all -Workbook $wb -NoOpen -StaadProgram $engine -OverwriteModel
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-True ([IO.File]::ReadAllText($std).Contains('PRINT MEMBER FORCES ALL')) ($o -join "`n")
+    Assert-Equal (& $copies).Count 1 'one copy: of the model the tool did not write'
+    # the dated copy is not the project's model: Setup still finds one
+    Assert-Equal ((@([CalcFlow.Flow]::StdModels($proj)) | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ', ') 'Pipe Rack.std'
+    Assert-Equal "$([CalcFlow.Flow]::IsKeptCopy('a (before 2026-12-07 101500).std'))|$([CalcFlow.Flow]::IsKeptCopy('a (before lunch).std'))|$([CalcFlow.Flow]::IsKeptCopy('before.std'))" 'True|False|False'
 }
 
 Test 'Setup stops on a folder with neither a STAAD model nor a frame workbook, and on one with several models: nothing is set up' {
@@ -209,9 +263,9 @@ Test 'with no master, Setup makes the workbook from the templates folder; in the
     Set-Std (Join-Path $proj 'frame.std')
     $o = Invoke-CfCli setup -Out $proj -Templates $lib
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
-    Assert-Equal (& $said $o 'written  *CalcFlow.xlsx: made from the templates folder (no master was given), with "Frame workbook" = frame_std.xlsx') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'written  *CalcFlow.xlsx: made from the templates folder (no master was given), with "Frame workbook" = frame.xlsx') 1 ($o -join "`n")
     $set = [CalcFlow.EngineerWorkbook]::Settings((Join-Path $proj 'CalcFlow.xlsx'))
-    Assert-Equal "$($set['Frame workbook'])|$($set['Templates folder'])" "frame_std.xlsx|$lib"
+    Assert-Equal "$($set['Frame workbook'])|$($set['Templates folder'])" "frame.xlsx|$lib"
     Assert-Equal ([CalcFlow.Xlsx]::Read((Join-Path $proj 'CalcFlow.xlsx')).Sheet('Connection Lib').Text(2, 0)) '' 'no master: no marks'
     $o = Invoke-CfCli setup -Out $central -Master $master -Templates $lib
     Assert-Equal $LASTEXITCODE 2 ($o -join "`n")
