@@ -48,8 +48,18 @@ function Get-UnitCheck($Book) {
 
 Test 'the Start tab checks the force units as they are typed: Fix with a count, then OK' {
     Assert-Equal $newExit 0 ($o -join "`n")
-    $u = Get-UnitCheck ([CalcFlow.Xlsx]::Read($wbPath))
-    Assert-Equal "$($u[$weld]) $($u[$plate])" 'Not used|6 Not used|6' 'as written: six forces without a unit on each tab, and no connection on either yet'
+    # as written no template is in use: each has its tab in the workbook, hidden, and the Start tab lists none
+    $bk = [CalcFlow.Xlsx]::Read($wbPath)
+    Assert-Equal (@((Get-UnitCheck $bk).Keys) -join ' | ') '(no template tab yet)'
+    Assert-True ($bk.Sheet($weld).Hidden -and $bk.Sheet($plate).Hidden) 'the template tabs are hidden'
+    # the connections named on Connection Lib: the next refresh brings their templates' tabs up, and Start lists them
+    Save-InPlace $wbPath @(@('Connection Lib', 'A3', 'WELD-A'), @('Connection Lib', 'B3', $weld), @('Connection Lib', 'A4', 'BP-A'), @('Connection Lib', 'B4', $plate))
+    $up = Invoke-CfCli refresh -Workbook $wbPath -NoWait -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($up -join "`n")
+    $bk = [CalcFlow.Xlsx]::Read($wbPath)
+    Assert-True (-not $bk.Sheet($weld).Hidden -and -not $bk.Sheet($plate).Hidden) ($up -join "`n")
+    $u = Get-UnitCheck $bk
+    Assert-Equal "$($u[$weld]) $($u[$plate])" 'Fix|6 Fix|6' 'as written: six forces without a unit on each tab'
     $b = [CalcFlow.TemplateBook]::Open($wbPath)
     $s = $b.Sheet('Start')
     $row = @(0..80 | Where-Object { $c = $s.Get($_, 1); $c -and $c.Value -eq $weld })[0]
@@ -58,14 +68,13 @@ Test 'the Start tab checks the force units as they are typed: Fix with a count, 
     $lo = Get-Recalculated $wbPath
     if (-not $lo) { Write-Host '        (no LibreOffice here: the formulas are not calculated)' -ForegroundColor DarkGray; return }
     $u = Get-UnitCheck $lo
-    Assert-Equal "$($u[$weld]) $($u[$plate])" 'Not used|6 Not used|6' 'as calculated'
-    # a mark on the weld template, and five of its six units typed: one is left to fix
-    $bk = [CalcFlow.Xlsx]::Read($wbPath)
+    Assert-Equal "$($u[$weld]) $($u[$plate])" 'Fix|6 Fix|6' 'as calculated'
+    # five of the weld template's six units typed: one is left to fix
     $part = Join-Path $dir 'part.xlsx'
     $typed = @(@('Fx', 'Fy', 'Fz', 'Mx', 'My') | ForEach-Object { , @($weld, ((Get-Col $bk $weld $_ 5) + '3'), 'kip') })
-    Save-Cells $wbPath $part ($typed + @(@('Connection Lib', 'A3', 'WELD-A'), @('Connection Lib', 'B3', $weld)))
+    Save-Cells $wbPath $part $typed
     $u = Get-UnitCheck (Get-Recalculated $part)
-    Assert-Equal "$($u[$weld]) $($u[$plate])" 'Fix|1 Not used|6'
+    Assert-Equal "$($u[$weld]) $($u[$plate])" 'Fix|1 Fix|6'
 }
 
 # ---- what the engineer fills in, saved in the workbook itself
@@ -109,7 +118,8 @@ Test 'with the units typed the Start tab says OK; check is quiet about changes w
     $lo = Get-Recalculated $wbPath
     if (-not $lo) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
     $u = Get-UnitCheck $lo
-    Assert-Equal "$($u[$weld]) $($u[$plate]) $($u['T007 I Fillet Weld Group'])" 'OK|0 OK|0 Not used|6'
+    # (a template nothing uses has its tab hidden, and is not listed)
+    Assert-Equal "$($u[$weld]) $($u[$plate]) $($u.ContainsKey('T007 I Fillet Weld Group'))" 'OK|0 OK|0 False'
 }
 
 # ---- a template is added to the folder; a beam is missing from Model Config, another is no longer in the model
@@ -140,7 +150,7 @@ $refExit = $LASTEXITCODE
 Test 'refresh: the new template gets its tab, the model its beams, and everything filled in is carried over' {
     Assert-Equal $refExit 0 ($ref -join "`n")
     $kept = @(Get-ChildItem -LiteralPath $proj -Filter 'CalcFlow (before refresh *).xlsx')
-    Assert-Equal $kept.Count 1 'the workbook as it was is kept'
+    Assert-Equal $kept.Count 2 'the workbook as it was is kept (and the one from before the tabs came up)'
     Assert-True (@($ref | Where-Object { $_ -like '*new template: T008 Beam-Shear-Batch (Beam Shear Batch.xlsx, sheet Calc)*' }).Count -eq 1) ($ref -join "`n")
     Assert-True (@($ref | Where-Object { $_ -like '*1 beam(s) of the model are new on Model Config: 7' }).Count -eq 1) ($ref -join "`n")
     Assert-True (@($ref | Where-Object { $_ -like '*beam 99 is no longer in the model: its row is dropped (it had WELD-A at end I)' }).Count -eq 1) ($ref -join "`n")

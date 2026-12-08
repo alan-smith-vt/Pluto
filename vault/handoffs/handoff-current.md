@@ -232,8 +232,11 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   does; what is typed per beam end stays empty in it and is filled in the project (the user's word: no special
   treatment of a master). Run all lists the beam ends of a newly chosen mark itself and waits once for their rows.
   **Not seen by the user yet.**
-- **Asked for, not started: template tabs hidden until their marks are chosen at beam ends (2026-12-07).** In a
-  project's workbook, the tabs of the templates no beam end calls are to stay in the workbook, hidden. A plan first.
+- **A project's workbook shows the template tabs in use and holds the others hidden (2026-12-08).** In use: a mark
+  chosen at a beam end, or a mark on Connection Lib with no row on its tab yet. The master, with no model, shows
+  every tab. Run all brings a tab up by itself; Setup writes the project's workbook from the master with the tabs
+  hidden from the start ([[vault/decisions/2026-12-08-calcflow-template-tabs-in-use|2026-12-08-calcflow-template-tabs-in-use]]).
+  **Not opened in Excel; not seen by the user yet.** Check still reads every mark, in use or not.
 - **The plate models written by the tool (2026-12-07, increment 3):** with `Write models` = Automatic on Start, the
   run writes each model that waits by running its template's own macro on the mark's filled-in copy, in an Excel
   of its own with macros on for it only, and answers the macro's Save As window and its one-button message
@@ -252,7 +255,8 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   failed it now says why at once), and the rest of their try of `Setup.cmd`; a first try of `Write models` = Automatic on one
   base plate mark (send the model's `.macro.log` if it is not written); a look at the viewer or a section cut on a
   plate model, since their parser was extended and now passes over echoed comments.
-- **Next:** what the second Setup on the user's model shows; what the first try of `Write models` shows. On hold at the user's word: a way to link a related calc
+- **Next:** the user's first try of the hidden tabs (a master, Setup in a test folder, the workbook opened in Excel);
+  what the second Setup on the user's model shows; what the first try of `Write models` shows. On hold at the user's word: a way to link a related calc
   sheet by hand. Not planned: section dimensions looked up from the shape.
 
-Last sessions: [[vault/handoffs/handoff-2026-12-07|handoff-2026-12-07]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-03|handoff-2026-12-03]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-03b|handoff-2026-12-03b]] (`pipestress`), [[vault/handoffs/handoff-2026-12-02|handoff-2026-12-02]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-01|handoff-2026-12-01]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-30|handoff-2026-11-30]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-25|handoff-2026-11-25]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-24b|handoff-2026-11-24b]] (STAAD results in the viewer), [[vault/handoffs/handoff-2026-11-24|handoff-2026-11-24]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-23|handoff-2026-11-23]] (`pipestress`).
+Last sessions: [[vault/handoffs/handoff-2026-12-08|handoff-2026-12-08]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-07|handoff-2026-12-07]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-03|handoff-2026-12-03]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-03b|handoff-2026-12-03b]] (`pipestress`), [[vault/handoffs/handoff-2026-12-02|handoff-2026-12-02]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-01|handoff-2026-12-01]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-30|handoff-2026-11-30]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-25|handoff-2026-11-25]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-24b|handoff-2026-11-24b]] (STAAD results in the viewer), [[vault/handoffs/handoff-2026-11-24|handoff-2026-11-24]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-23|handoff-2026-11-23]] (`pipestress`).

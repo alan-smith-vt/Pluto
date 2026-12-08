@@ -30,8 +30,9 @@
                        (.std) that is in the folder, under the model's own name (scripts\frame\Build-Frame.ps1 -In
                        <name>.std -Xlsx -Out <name>: <name>.xlsx, the model itself left as it is until the workbook
                        changes); several workbooks or models, or neither, it stops and says;
-                    2. CalcFlow.xlsx: a copy of the master with "Frame workbook" set (later changes to the master do not
-                       reach it); with no master, made from -Templates as new makes it;
+                    2. CalcFlow.xlsx: written from the master with "Frame workbook" set, its template tabs hidden until
+                       a connection of theirs is in use (later changes to the master do not reach it); with no master,
+                       made from -Templates as new makes it;
                     3. the launchers: CalcFlow's (Run all.cmd among them) and the frame workbook's own.
     new             the engineer's workbook and its launchers, once: -Out <project folder> [-Anl <file>]
                     [-Templates <folder>] [-InputFill <colour>: the fill of the cells to fill in when it is not yellow]
@@ -807,6 +808,11 @@ switch ($Verb) {
             Write-CfAll 'waits for you: no beam end has a connection yet.' 'Yellow'
             Write-Host ("         In {0}: name your connections on Connection Lib and fill in their rows on the template tabs," -f [IO.Path]::GetFileName($wb))
             Write-Host '         choose one at the beam ends on Model Config (Connection I, Connection J), and mark the load cases on Load Cases.'
+            $tabsLine = [CalcFlow.ProjectBook]::TabsLine($wb)
+            if ($tabsLine) {
+                Write-Host ("         Its template tabs: {0}." -f $tabsLine)
+                Write-Host '         A tab comes up at the next Run all once one of its connections is chosen at a beam end, or is new on Connection Lib and needs its row.'
+            }
             Write-Host '         Save, then run Run all again: it carries on from here.'
             # (no summary is written here: it is written once, with the calcs. Where the members are meanwhile:)
             if ([CalcFlow.MemberChecks]::Load($pkg.Folder).Any) { Write-Host ("         STAAD's member checks are in {0} meanwhile (tab Code Check); the summary lists them once the calcs have run." -f [CalcFlow.ModelData]::FileName) }
@@ -1024,20 +1030,23 @@ switch ($Verb) {
         }
         elseif ($framePath) { Write-Host ("[note ] {0} is not there: Run all will say so. Put the frame workbook here, or correct the setting." -f $framePath) -ForegroundColor Yellow }
 
-        # ---- 2. CalcFlow.xlsx: a copy of the master, never over one that is here
+        # ---- 2. CalcFlow.xlsx: written from the master, never over one that is here
         if (Test-Path -LiteralPath $wb) {
             Write-Host ("kept     {0}: it is yours once written, and is never written over" -f $wb)
             if (-not $named -and $frameName) { Write-Host ("[note ] its `"{0}`" setting (Start tab) is blank: type {1} there, and Run all starts from it." -f $frameKey, $frameName) -ForegroundColor Yellow }
         }
         elseif ($masterPath) {
-            try { [void][CalcFlow.EngineerWorkbook]::CopyFromMaster($masterPath, $folder, $frameName) }
+            $copyNotes = New-Object 'System.Collections.Generic.List[string]'
+            try { [void][CalcFlow.EngineerWorkbook]::CopyFromMaster($masterPath, $folder, $frameName, $copyNotes) }
             catch {
                 $why = $_.Exception.Message
                 if ($_.Exception.InnerException) { $why = $_.Exception.InnerException.Message }
                 Write-Host "stopped  $why" -ForegroundColor Red
                 exit 1
             }
-            Write-Host ("written  {0}: a copy of the master as it is saved now ({1}), with `"{2}`" = {3}" -f $wb, $masterPath, $frameKey, $frameName) -ForegroundColor Green
+            foreach ($n in $copyNotes) { Write-Host "[note ] $n" -ForegroundColor Yellow }
+            Write-Host ("written  {0}: from the master as it is saved now ({1}), with `"{2}`" = {3}" -f $wb, $masterPath, $frameKey, $frameName) -ForegroundColor Green
+            Show-CfTabs $wb
         }
         else {
             $tdir = Get-CfFull $Templates[0]

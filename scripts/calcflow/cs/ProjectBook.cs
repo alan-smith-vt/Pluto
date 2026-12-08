@@ -1539,7 +1539,8 @@ namespace CalcFlow
             {
                 string name = Shown(tt.Rows[r], 0);
                 XOutSheet sch = name.Length == 0 ? null : sheets.FirstOrDefault(s => s.Name == name);
-                if (sch == null) continue;
+                // (a tab the workbook holds hidden is not listed: nothing uses its template, and a link cannot open it)
+                if (sch == null || sch.Hidden) continue;
                 var u = new UnitCheck();
                 u.Tab = name;
                 XOutSheet lib = sheets.FirstOrDefault(s => s.Name == ConnectionLib);
@@ -1675,6 +1676,16 @@ namespace CalcFlow
                             missing.Add(V(b, "Beam ID").Trim() + " " + e);
                 if (missing.Count > 0)
                     notes.Add(tab + ": " + missing.Count + " beam end(s) that call a connection of this template have no row yet: " + string.Join(", ", missing.Take(15).ToArray()) + (missing.Count > 15 ? " ..." : ""));
+            }
+            // a tab the workbook holds hidden whose template is now in use (InUse): a refresh shows it. A tab that is
+            // shown and no longer in use is not said: it starts no refresh, and the next one hides it.
+            Dictionary<string, string> use = InUse(lib, config, tname => MarksOn(wb, tname));
+            foreach (var t in templates)
+            {
+                string name = V(t, "Template"), why;
+                if (name.Length == 0 || !use.TryGetValue(name, out why)) continue;
+                XSheet s = wb.Sheet(name);
+                if (s != null && s.Hidden) notes.Add("tab " + name + " is hidden, and " + why);
             }
             return notes;
         }
@@ -2050,6 +2061,12 @@ namespace CalcFlow
             res.RegisterPath = Path.Combine(outDir, "Connection_Register.xlsx");
             if (File.Exists(res.RegisterPath)) File.Delete(res.RegisterPath);
             Register.WriteTables(res.RegisterPath, conns, new List<Dictionary<string, string>>(), combos, settings, markTemplate.Keys.ToList());
+            // a line about a tab the workbook holds hidden says so (a project's workbook shows the template tabs in use)
+            foreach (string[] p in res.Problems)
+            {
+                XSheet on = wb.Sheet(p[1]);
+                if (on != null && on.Hidden) p[2] += " (this tab is hidden: in Excel, right-click a tab and choose Unhide)";
+            }
             return res;
         }
 
