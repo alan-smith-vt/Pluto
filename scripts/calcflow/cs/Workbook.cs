@@ -43,6 +43,8 @@ namespace CalcFlow
         public const string RunStaadSetting = "Run STAAD", StaadProgramSetting = "STAAD program", StaadOptionsSetting = "STAAD options";
         // the models written by hand (the template's macro, run by the engineer), or by the tool running that macro
         public const string WriteModelsSetting = "Write models";
+        // whether a project's workbook shows the tabs a template is set up on (Templates, Outputs, Sign Maps)
+        public const string SetupTabsSetting = "Set-up tabs";
         // every step that is due, in order (cs/Flow.cs): from the frame workbook the model is kept in, when one is named
         public const string AllLauncher = "Run all.cmd";
         public const string FrameSetting = "Frame workbook";
@@ -65,7 +67,8 @@ namespace CalcFlow
             string wb = Path.Combine(dir, FileName);
             if (File.Exists(wb)) throw new Exception(wb + " exists: the workbook is yours once written and is never overwritten.");
             // (a workbook made around a model, or for a frame workbook, is a project's: it shows the template tabs in use)
-            List<XOutSheet> tabs = ProjectBook.Sheets(pkg, harvest, null, "", null, false, pkg != null || !string.IsNullOrEmpty(frameWorkbook));
+            // a workbook made new is set up in itself: its set-up tabs are shown
+            List<XOutSheet> tabs = ProjectBook.Sheets(pkg, harvest, null, "", null, false, pkg != null || !string.IsNullOrEmpty(frameWorkbook), true);
             Progress.End("tabs");
             var settings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             settings[TemplatesSetting] = templatesDir ?? "";
@@ -105,7 +108,9 @@ namespace CalcFlow
             }
             string tdir;
             if (!settings.TryGetValue(TemplatesSetting, out tdir)) tdir = "";
-            List<XOutSheet> tabs = ProjectBook.Sheets(null, null, old, tdir ?? "", notes, false, true);
+            // (what a template needs set up once is set up in the master: the project holds those tabs hidden)
+            settings[SetupTabsSetting] = "Hidden";
+            List<XOutSheet> tabs = ProjectBook.Sheets(null, null, old, tdir ?? "", notes, false, true, false);
             Progress.End("tabs");
             bool models = tabs.Any(x => x.Name == ProjectBook.ModelsTab);
             var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models) };
@@ -134,6 +139,7 @@ namespace CalcFlow
             Dictionary<string, string> settings = Settings(source);
             settings[FrameSetting] = "";
             settings[AnlSetting] = "";
+            settings[SetupTabsSetting] = "Shown";      // (a master is where the templates are set up)
             if (!string.IsNullOrEmpty(templatesDir)) settings[TemplatesSetting] = templatesDir;
             List<XOutSheet> tabs = ProjectBook.Sheets(null, harvest, old, templatesDir ?? "", notes, true);
             Progress.End("tabs");
@@ -172,6 +178,14 @@ namespace CalcFlow
 
         public static string[] WriteNew(string dir, string script) { return WriteNew(dir, script, null, null, ""); }
 
+        // a project's workbook shows its set-up tabs unless its Start tab says Hidden (a workbook saved before the
+        // setting was there shows them)
+        public static bool SetupShown(IDictionary<string, string> settings)
+        {
+            string v;
+            return settings == null || !settings.TryGetValue(SetupTabsSetting, out v) || !(v ?? "").Trim().StartsWith("H", StringComparison.OrdinalIgnoreCase);
+        }
+
         // a workbook tied to a model: its Start tab names a frame workbook or an .anl (a master names neither)
         public static bool IsProject(IDictionary<string, string> settings)
         {
@@ -190,7 +204,7 @@ namespace CalcFlow
             res.Workbook = workbook;
             XWorkbook old = Xlsx.Read(workbook, 2048);
             Dictionary<string, string> settings = Settings(workbook);
-            List<XOutSheet> tabs = ProjectBook.Sheets(pkg, harvest, old, templatesDir ?? "", res.Notes, false, pkg != null || IsProject(settings));
+            List<XOutSheet> tabs = ProjectBook.Sheets(pkg, harvest, old, templatesDir ?? "", res.Notes, false, pkg != null || IsProject(settings), SetupShown(settings));
             Progress.End("tabs");
             bool models = tabs.Any(x => x.Name == ProjectBook.ModelsTab);
             var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models) };
@@ -305,6 +319,9 @@ namespace CalcFlow
             Palette.When(s, "B" + s.Rows.Count, "B" + s.Rows.Count + "=\"\"", Palette.Need);      // no template tab can be made without it
             setting(LimitSetting, saved(LimitSetting, "1.0"), "A DCR above this is flagged in the summary.");
             setting(FillSetting, saved(FillSetting, ""), "Leave blank when the cells to fill in are yellow in your templates. Else the fill colour that marks them, six hex digits (several: with commas), as CalcFlow.ps1 map lists them on its Fills tab. Then run Refresh config.");
+            setting(SetupTabsSetting, saved(SetupTabsSetting, "Shown"), "The tabs a template is set up on once: Templates, Outputs, Sign Maps. Hidden: in the workbook but not shown, as in a project made from a master. Shown: for a workbook that is set up in itself. Takes effect at the next Refresh config.");
+            XValidation setup = s.Validations.First(x => x.Sqref == "B" + s.Rows.Count);
+            setup.List = "\"Shown,Hidden\""; setup.Strict = true;
             setting(WriteModelsSetting, saved(WriteModelsSetting, "Manual"), "For a template that makes a STAAD model. Manual: you open each filled-in copy and run its macro. Automatic: Run calcs does it, in an Excel of its own that you will see: it runs the template's macro on the copy, types the model's place into the macro's Save As window and presses OK on its message. The template is not changed. A window it does not know is not answered: that model is left for you, with a log beside the calc records (calcflow\\data\\models). Needs Excel.");
             XValidation write = s.Validations.First(x => x.Sqref == "B" + s.Rows.Count);
             write.List = "\"Manual,Automatic\""; write.Strict = true;

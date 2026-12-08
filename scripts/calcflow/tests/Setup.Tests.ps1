@@ -438,8 +438,8 @@ Test 'Setup writes the project''s workbook from the master: tab for tab and cell
     Copy-Item -LiteralPath $m3 -Destination (Join-Path $dir 'CalcFlow master with a mark.xlsx') -Force
     $m = [CalcFlow.Xlsx]::Read($m3, 300); $p = [CalcFlow.Xlsx]::Read($wb, 300)
     Assert-Equal (@($p.Sheets | ForEach-Object { $_.Name }) -join ' | ') (@($m.Sheets | ForEach-Object { $_.Name }) -join ' | ') 'the same tabs, in the same order'
-    Assert-Equal (@($m.Sheets | Where-Object { $_.Hidden } | ForEach-Object { $_.Name }) -join ' | ') '' 'the master shows every tab'
-    Assert-Equal (@($p.Sheets | Where-Object { $_.Hidden } | ForEach-Object { $_.Name }) -join ' | ') "$t | $t ends" 'the project holds the template''s tabs hidden'
+    Assert-Equal (@($m.Sheets | Where-Object { $_.Hidden } | ForEach-Object { $_.Name }) -join ' | ') 'Model Config | Load Cases | Template Sheets | Template Cells' 'the master shows its set-up tabs and every template tab; the model''s tabs and the tool''s own are hidden'
+    Assert-Equal (@($p.Sheets | Where-Object { $_.Hidden } | ForEach-Object { $_.Name }) -join ' | ') "Templates | Outputs | Sign Maps | $t | $t ends | Template Sheets | Template Cells" 'the project holds the set-up tabs, the unused template''s tabs and the tool''s own hidden'
     foreach ($s in $m.Sheets) {
         if ($s.Name -eq 'Start') { continue }
         Assert-Equal (Get-TabText $p $s.Name) (Get-TabText $m $s.Name) "the cells of $($s.Name)"
@@ -448,7 +448,8 @@ Test 'Setup writes the project''s workbook from the master: tab for tab and cell
     Assert-True ((Get-TabLists $wb $t) -like '*A36,A572*' -and (Get-TabLists $wb "$t ends") -like '*Yes,No*') 'the template''s drop-downs are on its tabs'
     # Start: the master's settings, with the frame workbook named; the template is not listed there while its tab is hidden
     $ms = [CalcFlow.EngineerWorkbook]::Settings($m3); $ps = [CalcFlow.EngineerWorkbook]::Settings($wb)
-    Assert-Equal (@($ps.Keys | Sort-Object | ForEach-Object { "$_=$($ps[$_])" }) -join "`n") (@($ms.Keys | Sort-Object | ForEach-Object { if ($_ -eq 'Frame workbook') { "$_=tabs.xlsx" } else { "$_=$($ms[$_])" } }) -join "`n")
+    Assert-Equal "$($ms['Set-up tabs'])|$($ps['Set-up tabs'])" 'Shown|Hidden' 'set up in the master, so hidden in the project'
+    Assert-Equal (@($ps.Keys | Sort-Object | ForEach-Object { "$_=$($ps[$_])" }) -join "`n") (@($ms.Keys | Sort-Object | ForEach-Object { if ($_ -eq 'Frame workbook') { "$_=tabs.xlsx" } elseif ($_ -eq 'Set-up tabs') { "$_=Hidden" } else { "$_=$($ms[$_])" } }) -join "`n")
     Assert-Equal ([CalcFlow.XlsxCheck]::Tables($wb) + [CalcFlow.XlsxCheck]::Validations($wb)).Count 0
 }
 
