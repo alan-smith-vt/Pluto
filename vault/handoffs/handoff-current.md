@@ -250,6 +250,12 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   Notes written before 2026-12-08, and the lines above this one, call the tabs by the names from before.
   **Not opened in Excel, and the menu not run in a real window yet.** To come: the console (part 6), after the
   user's try of the workbook and the launcher.
+- **Reviewed by four test users (2026-12-08;
+  [[vault/audits/calcflow-test-user-review|calcflow-test-user-review]]).** What worked, the faults and the
+  suggestions are there. Faults that touch a result or its record: a cell given by hand in `Input cells` is not
+  followed when the template's rows move; a batch with more rows than its table holds keeps one filled-in copy;
+  a row of `2 Beam ends` whose beam is not in the model is dropped with its connection. **Nothing of it is built:
+  the user chooses.**
 - **The plate models written by the tool (2026-12-07, increment 3):** with `Write models` = Automatic on Start, the
   run writes each model that waits by running its template's own macro on the mark's filled-in copy, in an Excel
   of its own with macros on for it only, and answers the macro's Save As window and its one-button message
@@ -268,8 +274,8 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   failed it now says why at once), and the rest of their try of `Setup.cmd`; a first try of `Write models` = Automatic on one
   base plate mark (send the model's `.macro.log` if it is not written); a look at the viewer or a section cut on a
   plate model, since their parser was extended and now passes over echoed comments.
-- **Next:** the user's try of the whole workbook in Excel and of `CalcFlow.cmd` in a real window, then part 6 of
-  the cleanup (the console);
+- **Next:** the user's choice from the review; their try of the whole workbook in Excel and of `CalcFlow.cmd` in a
+  real window; then part 6 of the cleanup (the console);
   what the second Setup on the user's model shows; what the first try of `Write models` shows. On hold at the user's word: a way to link a related calc
   sheet by hand. Not planned: section dimensions looked up from the shape.
 
