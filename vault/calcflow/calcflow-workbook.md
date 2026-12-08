@@ -1,5 +1,5 @@
 ---
-title: CalcFlow workbook (Start, Model Config, Connection Lib, schedule tabs, Check, Run) and Model_Data.xlsx
+title: CalcFlow workbook (Start, 2 Beam ends, 1 Connections, schedule tabs, Check, Run) and Model_Data.xlsx
 status: draft
 created: 2026-11-24
 ---
@@ -75,11 +75,11 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **Force units** (Start, below the settings): one row per template tab, in formula cells, so it answers as the workbook is typed in and no step has to run. A template a connection uses says **OK** or **Fix** with the number of forces that have no unit (a column whose Source is Fx to Mz with a blank Unit; a load table with no Force unit or Moment unit). A template no connection uses says Not used. The tab's name is a link to it.
 > - **Colours of a status or a check:** a soft fill with bold dark text of the same hue, as in the pipe-review workbooks (pale green for good, pale red for bad, pale yellow, orange, purple and grey for the states between). A DCR above the limit is bold dark red. The strong colours stay on the headers.
 
-> [!info]- The engineer's tabs (Model Config, Connection Lib, the schedule tabs)
+> [!info]- The engineer's tabs (2 Beam ends, 1 Connections, the schedule tabs)
 > `new -Out <folder> -Anl <file> -Templates <folder>` reads the model and learns the templates (harvest), then writes the workbook once:
-> - **Model Config:** one row per beam of the model: Beam ID, Node I, Node J, Section, Shape, **Connection I, Connection J** (drop-downs of the marks), Frames into I / J (the member that end connects to, guessed first), Comment.
-> - **Connection Lib:** one row per **mark**: Connection (a name of the engineer's own), Template, Description. A mark is one template plus one row of values; several marks may share a template.
-> - **Templates:** one row per calc tab of a template workbook: File, Sheet, SHA-256, Loads (Envelope / All cases), Basis, Sign map, **Forces** (below); the load table of a template that has one (below); **Input cells** and **Result cells** (below). Which sheets become a tab: "Template sheets as calcs", below.
+> - **2 Beam ends:** one row per beam of the model: Beam ID, Node I, Node J, Section, Shape, **Connection I, Connection J** (drop-downs of the marks), Frames into I / J (the member that end connects to, guessed first), Comment.
+> - **1 Connections:** one row per **mark**: Connection (a name of the engineer's own), Template, Description. A mark is one template plus one row of values; several marks may share a template.
+> - **Setup Templates:** one row per calc tab of a template workbook: File, Sheet, SHA-256, Loads (Envelope / All cases), Basis, Sign map, **Forces** (below); the load table of a template that has one (below); **Input cells** and **Result cells** (below). Which sheets become a tab: "Template sheets as calcs", below.
 > - **Template Sheets:** every sheet of every template workbook, with the inputs and results found on it, the tab that holds its inputs, and what to do when it was not picked up. Written by the tool at every refresh; nothing on it is read back.
 > - **A schedule tab per template,** named like it. From the top:
 >   1. **Source:** where each column's value comes from, a drop-down: Typed here; Template's own value; Fx to Mz (the beam end's force); Load case; Load case title; Beam number; Node; Beam section; Framed-into member; Framed-into section. A column whose label is one of the six force names starts as that force, unless its unit says otherwise (`Fy (ksi)` is a yield strength).
@@ -88,9 +88,9 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 >   4. the header: the template's own labels;
 >   5. **one row per mark.** Every input is a column of that row, however long the row gets. A blank cell keeps the template's value; `(blank)` empties the template's cell.
 > - **Template Cells:** where each column goes in its template (reference; the tool reads it).
-> - **Outputs:** harvest's results per template, with Use (Y on the ones read back), Check (the summary column), Kind, Expect. One result starts as Y only when exactly one reads as the governing DCR; otherwise the engineer chooses, and check asks for one.
-> - **Cells kept as text:** the Fx to Mz cells of Sign Maps, Input cells and Result cells, and table columns are formatted as text, so `-Fz` or a table that starts with a minus sign is not read as a formula.
-> - **Sign Maps** and **Load Cases** (Use, Basis).
+> - **Setup Results:** harvest's results per template, with Use (Y on the ones read back), Check (the summary column), Kind, Expect. One result starts as Y only when exactly one reads as the governing DCR; otherwise the engineer chooses, and check asks for one.
+> - **Cells kept as text:** the Fx to Mz cells of Setup Sign maps, Input cells and Result cells, and table columns are formatted as text, so `-Fz` or a table that starts with a minus sign is not read as a formula.
+> - **Setup Sign maps** and **3 Load cases** (Use, Basis).
 
 > [!info]- Inputs from the cells coloured as inputs (2026-11-25)
 > Harvest used to guess every template's inputs from its formulas and labels. That fits a form with a label beside each value. It does not fit a template laid out as a table under merged headings: each cell of the table becomes a column of its own, a neighbouring value is taken for a label, and every constant a formula reads becomes an input. The engineer confirmed on a library of 133 template tabs that reading the coloured cells matches what is filled in.
@@ -98,15 +98,15 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **A workbook with such cells takes its inputs from them**, and nothing is guessed from its formulas; one with none is read the old way (said when the workbook is made).
 >   - A cell, or each cell of a row of cells: a column of the template's tab, typed per mark. Where its heading names the node, the beam number, the load case or a force and its value agrees, the Source row starts as that.
 >   - A list or table to type (anchor positions): one column whose cell holds the whole table.
->   - A table with a force, beam, node or load case heading: the template's load table, written by the tool a row at a time (Templates tab: its first cell, its columns, its rows). The formulas along its rows are its results, one a row; the ratios start with Use = Y.
-> - **The table's columns are on the template's tab** (teal headings, after the columns typed per mark): each with its heading in the template, its first value, its Unit, and in the Source row what goes in it (Beam number, Node, Load case, Fx to Mz, Typed per beam end, Typed here, or the template's own value for a column left alone). The tab is where that is changed; `Load table columns` and the two units on Templates are written again from it by Refresh config. Nothing is typed under such a column, unless its Source is Typed here: then the mark's row holds the value, and it goes on every row of the mark's table (a value of the configuration, the same at each beam end; `{Grade}` in `Load table columns`). A template whose only coloured cells are its table used to get a tab with the one column Connection, which read as nothing found.
-> - **A tab says first what it is:** "This template is a table of load rows ..." or, where neither a cell nor a table was found on the sheet, "NO INPUT WAS FOUND ..." with what to do (Input fill, Input cells); Refresh config says the second too.
-> - **Typed per beam end:** a column of such a table that the model cannot fill has that Source (in `Load table columns` it is written in square brackets, `[Stiffened?]`). The template then has a tab of beam ends (`<template> ends`): a row per beam end that calls one of its marks, listed by Refresh config from Model Config, what was typed kept by beam and end. `check` asks for a refresh when a beam end has no row.
+>   - A table with a force, beam, node or load case heading: the template's load table, written by the tool a row at a time (Setup Templates tab: its first cell, its columns, its rows). The formulas along its rows are its results, one a row; the ratios start with Use = Y.
+> - **The table's columns are on the template's tab** (teal headings, after the columns typed per mark): each with its heading in the template, its first value, its Unit, and in the Source row what goes in it (Beam number, Node, Load case, Fx to Mz, Typed per beam end, Typed here, or the template's own value for a column left alone). The tab is where that is changed; `Load table columns` and the two units on Setup Templates are written again from it by Refresh. Nothing is typed under such a column, unless its Source is Typed here: then the mark's row holds the value, and it goes on every row of the mark's table (a value of the configuration, the same at each beam end; `{Grade}` in `Load table columns`). A template whose only coloured cells are its table used to get a tab with the one column Connection, which read as nothing found.
+> - **A tab says first what it is:** "This template is a table of load rows ..." or, where neither a cell nor a table was found on the sheet, "NO INPUT WAS FOUND ..." with what to do (Input fill, Input cells); Refresh says the second too.
+> - **Typed per beam end:** a column of such a table that the model cannot fill has that Source (in `Load table columns` it is written in square brackets, `[Stiffened?]`). The template then has a tab of beam ends (`<template> ends`): a row per beam end that calls one of its marks, listed by Refresh from 2 Beam ends, what was typed kept by beam and end. `check` asks for a refresh when a beam end has no row.
 > - **Loads** has a third choice for a table of one governing row a beam end: `Largest of each force` (not at one time).
-> - **A library of more than 20 calc sheets** gets no tab per template when the workbook is made: a template's tab is made by Refresh config once a mark on Connection Lib uses it. Templates and Template Sheets list them all.
+> - **A library of more than 20 calc sheets** gets no tab per template when the workbook is made: a template's tab is made by Refresh once a mark on 1 Connections uses it. Setup Templates and Template Sheets list them all.
 > - **`CalcFlow.ps1 map -Templates <folder> -Out <folder> [-InputFill <colour>]`** writes `Template_Map.xlsx` to look the reading over: a count per template sheet, every input found with the few to look at marked, and every fill colour found.
 > - **Checked on:** made-up templates of three layouts taken from `new` to the DCRs through LibreOffice (the tests), and the generic templates with their own input colour named. Not seen in Excel, and not on the engineer's templates beyond the `map` look.
-> - **Still by hand:** an input that is not coloured (Input cells on the Templates tab); what one row of a table means when the headings do not say.
+> - **Still by hand:** an input that is not coloured (Input cells on the Setup Templates tab); what one row of a table means when the headings do not say.
 
 > [!info]- Template sheets as calcs (which sheets get a tab)
 > A mark is one tab and one row, so a tab must reach every input of its calc, on whichever sheet of the workbook it sits. Harvest records which sheet's formulas read which, however far (through names and tables too).
@@ -114,38 +114,38 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **A part of several calcs:** a sheet that is only read (shared values under six weld shapes). Its inputs are columns of every tab that reads it, and it gets no tab itself.
 > - **Calcs of their own:** sheets that read nothing of one another (one weld shape a sheet). A tab each.
 > - **A workbook with a load table** is one calc per table, with the inputs of every sheet (as before).
-> - **Too small to be a calc:** a set of sheets with fewer than five inputs and no result found gets no tab, unless it is all the workbook has. The Template Sheets tab says so on its row, and how to give it one (a row on Templates with its File and Sheet).
+> - **Too small to be a calc:** a set of sheets with fewer than five inputs and no result found gets no tab, unless it is all the workbook has. The Template Sheets tab says so on its row, and how to give it one (a row on Setup Templates with its File and Sheet).
 > - **Until 2026-11-25** each sheet with five inputs or more was a tab of its own and the inputs of smaller sheets were on no tab: a base plate mark could not reach its anchorage sheet's inputs. A workbook made then keeps its tabs at a refresh, and its calc tabs gain the missing columns.
 > - **Results:** a tab lists the results of its calc's sheets, and of the workbook's sheets that take no input. When several read as the governing DCR, the one on the tab's own sheet is chosen.
 
 > [!info]- The template tabs a project's workbook shows: those in use, the rest hidden (2026-12-08)
 > A master holds marks for every template, for all projects; a project uses a few. Decided by the engineer ([[vault/decisions/2026-12-08-calcflow-template-tabs-in-use|2026-12-08-calcflow-template-tabs-in-use]]).
-> - **The rule.** In a workbook tied to a model, a template's tab is shown when one of its marks is chosen at a beam end (Connection I or Connection J on Model Config), or when one of its marks is on Connection Lib and has no row on the tab yet (the tab waits for that row). Otherwise it is in the workbook, **hidden**, and its tab of beam ends with it. Every other tab is always shown.
+> - **The rule.** In a workbook tied to a model, a template's tab is shown when one of its marks is chosen at a beam end (Connection I or Connection J on 2 Beam ends), or when one of its marks is on 1 Connections and has no row on the tab yet (the tab waits for that row). Otherwise it is in the workbook, **hidden**, and its tab of beam ends with it. Every other tab is always shown.
 > - **A workbook tied to a model:** its Start tab names a frame workbook or an `.anl`, or a model has been read for it. A workbook with no model shows every tab: the master, and one made with `master -From`.
 > - **A hidden tab is a full tab:** what is typed on it is kept through every refresh, Check reads it, the calcs use it. In Excel: right-click a tab, Unhide.
 > - **When the tabs change:** at a refresh (`ProjectBook.Sheets` with `project`; the rule is `ProjectBook.InUse`). The refresh says how many are shown and hidden (the `tabs` line, `ProjectBook.TabsLine`).
 > - **Run all brings a tab up by itself:** a hidden tab whose template is now in use is one of the things its own refresh looks for (`ProjectBook.Drift`). It does not refresh to hide one: a tab that is shown and no longer in use, or one unhidden by hand, goes hidden at the next refresh that runs for any reason.
-> - **Check** ends a line about a hidden tab with "(this tab is hidden: in Excel, right-click a tab and choose Unhide)". Its rules are unchanged: every mark on Connection Lib is still checked, in use or not.
+> - **Check** ends a line about a hidden tab with "(this tab is hidden: in Excel, right-click a tab and choose Unhide)". Its rules are unchanged: every mark on 1 Connections is still checked, in use or not.
 > - **The Start tab's unit check** lists the tabs that are shown (a link cannot open a hidden tab).
 > - **Right after Setup** the project's workbook has its template tabs hidden already: Setup writes it from the master the way a refresh writes a workbook ("The master workbook and Setup.cmd" below).
-> - **A project made without a master** starts the same way: name a mark on Connection Lib, run Refresh config or Run all, and its template's tab comes up for the mark's row. A workbook made before this follows the rule from its next refresh.
+> - **A project made without a master** starts the same way: name a mark on 1 Connections, run Refresh or Run all, and its template's tab comes up for the mark's row. A workbook made before this follows the rule from its next refresh.
 > - **What is typed per beam end** goes with the beam end's row, as before: a beam end that no longer calls the mark has no row at the next refresh.
 > - **The writer and the reader** (`cs/Xlsx.cs`): `XOutSheet.Hidden` writes `state="hidden"` on the sheet in `workbook.xml`, and the workbook opens on the first sheet that is shown; `XSheet.Hidden` reads it.
 > - **Not opened in Excel.** The written workbooks pass the Open XML check and open in LibreOffice.
 > - Tests: `tests/TemplateTabs.Tests.ps1`; Setup's in `tests/Setup.Tests.ps1`.
 
 > [!info]- The workbook by role: tabs shown by what they are for, rarely used columns folded, one line of help (2026-12-08)
-> The first two parts of the cleanup the engineer chose from previews ([[vault/decisions/2026-12-08-calcflow-cleanup|2026-12-08-calcflow-cleanup]], Layout B). The tabs keep their names until the part that renames them.
-> - **The order of the tabs is the order of the work:** Connection Lib, Model Config, Load Cases, then the set-up tabs (Templates, Outputs, Sign Maps), the template tabs with their beam-end tabs, Models, Help, and last the tool's own (`ProjectBook.ByRole`).
+> The first two parts of the cleanup the engineer chose from previews ([[vault/decisions/2026-12-08-calcflow-cleanup|2026-12-08-calcflow-cleanup]], Layout B). The tabs are called here by the names the fifth part gave them (see the section on names and looks).
+> - **The order of the tabs is the order of the work:** 1 Connections, 2 Beam ends, 3 Load cases, then the set-up tabs (Setup Templates, Setup Results, Setup Sign maps), the template tabs with their beam-end tabs, Models, Help, and last the tool's own (`ProjectBook.ByRole`).
 > - **Shown or hidden by role:**
 >   - the tool's own tabs (Template Sheets, Template Cells, Lists) are always hidden: the tool reads them, a person rarely does;
->   - a workbook with no model (a master) holds Model Config and Load Cases hidden: they are filled from a model;
+>   - a workbook with no model (a master) holds 2 Beam ends and 3 Load cases hidden: they are filled from a model;
 >   - a project holds the set-up tabs hidden when its Start tab says `Set-up tabs` = Hidden. Setup from a master writes Hidden, since that is set up in the master; any other new workbook starts as Shown, being set up in itself. A workbook saved before the setting was there shows them.
 > - **Tab colours:** yellow for a tab the engineer fills in, teal for a set-up tab.
 > - **Folded behind a `+`** (Excel's outline; a click opens it, and the next refresh closes it again):
->   - Model Config: Node I, Node J, Shape, Frames into I, Frames into J. Its columns were reordered so that these sit together: Connection I and J are columns H and I now. The group is open when a template's Source reads the framed-into member.
->   - Templates: the advanced ones (Load table at, Load table columns, Max rows, Input cells, Left out cells, Result cells), and where the template is (ID, File, Sheet, Sha256, Beam ends tab), each a group of its own.
->   - Outputs: Sheet, Cell, Label cell, Label, File.
+>   - 2 Beam ends: Node I, Node J, Shape, Frames into I, Frames into J. Its columns were reordered so that these sit together: Connection I and J are columns H and I now. The group is open when a template's Source reads the framed-into member.
+>   - Setup Templates: the advanced ones (Load table at, Load table columns, Max rows, Input cells, Left out cells, Result cells), and where the template is (ID, File, Sheet, Sha256, Beam ends tab), each a group of its own.
+>   - Setup Results: Sheet, Cell, Label cell, Label, File.
 >   - Models: Save the model as, Full path to paste, Folder. Open while `Write models` is Manual.
 >   - A template's tab: the Source, Unit and Template value rows, and the columns of its table that the tool fills. Closed where the set-up tabs are hidden, open where the template is set up in the workbook itself.
 > - **A folded column is a column like any other:** found by its heading, read, checked and kept.
@@ -155,44 +155,69 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **Not opened in Excel.** LibreOffice shows the groups closed and the hidden tabs hidden; the written workbooks pass the Open XML check.
 > - Tests: `tests/TemplateTabs.Tests.ps1`.
 
+> [!info]- The tabs' names, four cell looks, one heading colour (2026-12-08)
+> The fifth part of the cleanup ([[vault/decisions/2026-12-08-calcflow-cleanup|2026-12-08-calcflow-cleanup]]).
+> - **The tabs are named for the work, in its order:**
+>
+>   | Before | Now |
+>   |---|---|
+>   | Connection Lib | `1 Connections` |
+>   | Model Config | `2 Beam ends` |
+>   | Load Cases | `3 Load cases` |
+>   | Templates | `Setup Templates` |
+>   | Outputs | `Setup Results` |
+>   | Sign Maps | `Setup Sign maps` |
+>
+>   Unchanged: Start, a template's tab and its beam-end tab (`T002 ...`), Models, Help, and the tool's own (Template Sheets, Template Cells, Lists). Column headings are unchanged, and so are the tables' names inside the file.
+> - **A workbook saved under the names from before is read as if it had today's** (`ProjectBook.Open`, used by every reader of the engineer's workbook): Check, Run all and Refresh work on it as it is, and the next refresh writes it under the new names with everything typed. Check and Run all say that the names are the old ones and that a refresh brings them over.
+> - **The refresh step is called Refresh** in every note and message of the workbook (it was "Refresh config"); the menu's line for it is "Refresh the workbook".
+> - **Four looks for a cell,** said in the Colours block of the Start tab:
+>   - pale yellow: yours to fill. A key column that is typed (a connection's name on `1 Connections` and on a template's tab, a sign map's name) is yellow too; a key the tool writes (a beam, a load case, a template) stays plain bold;
+>   - orange: still needed. It takes in what waited for a refresh (a connection whose template has no tab yet), since Run all refreshes by itself;
+>   - grey: filled for you, nothing to type;
+>   - red: does not fit.
+> - **One heading colour** (`Palette.OneHeader`, a slate): what a column is for is said by its cells, not by the heading. The four heading colours stay in the tool's other workbooks (the template map, Model_Data.xlsx, the summary), which are not typed in.
+> - **Not opened in Excel.** LibreOffice draws the looks; the written workbooks pass the Open XML check.
+> - Tests: `tests/TemplateTabs.Tests.ps1` (a workbook under the old names), `tests/ProjectBook.Tests.ps1`.
+
 > [!info]- Notes beside the cells, and what stays in view
 > - **Notes (2026-11-25):** selecting a cell shows a note beside it: what the cell is and what is expected in it. Every column of every tab has one, on its heading too, and so have the Start tab's settings and the Source and Unit rows of a schedule tab. A schedule column's note names its template cell and the template's own value. They are the input messages of data validations, as in the pipe-review workbooks: a column with a drop-down carries its note on the drop-down (`cs/Hints.cs`).
-> - **Frozen (2026-11-25):** every tab keeps its heading rows in view, and the leading columns that say what the row is: the template on Templates, the mark on a schedule tab, the beam on Model Config, the case and its title on Load Cases, the member and its end in Model_Data.xlsx. At most four columns, and no wider together than leaves room to scroll.
+> - **Frozen (2026-11-25):** every tab keeps its heading rows in view, and the leading columns that say what the row is: the template on Setup Templates, the mark on a schedule tab, the beam on 2 Beam ends, the case and its title on 3 Load cases, the member and its end in Model_Data.xlsx. At most four columns, and no wider together than leaves room to scroll.
 > - **Excel's limits** for a note (a title of 32 characters, a text of 255, no cell under two validations) are kept by the writer and checked over every workbook the tests write (`XlsxCheck.Validations`).
 
 > [!info]- Colours that follow the choices (2026-11-25)
 > A cell changes colour as things are chosen on the tabs (conditional formats, `cs/Needs.cs`): what `check` says in words, said while the tab is filled in. The Start tab has the legend.
-> - **Still needed** (a stronger yellow than an input cell's own):
->   - Connection Lib: a mark with no template, a template with no mark, a mark with no row yet on its template's tab;
+> - **Still needed** (orange since 2026-12-08; it was a stronger yellow than an input cell's own):
+>   - 1 Connections: a mark with no template, a template with no mark, a mark with no row yet on its template's tab;
 >   - a template's tab: the Unit of a column whose Source is a force or a moment; a value under a table column whose Source is Typed here, in a mark's row; the Connection cell of a row that has values and no mark;
 >   - a tab of beam ends: a blank value in a beam end's row;
->   - Templates: Max rows of a load table; for a table said only on this tab, its columns and the units of the forces it takes;
->   - Outputs: the Use cells of a template a mark uses when none of its results has Use = Y; Expect of a health result in use;
->   - Load Cases: the Use column while no case is in use; Start: the templates folder.
-> - **Not read** (grey): in a mark's row, a column whose Source is the model's or the template's own value; on Templates, the load table cells the tool writes where the template's tab shows the table.
-> - **Refresh config** (orange): a mark whose template has no tab yet; a table column turned to Typed per beam end that the tab of beam ends does not have yet.
-> - **Does not fit** (red): the same mark twice; a mark at a beam end that is not on Connection Lib; a mark on a template's tab that is not one of that template's; a template that is not on the Templates tab.
+>   - Setup Templates: Max rows of a load table; for a table said only on this tab, its columns and the units of the forces it takes;
+>   - Setup Results: the Use cells of a template a mark uses when none of its results has Use = Y; Expect of a health result in use;
+>   - 3 Load cases: the Use column while no case is in use; Start: the templates folder.
+> - **Filled for you** (grey; called "Not read" before 2026-12-08): in a mark's row, a column whose Source is the model's or the template's own value; on Setup Templates, the load table cells the tool writes where the template's tab shows the table.
+> - **Waits for a refresh** (orange, the same look as still needed since 2026-12-08, with no legend line of its own): a mark whose template has no tab yet; a table column turned to Typed per beam end that the tab of beam ends does not have yet.
+> - **Does not fit** (red): the same mark twice; a mark at a beam end that is not on 1 Connections; a mark on a template's tab that is not one of that template's; a template that is not on the Setup Templates tab.
 > - **Not coloured:** a cell typed for a mark and left blank (blank keeps the template's own value, so nothing is missing); Frames into (whether it is needed depends on the template's columns, which a formula cannot follow); a mark used at no beam end.
 > - **How they are written:** each rule is a formula for the first cell of its range. Another tab is reached through `INDIRECT` (a sheet named outright in such a formula is refused by Excel 2007 and kept elsewhere in the file by later versions), no array constant, 255 characters at most; the writer refuses a formula that breaks these, and `XlsxCheck.FormatRules` (in `excel-check` and over every workbook the tests write) reads them back.
 > - **Checked:** LibreOffice calculates every rule's formula, in a finished project (none asks for anything) and in copies with things missing (each fires for the choice it watches), and shows the colours. Not seen in Excel.
 
 > [!info]- A template's ID and short name; one calc per calc sheet (2026-11-30)
-> - **ID and short name.** On Templates each template has an `ID` (`T001`, `T002` ... in the order of the files and their sheets; a template added later takes the next number; a number is never changed or used again) and a `Short name` of the engineer's (it starts as the file's name, with the sheet's where the file has several calc sheets and both fit). The template's name, and so its tab, is both: `T012 Short name`, within Excel's 31 characters. That name is what Connection Lib picks and what Outputs and Template Cells show, each row with its file beside it.
-> - **Renaming.** Edit the Short name and run Refresh config: the tab, its tab of beam ends and every row of Connection Lib and Outputs that names the template are renamed, and what was typed is kept. A template is known again by its file and sheet, so the ID stays with it.
-> - **A workbook from before:** at its next Refresh config every template takes an ID and keeps the name it had as its short name; tabs and rows follow (one note says so).
-> - **Why:** two template files with sheets of the same names gave tabs that differed by a trailing number, and nothing on Outputs said which file a row was about.
-> - **One calc per calc sheet.** A file's calcs come from which sheet reads which, also when a sheet has a load table: two sheets that do not read one another are two templates, each with its own inputs, load table and results. (A file with a load table used to be one calc: each of its tabs listed the results of every sheet, all in use, and carried the other sheets' typed inputs.) A saved workbook's result rows that belong to another calc sheet are taken off at the next Refresh config, with a note. Linking a related sheet by hand is not built.
+> - **ID and short name.** On Setup Templates each template has an `ID` (`T001`, `T002` ... in the order of the files and their sheets; a template added later takes the next number; a number is never changed or used again) and a `Short name` of the engineer's (it starts as the file's name, with the sheet's where the file has several calc sheets and both fit). The template's name, and so its tab, is both: `T012 Short name`, within Excel's 31 characters. That name is what 1 Connections picks and what Setup Results and Template Cells show, each row with its file beside it.
+> - **Renaming.** Edit the Short name and run Refresh: the tab, its tab of beam ends and every row of 1 Connections and Setup Results that names the template are renamed, and what was typed is kept. A template is known again by its file and sheet, so the ID stays with it.
+> - **A workbook from before:** at its next Refresh every template takes an ID and keeps the name it had as its short name; tabs and rows follow (one note says so).
+> - **Why:** two template files with sheets of the same names gave tabs that differed by a trailing number, and nothing on Setup Results said which file a row was about.
+> - **One calc per calc sheet.** A file's calcs come from which sheet reads which, also when a sheet has a load table: two sheets that do not read one another are two templates, each with its own inputs, load table and results. (A file with a load table used to be one calc: each of its tabs listed the results of every sheet, all in use, and carried the other sheets' typed inputs.) A saved workbook's result rows that belong to another calc sheet are taken off at the next Refresh, with a note. Linking a related sheet by hand is not built.
 > - **A sheet named with a space at its end.** Sheet names are held without such spaces and a sheet is found by either name. Before, a load table on such a sheet was read and then lost (Load table at blank, the table's columns not on the tab).
 
 > [!info]- A base plate workbook that writes a STAAD model (the four increments built; the fourth confirmed on a real output 2026-12-03)
 > The decisions and the whole process are in [[vault/decisions/2026-11-30-calcflow-plate-models|2026-11-30-calcflow-plate-models]]. Built so far: such a workbook runs as an ordinary calc (2026-11-30), and the project lists its models and says what waits for each (2026-12-01).
-> - **Its tab is the sheet with the table of forces.** A calc's load table is said on the Templates row, at a cell of the row's own sheet. Where the table sits on a sheet that another sheet of the calc reads (the anchor checks, read by the sheet that sets up the model), that sheet is made the calc's main sheet, and the inputs of the others are carried on its tab. Only where no other calc reads the table's sheet.
-> - **`Makes a model`** on Templates (Y or blank): proposed as Y for a macro workbook with a sheet named for STAAD. Such a template:
+> - **Its tab is the sheet with the table of forces.** A calc's load table is said on the Setup Templates row, at a cell of the row's own sheet. Where the table sits on a sheet that another sheet of the calc reads (the anchor checks, read by the sheet that sets up the model), that sheet is made the calc's main sheet, and the inputs of the others are carried on its tab. Only where no other calc reads the table's sheet.
+> - **`Makes a model`** on Setup Templates (Y or blank): proposed as Y for a macro workbook with a sheet named for STAAD. Such a template:
 >   - has to hold all its load rows in one copy, since the loads of its model are chosen inside the workbook from all of them: more rows than its table holds is refused by `check` (`MODEL_ROWS`), where an ordinary template runs in several fills;
 >   - needs no result with Use = Y, and its filled-in copy is kept all the same (a calc with no check keeps its first copy).
-> - **A workbook saved before** may hold the calc on another of its sheets (a template is known by its file and sheet). At Refresh config that row becomes the calc's row on the sheet with the table: same ID and name, what was typed on its tab kept, its Loads and load table settings taken fresh. Where the calc already has a row and nothing was set up on the other (no mark, no row on its tab), the other is taken off Templates. Both are said as notes.
+> - **A workbook saved before** may hold the calc on another of its sheets (a template is known by its file and sheet). At Refresh that row becomes the calc's row on the sheet with the table: same ID and name, what was typed on its tab kept, its Loads and load table settings taken fresh. Where the calc already has a row and nothing was set up on the other (no mark, no row on its tab), the other is taken off Setup Templates. Both are said as notes.
 > - **Where a model goes:** `FilledInCalcs\<anl name>\STD Models\<template>_<mark>.std`, the name of the mark's filled-in copy. STAAD writes the model's results beside it (`.anl`). The run makes the folder. Writing the `.std` is by hand, the template's macro asking where to save, unless `Write models` is Automatic (the next section).
-> - **The `Models` tab** of the workbook, beside Connection Lib, is there when a template makes a model: a row per mark, with a link to its filled-in copy, the name to save the model under, that name's full path (worked out from where the workbook is, to paste into the macro's save box) and a link to the folder. Written by Refresh config; a mark added since shows at the next one. Nothing on it is read back.
+> - **The `Models` tab** of the workbook, beside 1 Connections, is there when a template makes a model: a row per mark, with a link to its filled-in copy, the name to save the model under, that name's full path (worked out from where the workbook is, to paste into the macro's save box) and a link to the folder. Written by Refresh; a mark added since shows at the next one. Nothing on it is read back.
 > - **What waits is said by every run**, also when no calc is due, and listed on the `Models` tab of the summary (`cs/Models.cs`):
 >   - the `.std`: Missing, Out of date (the calc ran again after the model was written; judged against the time of the calc's last run, not the copy's file time, which opening the copy would change) or Up to date;
 >   - the `.anl`: Missing, Out of date (the model was written again after its analysis) or Up to date;
@@ -223,7 +248,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > [!info]- The plate models written by the tool (Write models, 2026-12-07; never run in Excel)
 > The third increment of [[vault/decisions/2026-12-03-calcflow-run-all|2026-12-03-calcflow-run-all]]. The template is not changed: its own macro is run on the mark's filled-in copy, and the windows it opens are answered.
 > - **Start tab: `Write models`**, Manual to start with, or Automatic. Run calcs and Run all read it and hand it to the run (`-WriteModels`).
-> - **Templates tab: `Model macro`**, beside `Makes a model`: the macro's name, as `Module1.WriteModel` or `WriteModel`. Blank: the one macro that the workbook's buttons call (a drawn button's assigned macro; a command button's `<sheet>.<button>_Click`). Several different ones, or none: that model is not written, and its line says to name the macro here.
+> - **Setup Templates tab: `Model macro`**, beside `Makes a model`: the macro's name, as `Module1.WriteModel` or `WriteModel`. Blank: the one macro that the workbook's buttons call (a drawn button's assigned macro; a command button's `<sheet>.<button>_Click`). Several different ones, or none: that model is not written, and its line says to name the macro here.
 > - **When:** in the run, after the calcs and before STAAD, also when no calc is due. With `Run STAAD` = Automatic as well, a model is written and analysed in the same run.
 > - **Which models:** those whose calc has run and whose `.std` is Missing or Out of date (the calc ran again after the model was written). A model that is up to date is not written again.
 > - **How** (`stages/Write-Models.ps1`, `ModelWrite.ps1`): one model at a time, each in an Excel of its own that is visible, with macros and events on for that Excel only (every other stage keeps them off):
@@ -251,14 +276,14 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > [!info]- What the first plate templates showed (2026-12-01)
 > Four things the engineer's own templates brought out, each changed on their word.
 > - **A label is never read from a hidden row or column.** The search for a cell's label (to its left, else above) and for a result's label used to cross hidden columns and take the first text there. A hidden row or column is now neither read nor counted in how far the search reaches, so the label the engineer sees is found past a run of hidden columns.
->   - **A saved workbook:** the column takes its right name at the next Refresh config and keeps what was typed. A column is known by its cell (Template Cells) where its heading no longer matches; a note says which was renamed.
+>   - **A saved workbook:** the column takes its right name at the next Refresh and keeps what was typed. A column is known by its cell (Template Cells) where its heading no longer matches; a note says which was renamed.
 > - **The results of a table the tool writes are found further along its rows.** The search along the table's first row went on until three columns in a row held no formula, so ratios past the table's typed columns were missed (and every formula on those rows is left to that search). Now a hidden column and a cell with the input fill are no gap, ten other columns in a row end it, and it reaches 60 columns the engineer can see.
 > - **A cell with the input fill that holds a formula is offered, greyed.** It has a column on the template's tab whose Source starts as `Template's own value`: nothing is written and the formula stays.
 >   - Turned to `Typed here`, the mark's value takes the formula's place in the filled-in copy. `check` says so once, as a warning (`INPUT_OVER_FORMULA`, with the formula); a blank cell on the mark's row still keeps the template's own.
 >   - Template Cells holds the cell's formula (column `Formula`), which is how the tool knows such a column. `Input cells` takes such a cell too.
 >   - Not offered: an array's formula; a formula along the rows of a table the tool writes (a result of the row); any of them on a sheet with more than 20 (a table of formulas in the input fill).
 >   - The copy stays sound where the cell is the first of a formula filled down: the cells that pointed at it are given the formula in full.
-> - **A column deleted from a template's tab stays deleted.** A template's line of instructions with a shaded sample cell is read as an input: nothing in the file tells it from one. Delete its column on the tab; Refresh config then lists its cell in `Left out cells` on Templates and does not bring it back. Clearing the cell from that list does.
+> - **A column deleted from a template's tab stays deleted.** A template's line of instructions with a shaded sample cell is read as an input: nothing in the file tells it from one. Delete its column on the tab; Refresh then lists its cell in `Left out cells` on Setup Templates and does not bring it back. Clearing the cell from that list does.
 >   - Only where every heading on the tab is one the tool wrote: a heading that was changed is not a deleted column, and the note says so. (A heading set right by hand, to what the template says for that cell, is the same column: nothing is said.)
 >   - Not for a column of the template's table (its place in the table is fixed; `Template's own value` leaves it alone), nor on a tab of beam ends.
 
@@ -270,26 +295,26 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **Its name on the tab:** the title. With the headings after it (`Title: x (in), y (in)`) where the title also covers other cells to fill (the block is one part of what it names), and for a list of one column. With no title, the headings joined, as before.
 > - **The cell's note says the table's columns,** so the order of the values typed in the cell is still said (as far as a note's 255 characters go).
 > - **Its label is the title too** (2026-12-02, the engineer's word after seeing the first change): Label cell and Label on Template Cells are the title's cell and text, where they were the first column's heading. `check` guards every cell of the block by it. A table with no title keeps its first column's heading.
-> - **A saved workbook:** the column takes its new name at Refresh config and keeps the table typed under it (known by its cell).
-> - **The results of a table the tool writes are found however far along its rows.** The search stopped 60 columns from the table; a sheet of sub-tables side by side has its ratios two hundred columns away. It now ends only after ten columns in a row with no formula (a hidden column and a cell to type are no gap). Every formula column is offered on Outputs; the ones that read as a ratio start with Use = Y.
-> - **Sub-tables with the same headings** (each has a "Ratio") are told apart by the title over the heading (`Breakout: Ratio`), and by the cell only where that still repeats. Rows already on Outputs keep their names.
+> - **A saved workbook:** the column takes its new name at Refresh and keeps the table typed under it (known by its cell).
+> - **The results of a table the tool writes are found however far along its rows.** The search stopped 60 columns from the table; a sheet of sub-tables side by side has its ratios two hundred columns away. It now ends only after ten columns in a row with no formula (a hidden column and a cell to type are no gap). Every formula column is offered on Setup Results; the ones that read as a ratio start with Use = Y.
+> - **Sub-tables with the same headings** (each has a "Ratio") are told apart by the title over the heading (`Breakout: Ratio`), and by the cell only where that still repeats. Rows already on Setup Results keep their names.
 
 > [!info]- The templates' drop-downs on the tabs (2026-12-02)
 > A cell with a drop-down in its template has the same drop-down on the template's tab. Before, only a list typed into the validation itself, and under 250 characters, was carried; a list taken from a range was copied as the text of its reference, and a validation Excel keeps in the sheet's extension block was not matched to its cell.
 > - **The choices are read as values** (`TemplateBook.ListOf`): a list typed into the validation; a range of cells, on the sheet or another one; a defined name that is a range; `INDIRECT` of a text typed in the formula. Blanks and repeats are left out.
 > - **A list worked out from other cells** (`INDIRECT` of a cell, `OFFSET` ...) changes with another input of the same mark, so its column has no drop-down: the cell's note says what the list depends on and gives the choices as the template stands. (The engineer's choice, over offering the list as it stands.)
 > - **Where the drop-down is:** on the rows of the marks, for a column typed per mark; for a column of the template's table, on the template's tab (it counts when its Source is `Typed here`) and on the tab of beam ends.
-> - **How it is written:** typed into the validation where it fits what Excel takes there (255 characters, no comma or quote in a choice). Any other list is a column of the **`Lists` tab**, the last of the workbook, which the validation points at; the same list is written once. The tab is the tool's: written again at every Refresh config, read by nothing but the drop-downs, and only there when a list needs it.
+> - **How it is written:** typed into the validation where it fits what Excel takes there (255 characters, no comma or quote in a choice). Any other list is a column of the **`Lists` tab**, the last of the workbook, which the validation points at; the same list is written once. The tab is the tool's: written again at every Refresh, read by nothing but the drop-downs, and only there when a list needs it.
 > - **Still advisory:** a value not in the list can be typed, and a blank keeps the template's own value.
 > - Template Cells shows the choices in `List`.
 
 > [!info]- A label the template works out (2026-11-30)
 > In some templates the label of a result is itself a formula: the heading over a column of ratios names the failure mode that governs for the section typed. What it reads changes with the inputs, so it can neither name the result nor guard it by its text.
-> - **Guard:** such a label is guarded by its formula, written `formula: IF(...)` in the Label column of Outputs (the words in front keep Excel from taking it for a formula). `check` compares the formula in the template, so a template saved again while it shows another failure mode still passes, and a heading whose formula changed is refused (`GUARD_MOVED`). A label that is typed is guarded by its text, as before. Only results: the label of an input is typed.
+> - **Guard:** such a label is guarded by its formula, written `formula: IF(...)` in the Label column of Setup Results (the words in front keep Excel from taking it for a formula). `check` compares the formula in the template, so a template saved again while it shows another failure mode still passes, and a heading whose formula changed is refused (`GUARD_MOVED`). A label that is typed is guarded by its text, as before. Only results: the label of an input is typed.
 > - **Name:** the result is called by the fixed text over or beside the label (a heading merged over the columns, the row's title), else by its cell (`Result K31`). Two results of one table under one fixed heading are told apart by their cells (`Interaction ratios (C6)`), since two results of one name are read as one check. The summary column is the engineer's to name, in Check.
 > - **Finding results:** a text a formula works out counts as the label of the result beside it, and is never offered as a result itself (unless it says OK / NG). Whether a column of a table is a ratio is still read from the words of its headings, the worked-out one as it was saved included, and it has to hold a number.
-> - **A workbook made before:** Refresh config moves a saved Outputs row to the formula guard and the fixed name, renames its Check where that was still the old name, and says so.
-> - **What the label reads in each calc** is read back with the results: for each result in use whose label is calculated, one more result `Mode at <sheet>!<cell>` (written by `check`, not listed on Outputs). It is in every row of `calcflow\data\results\<calc>__s<step>.csv`; each check of `.checks.csv` has the `Mode` of its governing row; and the summary shows the `Governing Mode` beside the governing check, on Connections and Calcs. Results stay grouped by the template's column, whatever the column reads.
+> - **A workbook made before:** Refresh moves a saved Setup Results row to the formula guard and the fixed name, renames its Check where that was still the old name, and says so.
+> - **What the label reads in each calc** is read back with the results: for each result in use whose label is calculated, one more result `Mode at <sheet>!<cell>` (written by `check`, not listed on Setup Results). It is in every row of `calcflow\data\results\<calc>__s<step>.csv`; each check of `.checks.csv` has the `Mode` of its governing row; and the summary shows the `Governing Mode` beside the governing check, on Connections and Calcs. Results stay grouped by the template's column, whatever the column reads.
 
 > [!info]- Headings, and Excel's rules for a table
 > Every tab's rows are an Excel table, and a schedule tab's headings are the template's own labels. Excel has rules for a table's headings that LibreOffice and the Open XML schema check do not apply. A workbook that breaks one opens in Excel with "Repaired Records: Table from /xl/tables/tableN.xml part (Table)".
@@ -300,7 +325,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **Not seen in Excel here:** the first report came from the production machine, with templates this repo does not hold. A heading over 255 characters is the one way found to make the tool write such a table.
 
 > [!info]- Forces: member end forces, or the support reaction
-> The Templates tab's **Forces** column says what a template is given, per template, from a list of two.
+> The Setup Templates tab's **Forces** column says what a template is given, per template, from a list of two.
 > - **Member end forces** (the start value): the printed end forces of the beam end the mark sits at.
 > - **Support reaction:** the printed reaction at that beam end's joint. It is for an anchorage where more than the column lands on the base (a brace), since the column's own end forces leave the other members out.
 > - **Same axes, same sign map.** The reaction is given in the axes of the beam end the mark sits at (x along the member away from the joint, y the member's local y, z = x cross y) and taken as a force on the member, like an end force. Where a column stands alone on its support the two are the same numbers. On the probe's real `.anl` they agree to the printed digit; at its braced bases the moments agree and the forces differ by the brace.
@@ -310,36 +335,36 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - A blank cell, or a workbook made before the column existed, means Member end forces. `refresh` adds the column.
 
 > [!info]- A template that takes a table of load rows
-> Some templates take a table: one row per beam end and case, with the beam, the node and the case beside the forces. Such a template is **one calc per mark**: the mark's copy lists every beam end that calls the mark on Model Config, and no other.
+> Some templates take a table: one row per beam end and case, with the beam, the node and the case beside the forces. Such a template is **one calc per mark**: the mark's copy lists every beam end that calls the mark on 2 Beam ends, and no other.
 > - **Found by `new` / `refresh`:** a header row with three or more force names (Fx to Mz, with or without a unit) in adjacent columns, over cells that are typed. Forces a template calculates for itself (per bolt, per weld segment) and single labelled inputs (`Fx | value | Fy | value`) are not a load table.
-> - **On the Templates tab:** `Load table at` (its first cell), `Load table columns` in order (Beam, Node, LC, LC title, Fx to Mz, Section, Connection, Mark, or `-` for a column to leave alone), `Max rows`, `Force unit`, `Moment unit`. All of it can be typed or corrected by hand.
-> - **On the template's own tab (2026-11-25):** where the table was found in the template, its columns are shown there and the tab's Source and Unit rows are what `check` reads; the columns and units on Templates repeat them. A table given by hand on Templates (one the tool did not find) is read from Templates, as before. A workbook saved before the tab showed the table gets the columns at its next Refresh config, as its Templates row had them.
+> - **On the Setup Templates tab:** `Load table at` (its first cell), `Load table columns` in order (Beam, Node, LC, LC title, Fx to Mz, Section, Connection, Mark, or `-` for a column to leave alone), `Max rows`, `Force unit`, `Moment unit`. All of it can be typed or corrected by hand.
+> - **On the template's own tab (2026-11-25):** where the table was found in the template, its columns are shown there and the tab's Source and Unit rows are what `check` reads; the columns and units on Setup Templates repeat them. A table given by hand on Setup Templates (one the tool did not find) is read from Setup Templates, as before. A workbook saved before the tab showed the table gets the columns at its next Refresh, as its Setup Templates row had them.
 > - **Rows:** each beam end gives its own rows: every case in use (Loads = All cases), or its own envelope (Loads = Envelope). Rows the table does not need are emptied, so a template's sample rows never stay in a record. More rows than `Max rows` are calculated in several fills of the template.
-> - **Results beside the table:** on Outputs, `Per row` = Y and the first cell of the result's column. Each beam end is reported with the largest of its own rows.
+> - **Results beside the table:** on Setup Results, `Per row` = Y and the first cell of the result's column. Each beam end is reported with the largest of its own rows.
 > - **The schedule tab** of such a template carries the inputs of all its sheets (the table's sheet first, the others as `Sheet: label`).
 > - **An Excel data table** (What-If) is not calculated row by row by LibreOffice: every row gets the same value. A template built on one is refused under the LibreOffice engine and needs Excel.
 
 > [!info]- Input cells, Result cells, and a block typed as one table
-> Harvest guesses a template's inputs: unlocked or validated cells and constants a formula reads. It leaves out a grid of numbers (anchor coordinates, a bolt pattern). Where the guess is not what is wanted, the cells are given by hand on the Templates tab, and `refresh` rebuilds the tab from them:
+> Harvest guesses a template's inputs: unlocked or validated cells and constants a formula reads. It leaves out a grid of numbers (anchor coordinates, a bolt pattern). Where the guess is not what is wanted, the cells are given by hand on the Setup Templates tab, and `refresh` rebuilds the tab from them:
 > - **Input cells:** `B4, B6:B9, Sheet2!C3`. A range is its cells, each a column. A name before `=` names the column (`Edge = B7`); otherwise the label left of the cell, or above it, does. The list replaces what harvest found; start it with the word `also` to add to it instead (`also Anchors = table B37:D44`).
 > - **A block as one table:** `Anchors = table A5:B10`. The block is one column, and a mark's cell holds the whole table: rows separated by `;` (or a line break in the cell), values by `,`, for example `2, 2; 2, 10; 10, 2; 10, 10`. The rows the mark does not give are emptied, so a mark with four anchors in a block of twelve leaves eight empty rows. A table too long or of another width is said by check.
-> - **Result cells:** `E1, E3` or `Uplift = E7`. Each becomes a row of Outputs with Use = Y. A cell harvest reads as a ratio is a dcr; another is a `value` (reported as it is): set its Kind on Outputs where it is a ratio.
-> - A cell that holds a formula is refused as an input. A template sheet harvest gave no tab can be added as a Templates row by hand (Template, File, Sheet, Input cells).
+> - **Result cells:** `E1, E3` or `Uplift = E7`. Each becomes a row of Setup Results with Use = Y. A cell harvest reads as a ratio is a dcr; another is a `value` (reported as it is): set its Kind on Setup Results where it is a ratio.
+> - A cell that holds a formula is refused as an input. A template sheet harvest gave no tab can be added as a Setup Templates row by hand (Template, File, Sheet, Input cells).
 
-> [!info]- Refresh config, and what changed
-> A saved workbook is the engineer's and only Excel writes it, with one exception that is asked for: **Refresh config** (Start, "When needed"; `Refresh config.cmd`; `CalcFlow.ps1 refresh -Workbook`).
-> - **When:** a template was added to the folder or changed; the model has new beams or load cases; Input cells or Result cells were given. `post-process` and `check` say so, as notes, when it is due: a template file the Templates tab does not list, one whose content changed (by its SHA-256), one that is gone; beams and load cases the tabs lack; given cells that are not columns yet.
+> [!info]- Refresh, and what changed
+> A saved workbook is the engineer's and only Excel writes it, with one exception that is asked for: **Refresh** (Start, "When needed"; `Refresh config.cmd`; `CalcFlow.ps1 refresh -Workbook`).
+> - **When:** a template was added to the folder or changed; the model has new beams or load cases; Input cells or Result cells were given. `post-process` and `check` say so, as notes, when it is due: a template file the Setup Templates tab does not list, one whose content changed (by its SHA-256), one that is gone; beams and load cases the tabs lack; given cells that are not columns yet.
 > - **What it does:** the workbook is written again around the model (the last post-process) and the templates folder as they are now, and everything filled in is carried over:
->   - a template is known again by its file and sheet, and keeps its name, its Templates settings and its schedule tab;
+>   - a template is known again by its file and sheet, and keeps its name, its Setup Templates settings and its schedule tab;
 >   - a schedule column is known by its heading: its Source, its Unit and every mark's value follow it, also when the template's cell moved;
 >   - a beam by its number (its connections, Frames into, comment), a load case by its number (Use, Basis), a result by its template, sheet and cell;
->   - Connection Lib, Sign Maps and the settings as they are; a column of the engineer's own on a tab stays.
+>   - 1 Connections, Setup Sign maps and the settings as they are; a column of the engineer's own on a tab stays.
 > - **What it says:** each new template, beam and load case; a beam that is no longer in the model (with the connections it had); a schedule column the template no longer has (kept at the end of the tab with its values, to be moved by hand); a template whose file is gone (its tab is kept as it was); a tab that is not one of CalcFlow's (not carried over).
 > - **Nothing is lost:** the workbook as it was is kept beside it, `CalcFlow (before refresh <date>).xlsx`.
 > - **Excel must have closed the workbook.** The step is started from inside it, so it waits: "save it and close it now", then it refreshes and opens the workbook again. `-NoWait` refuses instead.
 
 > [!info]- Check and Run calcs
-> - **`check -Workbook <CalcFlow.xlsx>`** (the Check link) reads the saved tabs and the current model, and lists what to fix by tab, in plain words: a mark with no row on its template's tab, a force column with no unit, a connection that is not on Connection Lib, a heading that was changed, a beam that is not in the model.
+> - **`check -Workbook <CalcFlow.xlsx>`** (the Check link) reads the saved tabs and the current model, and lists what to fix by tab, in plain words: a mark with no row on its template's tab, a force column with no unit, a connection that is not on 1 Connections, a heading that was changed, a beam that is not in the model.
 > - The tabs are expanded into the calc library's eight tables as text and a register, under `<workbook folder>\calcflow\generated\` (both generated; the planner, the run and the summary take them as before):
 >   - a mark is a Type with one step on its template;
 >   - a typed column is an optional `param:` input, and a typed cell a Params row of its mark;
@@ -360,8 +385,8 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 >   2. **What it prints,** read from the `.std` after its analysis command: member forces in the members' own axes, and support reactions when a template some mark uses takes them (`PRINT ANALYSIS RESULTS` counts as both). What is missing stops the run before STAAD, with the row to add on the frame workbook's `STAAD run` sheet (Action `PRINT`, Text `PRINT MEMBER FORCES ALL` or `PRINT SUPPORT REACTIONS`). The frame runner writes these prints itself only for a workbook with no rows on that sheet.
 >   3. **STAAD,** when `<base>.anl` is missing or older than the `.std`: the engine command of the plate models, with the Start tab's `STAAD program` and `STAAD options`. Results that are there are read for how they ended; results with an error stop the run.
 >   4. **The results read** (`post-process -NoOpen`), when the `.anl` is not the one read last (its SHA-256 against the package's).
->   5. **Refresh config** (`refresh -NoOpen`), when the model or the templates differ from the workbook (what `post-process` and `check` say as notes). What a refresh did not settle is remembered (`calcflow\data\flow-left.txt`), so the same notes do not start a refresh on every run.
->   6. **The stop for the engineer:** while no beam end has a connection on Model Config, the run ends there (exit code 0), says what to fill in, and opens the workbook.
+>   5. **Refresh** (`refresh -NoOpen`), when the model or the templates differ from the workbook (what `post-process` and `check` say as notes). What a refresh did not settle is remembered (`calcflow\data\flow-left.txt`), so the same notes do not start a refresh on every run.
+>   6. **The stop for the engineer:** while no beam end has a connection on 2 Beam ends, the run ends there (exit code 0), says what to fill in, and opens the workbook.
 >   7. **Check and Run calcs** (`calcs`), with the models' STAAD and the summary as before.
 > - **What stops it** (exit code 1): the frame runner refusing the model; missing prints; STAAD not found, not ending, writing no results, or ending with errors; the reader's errors; things to fix in the workbook.
 > - **STAAD's engine** is the Start tab's `STAAD program`; blank, the environment variable `PLUTO_STAAD` (the frame workbook's own Run STAAD launcher reads it, [[vault/arms/staad-run|staad-run]]); else where STAAD installs. The same holds for the plate models now.
@@ -372,13 +397,13 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **Not built yet:** the plate model's `.std` written through the template's macro.
 
 > [!info]- The master workbook and Setup.cmd: a project set up from what every project shares (2026-12-07)
-> Increment 2 of [[vault/decisions/2026-12-03-calcflow-run-all|2026-12-03-calcflow-run-all]]. What does not depend on a model (the Templates and Outputs tabs, the connection marks and their inputs, the settings) is set up once, in a master, and each project starts as a copy of it.
+> Increment 2 of [[vault/decisions/2026-12-03-calcflow-run-all|2026-12-03-calcflow-run-all]]. What does not depend on a model (the Setup Templates and Setup Results tabs, the connection marks and their inputs, the settings) is set up once, in a master, and each project starts as a copy of it.
 > - **`CalcFlow.ps1 master -Out <central folder> -Templates <templates folder>`**, typed once: writes the master, a `CalcFlow.xlsx` with no model, its launchers, and **`Setup.cmd`** beside it. `Setup.cmd` holds the paths of the tool, the master and the templates folder.
->   - The master is kept current by its own Refresh config (a workbook with no model refreshes: its template tabs follow the templates folder, what is typed is kept).
+>   - The master is kept current by its own Refresh (a workbook with no model refreshes: its template tabs follow the templates folder, what is typed is kept).
 >   - Run on a master that is there, `master` keeps it and writes `Setup.cmd` and the launchers again (a repo that moved).
 > - **A master from a project's workbook: `master -Out <central folder> -From <a project's CalcFlow.xlsx>`** (the engineer, 2026-12-07: what is already set up in a project should not be typed again). The master is that workbook as it was last saved, **without its model** (`EngineerWorkbook.MasterFrom`; `ProjectBook.Sheets` with `withoutModel`):
->   - **carried:** the Templates, Template Cells and Outputs tabs, the marks on Connection Lib and their rows on the template tabs, the sign maps, the settings;
->   - **left behind, and said:** the beams of Model Config with the connection at each end, the values typed per beam end, the load cases. They are kept by beam and case number, so they would land on the same-numbered beams of another model. For that reason a project's workbook is never to be copied in as the master by hand;
+>   - **carried:** the Setup Templates, Template Cells and Setup Results tabs, the marks on 1 Connections and their rows on the template tabs, the sign maps, the settings;
+>   - **left behind, and said:** the beams of 2 Beam ends with the connection at each end, the values typed per beam end, the load cases. They are kept by beam and case number, so they would land on the same-numbered beams of another model. For that reason a project's workbook is never to be copied in as the master by hand;
 >   - **cleared:** `Frame workbook` and `Anl file`;
 >   - the templates folder and the input fill are the project's unless `-Templates` gives another; the templates are read again where the folder is there, as in a refresh;
 >   - the project's workbook is not changed, and a master that is there is not written over.
@@ -393,12 +418,12 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 >   2. **`CalcFlow.xlsx`.** Written from the master as it is saved at that moment (read also while Excel has it open), with `Frame workbook` typed in on Start (`EngineerWorkbook.CopyFromMaster`). The master is not changed, and **later changes to it do not reach the project**. **Since 2026-12-08 it is written the way a refresh writes a workbook** (through `ProjectBook.Sheets`, the templates folder not read), not copied byte for byte, so that the one rule for the template tabs applies from the start: they are hidden, none being in use yet. Every tab and cell of the master comes across, with its drop-downs and cell notes (tested cell for cell). What a refresh does not keep is left behind at Setup, where it used to go at the first Run all: a column width changed by hand, and a tab that is not CalcFlow's, which is said. A `CalcFlow.xlsx` that is there is kept; if its `Frame workbook` is blank, Setup says what to type.
 >   3. **The launcher:** `CalcFlow.cmd`, the menu (2026-12-08; six launchers before, and the frame workbook's five). The frame workbook Setup writes gets none of its own: its Start sheet's link opens the menu. One brought into the folder keeps what it came with.
 >   4. **What to do next,** in three lines: finish the model in the frame workbook, Run all, choose the connections.
-> - **Then Run all** does the rest: the first run reads the model, refreshes the workbook (Model Config and Load Cases filled from the model, the master's marks kept) and stops for the connections at the beam ends.
+> - **Then Run all** does the rest: the first run reads the model, refreshes the workbook (2 Beam ends and 3 Load cases filled from the model, the master's marks kept) and stops for the connections at the beam ends.
 > - **A project from a master runs to the end (2026-12-07).** A master lists a template's inputs as any workbook does: `Typed here`, or `Typed per beam end`; no Source starts differently in a master (the engineer's word). What is typed per mark comes with the master. What is typed per beam end waits for the project's model:
->   - once a mark is chosen at beam ends on Model Config, **Run all's own refresh lists those beam ends** on the template's tab of beam ends. Before this, the run stopped at Check, which said to run Refresh config by hand, and the next run stopped there again;
+>   - once a mark is chosen at beam ends on 2 Beam ends, **Run all's own refresh lists those beam ends** on the template's tab of beam ends. Before this, the run stopped at Check, which said to run Refresh by hand, and the next run stopped there again;
 >   - the run then **waits once** for their rows (exit code 0, the tab and the columns named): no calc is run on rows nobody could fill in yet;
 >   - the next run goes on with what is there. A cell left blank leaves the template's cell empty, and Check says so, as before.
->   - The refresh also runs by itself for the other things Check answers with "run Refresh config": a mark whose template has no tab yet, and a column typed per beam end that the tab of beam ends does not hold (`ProjectBook.Drift`; `ProjectBook.BlankEndCells` for what the refresh listed).
+>   - The refresh also runs by itself for the other things Check answers with "run Refresh": a mark whose template has no tab yet, and a column typed per beam end that the tab of beam ends does not hold (`ProjectBook.Drift`; `ProjectBook.BlankEndCells` for what the refresh listed).
 > - **With no master** (`setup -Out <folder> -Templates <folder>`): the workbook is made from the templates folder, as `new` makes it, with `Frame workbook` set.
 > - **Refused, with what to do:** Setup run in the master's own folder; a master that is not there any more; neither a master nor a templates folder given.
 > - **The folder is tried first (2026-12-07).** `master`, `setup` and `new` make a small file in their output folder and remove it, before the templates or the model are read (`SharedFile.CannotWriteIn`, as a workbook's own temp file is made). A folder the system will not let the tool write in stops the run there, with exit code 2:
@@ -410,12 +435,12 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **Tested** (`tests/Setup.Tests.ps1`, in a temporary folder outside the repo): the master and its `Setup.cmd`; a refresh of a workbook with no model; a folder with the project's `.std` (the workbook written from it, the model untouched through Run all); a folder with neither, and one with two models; a folder with its frame workbook and no launchers; the marks of the master through the project's first model with Run all; two frame workbooks; no master; a master made from a project's workbook, and a project from it on a model with the same beam numbers (no beam end gets a connection). **Not run** in Windows PowerShell 5.1 or from a real `Setup.cmd`: the `.cmd` itself is only read back as text here.
 
 > [!info]- A bar for each long step (2026-12-01)
-> Refresh config and Run calcs said nothing while they worked through a library of templates. Each long step now has a bar in the look of the `.anl` reader's: a title, then one line written again in place, and the time it took.
+> Refresh and Run calcs said nothing while they worked through a library of templates. Each long step now has a bar in the look of the `.anl` reader's: a title, then one line written again in place, and the time it took.
 > ```
 > Reading the templates
 > [##########------------------------------] 34/133 (25.6%) ETA:0:42  <the file being read>
 > ```
-> - **The steps:** `new` and Refresh config: Reading the templates, Setting up the tabs, Writing the workbook. Check and Run calcs: Checking the template files, Reading the workbook's tabs, Planning the calcs; then Running the calcs.
+> - **The steps:** `new` and Refresh: Reading the templates, Setting up the tabs, Writing the workbook. Check and Run calcs: Checking the template files, Reading the workbook's tabs, Planning the calcs; then Running the calcs.
 > - **Running the calcs** counts the workbooks read back. While Excel calculates a batch the bar follows it a workbook at a time (the stage's heartbeat already says which one it is on); LibreOffice calculates a batch in one call, so there the bar moves a batch at a time.
 > - **The line of each calc stays**, printed above the bar.
 > - **Only on a console.** Where the output goes to a file or another program, nothing of a bar is printed and every line is as before. `CALCFLOW_PROGRESS=0` turns the bars off, `1` on whatever the output is.
@@ -438,7 +463,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > | Reactions | Node, LC, Fx to Mz: the support reactions as STAAD printed them, in the global axes (when the file prints them) |
 > | Reaction Extremes | per support: the largest and smallest of each reaction component. These do not act together |
 > | Member Ends | one row per member end at a joint: Role, Section, the member it runs through |
-> | Load Cases | LC, Kind, Method, Load Type, Title, Factors, Forces printed |
+> | 3 Load cases | LC, Kind, Method, Load Type, Title, Factors, Forces printed |
 > | All End Forces | Member, End (I / J), Node, LC, Fx to Mz as STAAD printed them, in the member's local axes |
 > | Enveloped End Forces | per member end and component: the case of the largest and of the smallest value, with the forces that act with it (12 rows an end) |
 > | End Force Extremes | per member end: the largest and smallest of each component on one row. These do not act together |

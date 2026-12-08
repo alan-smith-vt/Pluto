@@ -96,7 +96,7 @@ Test 'with bars on, new draws one for reading the templates, setting up the tabs
         Assert-True (@($o | Where-Object { $_ -like 'learned *1 template workbook*' }).Count -eq 1) 'the lines of the command stay whole, each on its own line'
         if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: calcs is skipped)' -ForegroundColor DarkGray; return }
         $tmp = $wb + '.tmp'
-        Save-Cells $wb $tmp @(@('Connection Lib', 'A3', 'TC-1'), @('Connection Lib', 'B3', 'T001 Tie-Check'), @('Model Config', 'H4', 'TC-1'), @('T001 Tie-Check', 'A6', 'TC-1'))
+        Save-Cells $wb $tmp @(@('1 Connections', 'A3', 'TC-1'), @('1 Connections', 'B3', 'T001 Tie-Check'), @('2 Beam ends', 'H4', 'TC-1'), @('T001 Tie-Check', 'A6', 'TC-1'))
         Move-Item -LiteralPath $tmp -Destination $wb -Force
         $o = Invoke-CfCli calcs -Workbook $wb -Engine libreoffice
         Assert-Equal $LASTEXITCODE 0 ($o -join "`n")

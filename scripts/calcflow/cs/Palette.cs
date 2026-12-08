@@ -24,13 +24,33 @@ namespace CalcFlow
         public const string MidYellow = "FFFFE699", MidGreen = "FFA9D08E", MidBlue = "FF9BC2E6", MidOrange = "FFF4B183";
         // the looks of a status or a check: fill, text
         public static readonly string[] Good = { "FFC6EFCE", "FF006100" }, Bad = { "FFFFC7CE", "FF9C0006" }, Caution = { "FFFFEB9C", "FF7F6000" },
-            Redo = { "FFFFE0B2", "FF7F3F00" }, DataIssue = { "FFE4DFEC", "FF5B2C6F" }, Muted = { "FFEDEDED", "FF7F7F7F" };
-        // the looks a cell takes from what is chosen elsewhere in the workbook (conditional formats): Need = still to be
-        // filled in (a stronger yellow than an input cell's own); Muted = not read as things are chosen; Redo = waits
-        // for Refresh config; Bad = does not fit
-        public static readonly string[] Need = { "FFFFD966", "FF7F6000" };
+            DataIssue = { "FFE4DFEC", "FF5B2C6F" }, Muted = { "FFEDEDED", "FF7F7F7F" };
+        // The looks a cell of the engineer's workbook takes from what is chosen elsewhere in it (conditional formats).
+        // Four, with an input cell's own pale yellow (2026-12-08): yours to fill; Need = still needed (orange); Muted =
+        // filled for you, nothing to type; Bad = does not fit. Redo, a cell that waits for a refresh, looks as Need
+        // does: Run all refreshes by itself, so it is one more thing still needed.
+        public static readonly string[] Need = { "FFF8CBAD", "FF7F3F00" };
+        public static readonly string[] Redo = Need;
+        // the one colour of a heading in the engineer's workbook (OneHeader): what a column is for is said by its cells
+        public const string Slate = "FF2F3B4A";
         public const string DarkRed = "FF9C0006";
         public const string TableStyle = "TableStyleMedium1";
+
+        // Every heading of a tab in the one colour: a heading is a bold white cell on one of the fills Header gives.
+        // For the engineer's workbook, where the cells say what a column is (yellow: yours; grey: filled for you).
+        public static void OneHeader(XOutSheet sheet)
+        {
+            foreach (object[] row in sheet.Rows)
+            {
+                if (row == null) continue;
+                foreach (object o in row)
+                {
+                    var c = o as XCell;
+                    if (c == null || c.Style == null || !c.Style.Bold || c.Style.Color != White) continue;
+                    if (c.Style.Fill == Navy || c.Style.Fill == Gold || c.Style.Fill == Teal || c.Style.Fill == Charcoal) c.Style.Fill = Slate;
+                }
+            }
+        }
 
         public static XStyle Header(ColumnKind k)
         {
@@ -50,6 +70,29 @@ namespace CalcFlow
                 case ColumnKind.Input: s.Fill = PaleYellow; s.Border = true; return s;
                 case ColumnKind.Reference: s.Color = GreyText; return s;
                 default: return null;
+            }
+        }
+
+        // The cells of a key column the engineer types (a connection's name, a sign map's): bold as a key is, and
+        // yellow as every cell that is theirs to fill. A key the tool writes (a beam, a load case) stays plain bold.
+        public static XStyle TypedKey()
+        {
+            var s = new XStyle();
+            s.Bold = true; s.Fill = PaleYellow; s.Border = true;
+            return s;
+        }
+
+        // every cell of one column from a row on takes the typed key's look (a tab written by WorkbookTables.Sheet has
+        // its rows from index 2)
+        public static void TypedKeyColumn(XOutSheet sheet, int col, int firstRow)
+        {
+            for (int r = firstRow; r < sheet.Rows.Count; r++)
+            {
+                object[] row = sheet.Rows[r];
+                if (row == null || col >= row.Length) continue;
+                var c = row[col] as XCell;
+                if (c != null) c.Style = TypedKey();
+                else row[col] = new XCell(row[col], TypedKey());
             }
         }
 

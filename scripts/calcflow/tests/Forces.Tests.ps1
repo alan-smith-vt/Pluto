@@ -1,4 +1,4 @@
-# Forces.Tests.ps1 -- what a template's forces are (the Templates tab's Forces column): the member end's own forces, or
+# Forces.Tests.ps1 -- what a template's forces are (the Setup Templates tab's Forces column): the member end's own forces, or
 # the support reaction at the member end's joint, given in that end's axes so that one sign map serves both. The
 # axes are checked on the probe's real .anl (a column alone on its support: its end forces are the reaction), then
 # the choice is taken through "check" on the fixture project, whose joint 1 holds a column and a brace.
@@ -50,33 +50,33 @@ $newExit = $LASTEXITCODE
 $wbPath = Join-Path $proj 'CalcFlow.xlsx'
 $plate = 'T001 Base_Plate_Anchorage'      # the workbook's one calc: its Calc sheet, with the inputs of the sheets Calc works with
 $b = [CalcFlow.Xlsx]::Read($wbPath)
-$fcol = Get-Col $b 'Templates' 'Forces' 2
-$prow = @(2..40 | Where-Object { $b.Sheet('Templates').Text($_, 0) -eq $plate })[0] + 1
+$fcol = Get-Col $b 'Setup Templates' 'Forces' 2
+$prow = @(2..40 | Where-Object { $b.Sheet('Setup Templates').Text($_, 0) -eq $plate })[0] + 1
 
-Test 'the Templates tab asks what the forces are: a list of two, the member end forces unless changed' {
+Test 'the Setup Templates tab asks what the forces are: a list of two, the member end forces unless changed' {
     Assert-Equal $newExit 0 ($o -join "`n")
     $t = @($b.TableRows('tblConfigTemplates'))
     Assert-Equal (@($t | ForEach-Object { $_['Forces'] } | Sort-Object -Unique) -join '|') 'Member end forces'
     $h = [CalcFlow.Harvest]::Run([string[]]@(Get-ChildItem -LiteralPath $templates -Filter '*.xlsx' | ForEach-Object { $_.FullName }), $templates)
-    $tt = @([CalcFlow.ProjectBook]::Sheets($null, $h) | Where-Object { $_.Name -eq 'Templates' })[0]
+    $tt = @([CalcFlow.ProjectBook]::Sheets($null, $h) | Where-Object { $_.Name -eq 'Setup Templates' })[0]
     $v = @($tt.Validations | Where-Object { $_.Sqref -like "${fcol}3:*" })
     Assert-Equal "$($v.Count) $($v[0].List)" '1 "Member end forces,Support reaction"'
 }
 
 # what the engineer fills in: one base plate mark at joint 1 (beam 1, end I) and at joint 4 (beam 3, end J)
 $cells = New-Object System.Collections.Generic.List[object]
-$cells.Add(@('Connection Lib', 'A3', 'BP-A')); $cells.Add(@('Connection Lib', 'B3', $plate))
+$cells.Add(@('1 Connections', 'A3', 'BP-A')); $cells.Add(@('1 Connections', 'B3', $plate))
 foreach ($f in 'Fx', 'Fy', 'Fz') { $cells.Add(@($plate, ((Get-Col $b $plate $f 5) + '3'), 'kip')) }
 foreach ($f in 'Mx', 'My', 'Mz') { $cells.Add(@($plate, ((Get-Col $b $plate $f 5) + '3'), 'kip-ft')) }
 $cells.Add(@($plate, 'A6', 'BP-A'))
-$cells.Add(@('Model Config', 'H3', 'BP-A')); $cells.Add(@('Model Config', 'I5', 'BP-A'))
-$cells.Add(@('Templates', "$fcol$prow", 'Support reaction'))
+$cells.Add(@('2 Beam ends', 'H3', 'BP-A')); $cells.Add(@('2 Beam ends', 'I5', 'BP-A'))
+$cells.Add(@('Setup Templates', "$fcol$prow", 'Support reaction'))
 $allCases = Join-Path $proj 'CalcFlow-all-cases.xlsx'
 Save-Cells $wbPath $allCases $cells.ToArray()
 # the fixture prints its reactions for cases 1 and 2 only, and a new workbook uses the combinations (3, 101, 102)
 foreach ($lc in '1', '2', '3', '101', '102') {
     $use = 'N'; if ($lc -in '1', '2') { $use = 'Y' }
-    $cells.Add(@('Load Cases', ('D' + (@(2..40 | Where-Object { $b.Sheet('Load Cases').Text($_, 0) -eq $lc })[0] + 1)), $use))
+    $cells.Add(@('3 Load cases', ('D' + (@(2..40 | Where-Object { $b.Sheet('3 Load cases').Text($_, 0) -eq $lc })[0] + 1)), $use))
 }
 $filled = Join-Path $proj 'CalcFlow-filled.xlsx'
 Save-Cells $wbPath $filled $cells.ToArray()
@@ -109,7 +109,7 @@ Test 'Support reaction: the calc takes the reaction at its joint, in the axes of
 
 Test 'Member end forces (the default) is unchanged: the same mark takes the column end' {
     $ends = Join-Path $proj 'CalcFlow-ends.xlsx'
-    Save-Cells $filled $ends @(, @('Templates', "$fcol$prow", 'Member end forces'))
+    Save-Cells $filled $ends @(, @('Setup Templates', "$fcol$prow", 'Member end forces'))
     $o = Invoke-CfCli check -Workbook $ends
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     $d = & $demands 'J1-M1A'
@@ -118,7 +118,7 @@ Test 'Member end forces (the default) is unchanged: the same mark takes the colu
     Assert-Equal @([CalcFlow.Csv]::ReadTable((Join-Path $proj 'calcflow/generated/library/text/steps.csv')))[0]['Slot'] 'this'
     # a blank cell, as in a workbook made before the column existed, is the same
     $blank = Join-Path $proj 'CalcFlow-blank.xlsx'
-    Save-Cells $filled $blank @(, @('Templates', "$fcol$prow", ''))
+    Save-Cells $filled $blank @(, @('Setup Templates', "$fcol$prow", ''))
     $o = Invoke-CfCli check -Workbook $blank
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-Equal (& $six (& $demands 'J1-M1A')[0]) '9.5 0.85 0.05 0.24 3.6 34.8'
@@ -130,15 +130,15 @@ Test 'Support reaction is refused with the reason: a case with no printed reacti
     Assert-Match ($o -join "`n") 'joint 1 has no printed support reaction for case\(s\) 3, 101, 102: print the reactions under the same LOAD LIST as the member forces'
     # beam 2 runs from joint 2 to joint 3: neither is a support
     $beam = Join-Path $proj 'CalcFlow-beam.xlsx'
-    Save-Cells $filled $beam @(, @('Model Config', 'H4', 'BP-A'))
+    Save-Cells $filled $beam @(, @('2 Beam ends', 'H4', 'BP-A'))
     $o = Invoke-CfCli check -Workbook $beam
     Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
     Assert-Match ($o -join "`n") "$([regex]::Escape($plate)) takes the support reaction, but joint 2 \(member 2 end A\) is not a support"
     $word = Join-Path $proj 'CalcFlow-word.xlsx'
-    Save-Cells $filled $word @(, @('Templates', "$fcol$prow", 'Reactions'))
+    Save-Cells $filled $word @(, @('Setup Templates', "$fcol$prow", 'Reactions'))
     $o = Invoke-CfCli check -Workbook $word
     Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
-    Assert-Match ($o -join "`n") "\[fix  \] Templates: template $([regex]::Escape($plate)): Forces is 'Member end forces' or 'Support reaction' \(got 'Reactions'\)"
+    Assert-Match ($o -join "`n") "\[fix  \] Setup Templates: template $([regex]::Escape($plate)): Forces is 'Member end forces' or 'Support reaction' \(got 'Reactions'\)"
 }
 
 Test 'refresh keeps the choice' {

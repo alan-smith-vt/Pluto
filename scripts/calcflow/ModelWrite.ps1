@@ -8,7 +8,7 @@
 #   Invoke-CfMacroWrite   the writer of the stage: an Excel of its own, visible, with macros on for this run only; the
 #                         filled-in copy opened read-only; the template's macro run; the windows it opens answered by
 #                         CalcFlow.MacroWatcher (cs\Win32.cs); the copy closed without saving. Windows and Excel only.
-#   Select-CfModelMacro   which macro: the one named on the Templates tab (Model macro), else the one macro that the
+#   Select-CfModelMacro   which macro: the one named on the Setup Templates tab (Model macro), else the one macro that the
 #                         workbook's buttons call.
 # The template is never changed: its macro runs as it is, on the copy.
 
@@ -111,15 +111,15 @@ function Select-CfModelMacro {
         $hit = @($found | Where-Object { $_.Name -eq $want -or $_.Name -like "*.$want" })
         $sheet = ''
         if ($hit.Count -gt 0) { $sheet = $hit[0].Sheet }
-        return [pscustomobject]@{ Name = $want; Sheet = $sheet; Why = "'Model macro' on the Templates tab" }
+        return [pscustomobject]@{ Name = $want; Sheet = $sheet; Why = "'Model macro' on the Setup Templates tab" }
     }
     $names = @($found | ForEach-Object { $_.Name } | Sort-Object -Unique)
     if ($names.Count -eq 1) {
         $one = @($found | Where-Object { $_.Name -eq $names[0] })[0]
         return [pscustomobject]@{ Name = $one.Name; Sheet = $one.Sheet; Why = $one.What }
     }
-    if ($names.Count -eq 0) { throw ("no button with a macro was found in {0}: give the macro's name as 'Model macro' on the Templates tab" -f [string]$Workbook.Name) }
-    throw ("{0} macros are on buttons of {1}: {2}. Give the one that writes the model as 'Model macro' on the Templates tab." -f $names.Count, [string]$Workbook.Name, ($names -join ', '))
+    if ($names.Count -eq 0) { throw ("no button with a macro was found in {0}: give the macro's name as 'Model macro' on the Setup Templates tab" -f [string]$Workbook.Name) }
+    throw ("{0} macros are on buttons of {1}: {2}. Give the one that writes the model as 'Model macro' on the Setup Templates tab." -f $names.Count, [string]$Workbook.Name, ($names -join ', '))
 }
 
 function Invoke-CfMacroWrite {

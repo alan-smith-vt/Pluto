@@ -121,9 +121,9 @@ Test 'the frame workbook''s outputs go where its own launcher writes them: its n
 Test 'what a refresh did not settle is kept, so the same notes do not start another; nothing left clears it' {
     $p = Join-Path $dir 'left'
     Assert-Equal ([CalcFlow.Flow]::Left($p)).Count 0
-    [CalcFlow.Flow]::Leave($p, [string[]]@('template A is on the Templates tab but not in the templates folder', ' '))
+    [CalcFlow.Flow]::Leave($p, [string[]]@('template A is on the Setup Templates tab but not in the templates folder', ' '))
     $l = [CalcFlow.Flow]::Left($p)
-    Assert-Equal "$($l.Count)|$($l.Contains('template A is on the Templates tab but not in the templates folder'))" '1|True'
+    Assert-Equal "$($l.Count)|$($l.Contains('template A is on the Setup Templates tab but not in the templates folder'))" '1|True'
     [CalcFlow.Flow]::Leave($p, $null)
     Assert-Equal ([CalcFlow.Flow]::Left($p)).Count 0
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $p 'calcflow/data/flow-left.txt')))
@@ -205,7 +205,7 @@ Test 'the first run writes the .std from the frame workbook, runs STAAD, reads t
     Assert-Equal (& $said $o 'all      STAAD: analysing rack.std (it has no results yet):*') 1 ($o -join "`n")
     Assert-Equal (& $said $o '  STAAD ended normally, 0 errors, * warning* s)') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'all      the results: reading rack.anl (no results have been read for this workbook yet)') 1 ($o -join "`n")
-    Assert-Equal (& $said $o 'all      the workbook: Refresh config (* thing(s) changed since it was set up)') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      the workbook: Refresh (* thing(s) changed since it was set up)') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'all      waits for you: no beam end has a connection yet.') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'all      the calcs:*') 0 'no calc is run while no beam end has a connection'
     # no summary is written in the middle of the process (one file, written once, with the calcs): the stop says where
@@ -217,13 +217,13 @@ Test 'the first run writes the .std from the frame workbook, runs STAAD, reads t
     Assert-Equal @(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/backups') -Filter 'CalcFlow (before refresh *).xlsx').Count 1 'the workbook as it was is kept, in calcflow\backups'
     Assert-Equal @(Get-ChildItem -LiteralPath $proj -Filter 'CalcFlow (before refresh *).xlsx').Count 0 'and not in the project''s folder'
     $beams = @([CalcFlow.Xlsx]::Read($wb).TableRows('tblModelConfig') | Where-Object { $_['Beam ID'] })
-    Assert-True ($beams.Count -gt 0) 'Model Config lists the model''s beams'
+    Assert-True ($beams.Count -gt 0) '2 Beam ends lists the model''s beams'
     Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings($wb)['Frame workbook']) 'rack.xlsx' 'the refresh keeps the setting'
 }
 
 Test 'the second run, with a connection chosen, brings its template''s tab up, does none of the other steps that are done and runs the calcs; a third finds nothing due' {
     if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
-    Set-Cells $wb @(@('Connection Lib', 'A3', 'TC-1'), @('Connection Lib', 'B3', 'T001 Tie-Check'), @('Model Config', 'H4', 'TC-1'), @('T001 Tie-Check', 'A6', 'TC-1'))
+    Set-Cells $wb @(@('1 Connections', 'A3', 'TC-1'), @('1 Connections', 'B3', 'T001 Tie-Check'), @('2 Beam ends', 'H4', 'TC-1'), @('T001 Tie-Check', 'A6', 'TC-1'))
     $t0 = [IO.File]::GetLastWriteTimeUtc($std)
     $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
@@ -231,7 +231,7 @@ Test 'the second run, with a connection chosen, brings its template''s tab up, d
     Assert-Equal (& $said $o 'all      STAAD: rack.std has its results, not older than it (ended normally,*') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'all      the results: rack.anl is the one read last, unchanged') 1 ($o -join "`n")
     # (the template's tab was in the workbook, hidden: the run's own refresh shows it)
-    Assert-Equal (& $said $o 'all      the workbook: Refresh config (1 thing(s) changed since it was set up)') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      the workbook: Refresh (1 thing(s) changed since it was set up)') 1 ($o -join "`n")
     Assert-Equal (& $said $o '*tab T001 Tie-Check is hidden, and connection TC-1 is chosen at a beam end') 1 ($o -join "`n")
     Assert-True (-not [CalcFlow.Xlsx]::Read($wb).Sheet('T001 Tie-Check').Hidden) 'the tab is shown'
     Assert-Equal (& $said $o 'all      the calcs: Check, then Run calcs (1 beam end(s) have a connection)') 1 ($o -join "`n")

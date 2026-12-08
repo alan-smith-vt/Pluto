@@ -1,10 +1,10 @@
 // Needs.cs -- what a cell of the engineer's workbook still needs, shown as the choices are made: conditional formats
 // over the tabs of CalcFlow.xlsx, each a formula on what other cells hold (a column's Source, a mark's template, a
-// result's Use ...). Four looks, said on the Start tab (Legend):
-//   Need   still to be filled in, because of a choice made elsewhere      a stronger yellow than an input cell's own
-//   Muted  not read as things are chosen: nothing to type here            grey
-//   Redo   waits for Refresh config                                       orange
-//   Bad    does not fit (a mark that is not on Connection Lib, the same mark twice)   red
+// result's Use ...). With an input cell's own pale yellow (yours to fill), four looks, said on the Start tab (Legend):
+//   Need   still needed, because of a choice made elsewhere               orange
+//   Redo   waits for a refresh, which Run all does: looks as Need does    orange
+//   Muted  filled for you: nothing to type here                           grey
+//   Bad    does not fit (a mark that is not on 1 Connections, the same mark twice)   red
 // Every rule here is one that check also says in words; the colours say it while the tab is being filled in.
 // The formulas keep to what every Excel takes in a conditional format (XlsxCheck.FormatFormula): another tab is
 // reached through INDIRECT, there is no array constant, and each stays within 255 characters. Tabs written by
@@ -28,7 +28,7 @@ namespace CalcFlow
         // a range of another tab, for COUNTIF and the like
         static string Of(string tab, string range) { return "INDIRECT(" + Palette.Q("'" + tab.Replace("'", "''") + "'!" + range) + ")"; }
 
-        // ---- Connection Lib: A = the mark, B = its template
+        // ---- 1 Connections: A = the mark, B = its template
         public static void ConnectionLib(XOutSheet s)
         {
             string a = "A3:A" + N(Last), b = "B3:B" + N(Last);
@@ -36,12 +36,12 @@ namespace CalcFlow
             Palette.When(s, a, "AND($A3=\"\",$B3<>\"\")", Palette.Need);                                                                  // a template chosen, no mark named
             // the mark has no row yet on the tab of its template (not said while that tab is not there: the rule on B says that)
             Palette.When(s, a, "AND($A3<>\"\",$B3<>\"\",IFERROR(COUNTIF(INDIRECT(\"'\"&$B3&\"'!$A$" + N(ProjectBook.FirstMarkRow + 1) + ":$A$" + N(Last) + "\"),$A3),1)=0)", Palette.Need);
-            Palette.When(s, b, "AND($B3<>\"\",COUNTIF(" + Of(ProjectBook.TemplatesTab, "$A$3:$A$" + N(Last)) + ",$B3)=0)", Palette.Bad);     // not a template of the Templates tab
-            Palette.When(s, b, "AND($B3<>\"\",ISERROR(INDIRECT(\"'\"&$B3&\"'!A1\")))", Palette.Redo);                                       // its tab is made by Refresh config
+            Palette.When(s, b, "AND($B3<>\"\",COUNTIF(" + Of(ProjectBook.TemplatesTab, "$A$3:$A$" + N(Last)) + ",$B3)=0)", Palette.Bad);     // not a template of the Setup Templates tab
+            Palette.When(s, b, "AND($B3<>\"\",ISERROR(INDIRECT(\"'\"&$B3&\"'!A1\")))", Palette.Redo);                                       // its tab is made by Refresh
             Palette.When(s, b, "AND($A3<>\"\",$B3=\"\")", Palette.Need);                                                                  // a mark with no template
         }
 
-        // ---- Model Config: a mark at a beam end that Connection Lib does not have
+        // ---- 2 Beam ends: a mark at a beam end that 1 Connections does not have
         public static void ModelConfig(XOutSheet s, int connectionI, int connectionJ)
         {
             if (connectionI < 0 || connectionJ < connectionI) return;
@@ -86,7 +86,7 @@ namespace CalcFlow
         }
 
         // ---- a column of a template's load table (col: its column on the template's tab) whose Source is turned to
-        // "Typed per beam end" waits for Refresh config until the tab of beam ends has its column (named as the tab of
+        // "Typed per beam end" waits for Refresh until the tab of beam ends has its column (named as the tab of
         // beam ends names it; while that tab is not there at all, the rule holds too)
         public static void PerEnd(XOutSheet s, int col, string heading, string named, string endsTab)
         {
@@ -138,7 +138,7 @@ namespace CalcFlow
             Palette.When(s, Col(expect) + "3:" + Col(expect) + N(Last), "AND(LEFT(" + u + "3,1)=\"Y\",$" + Col(kind) + "3=\"health\"," + Col(expect) + "3=\"\")", Palette.Need);
         }
 
-        // ---- Load Cases: none is in use yet
+        // ---- 3 Load cases: none is in use yet
         public static void LoadCases(XOutSheet s, int use)
         {
             if (use < 0) return;
@@ -150,10 +150,9 @@ namespace CalcFlow
         public static readonly string[][] Legend =
         {
             new[] { Palette.PaleYellow, "FF000000", "Yours", "A cell you fill in." },
-            new[] { Palette.Need[0], Palette.Need[1], "Still needed", "Needed because of what is chosen elsewhere: a mark with no template or no row on its template's tab, a force with no unit, a value typed per mark or per beam end left blank, a template in use with no result to read back." },
-            new[] { Palette.Muted[0], Palette.Muted[1], "Not read", "Nothing to type here as things are chosen: a column whose Source is the model's or the template's own, or a cell the tool writes." },
-            new[] { Palette.Redo[0], Palette.Redo[1], "Refresh config", "Waits for Refresh config: a mark whose template has no tab yet, a column turned to Typed per beam end that the tab of beam ends does not have yet." },
-            new[] { Palette.Bad[0], Palette.Bad[1], "Does not fit", "A mark that is not on Connection Lib or belongs to another template, the same mark twice, a template that is not on the Templates tab." }
+            new[] { Palette.Need[0], Palette.Need[1], "Still needed", "Needed because of what is chosen elsewhere: a connection with no template or no row on its template's tab, a force with no unit, a value left blank, a template in use with no result to read back. Or it waits for a refresh, which Run all does: a connection whose template has no tab yet." },
+            new[] { Palette.Muted[0], Palette.Muted[1], "Filled for you", "Nothing to type here: a column whose Source is the model's or the template's own, or a cell the tool writes." },
+            new[] { Palette.Bad[0], Palette.Bad[1], "Does not fit", "A mark that is not on 1 Connections or belongs to another template, the same mark twice, a template that is not on the Setup Templates tab." }
         };
     }
 }

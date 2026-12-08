@@ -29,12 +29,12 @@
                     beforehand, and with no window to ask in the run stops there, with exit code 0.
     master          the master workbook, once, in a central folder: -Out <central folder> -Templates <folder>
                     -> CalcFlow.xlsx with no model (the templates, the connection marks and their inputs, the settings
-                    do not depend on a model: set them up there, once, and keep it current with its Refresh config)
+                    do not depend on a model: set them up there, once, and keep it current with its Refresh)
                     and Setup.cmd beside it, which holds the paths of this tool, the master and the templates folder.
                     Run again on a master that is there, it writes Setup.cmd and the launchers again.
                     -From <a project's CalcFlow.xlsx> [-Templates <folder>]: the master is made from that workbook
-                    as it was last saved, with everything set up in it and without its model (the beams of Model
-                    Config and their connections, the values typed per beam end and the load cases are left behind:
+                    as it was last saved, with everything set up in it and without its model (the beams of 2 Beam
+                    ends and their connections, the values typed per beam end and the load cases are left behind:
                     they are kept by number and would land on another model's beams). The project's is not changed.
     setup           a project's folder set up, by Setup.cmd copied into it: -Out <project folder> [-Master <the master
                     CalcFlow.xlsx>] [-Templates <folder>]. Nothing that is there is written over.
@@ -49,10 +49,10 @@
                        CalcFlow project: its Start sheet's link opens CalcFlow.cmd (-MenuLauncher).
     new             the engineer's workbook and its launchers, once: -Out <project folder> [-Anl <file>]
                     [-Templates <folder>] [-InputFill <colour>: the fill of the cells to fill in when it is not yellow]
-                    -> CalcFlow.xlsx: Start (the steps as link cells, the settings), Model Config (one row per beam of
-                    the .anl, a connection mark at each end), Connection Lib (the marks), Templates, a schedule tab per
-                    template found in -Templates (one row per mark, one column per input), Outputs, Sign Maps, Load
-                    Cases; and the launcher "CalcFlow.cmd" (the menu)
+                    -> CalcFlow.xlsx: Start (the steps as link cells, the settings), 2 Beam ends (one row per beam of
+                    the .anl, a connection mark at each end), 1 Connections (the marks), 3 Load cases, Setup Templates,
+                    a tab per template found in -Templates (one row per mark, one column per input), Setup Results,
+                    Setup Sign maps; and the launcher "CalcFlow.cmd" (the menu)
     check           reads the saved workbook and the model and lists what is missing or does not fit, tab by tab:
                     -Workbook <CalcFlow.xlsx>. Writes the calc library text, a register and the plan under
                     <workbook folder>\calcflow\ (all generated). Nothing is calculated.
@@ -74,7 +74,7 @@
     refresh         the workbook written again around the model and the templates folder as they are now, with
                     everything filled in carried over: -Workbook <CalcFlow.xlsx> [-Templates <folder>] [-NoWait]
                     [-NoOpen]. For a template added to the folder or changed, new beams or load cases in the model, or
-                    Input cells / Result cells given on the Templates tab. The workbook as it was is kept beside it
+                    Input cells / Result cells given on the Setup Templates tab. The workbook as it was is kept beside it
                     ("CalcFlow (before refresh <date>).xlsx"). Excel must have closed the workbook: the step waits for
                     that (-NoWait: it refuses instead), and opens the workbook again when done.
                     post-process and check say when a refresh is due.
@@ -326,7 +326,7 @@ function Invoke-CfStaad($P, $Settings) {
     $prog = $choice.Program
     $opts = $choice.Options
     $rows = [CalcFlow.Models]::Build($P.Set, $P.Library, $P.Work, $P.Rev, $true)
-    if ($rows.Count -eq 0) { Write-Host "staad    no calc of this project writes a STAAD model ('Makes a model' on the Templates tab)"; return 0 }
+    if ($rows.Count -eq 0) { Write-Host "staad    no calc of this project writes a STAAD model ('Makes a model' on the Setup Templates tab)"; return 0 }
     $todo = New-Object 'System.Collections.Generic.List[CalcFlow.ModelRow]'
     foreach ($m in $rows) { if ($m.NeedsStaad) { $todo.Add($m) } }
     if ($todo.Count -eq 0) { Write-Host 'staad    no model waits for STAAD: each is either not written yet, or has its results' -ForegroundColor Green; return 0 }
@@ -603,7 +603,7 @@ function Show-CfTabs([string]$Wb) {
 function Show-CfDrift([string]$Wb, $Pkg) {
     $notes = Get-CfDrift $Wb $Pkg
     foreach ($n in $notes) { Write-Host "[note ] $n" -ForegroundColor Yellow }
-    if ($notes.Count -gt 0) { Write-Host '         Start tab, "Refresh config" brings the workbook up to date and keeps what you have filled in.' -ForegroundColor Yellow }
+    if ($notes.Count -gt 0) { Write-Host '         Start tab, "Refresh" brings the workbook up to date and keeps what you have filled in.' -ForegroundColor Yellow }
     return $notes.Count
 }
 
@@ -793,7 +793,7 @@ switch ($Verb) {
         $toFill = @()
         if ($fresh.Count -gt 0) {
             foreach ($b in [CalcFlow.ProjectBook]::BlankEndCells($wb)) { [void]$blankWas.Add($b) }
-            Write-CfAll ("the workbook: Refresh config ({0} thing(s) changed since it was set up)" -f $notes.Count) 'Cyan'
+            Write-CfAll ("the workbook: Refresh ({0} thing(s) changed since it was set up)" -f $notes.Count) 'Cyan'
             # (the reading of the results has just listed them)
             if (-not $readNow) { foreach ($n in $notes) { Write-Host "[note ] $n" -ForegroundColor Yellow } }
             & $exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath refresh -Workbook $wb -NoOpen
@@ -819,12 +819,12 @@ switch ($Verb) {
         $ends = [CalcFlow.ProjectBook]::MarkedEnds($wb)
         if ($ends -eq 0) {
             Write-CfAll 'waits for you: no beam end has a connection yet.' 'Yellow'
-            Write-Host ("         In {0}: name your connections on Connection Lib and fill in their rows on the template tabs," -f [IO.Path]::GetFileName($wb))
-            Write-Host '         choose one at the beam ends on Model Config (Connection I, Connection J), and mark the load cases on Load Cases.'
+            Write-Host ("         In {0}: name your connections on 1 Connections and fill in their rows on the template tabs," -f [IO.Path]::GetFileName($wb))
+            Write-Host '         choose one at the beam ends on 2 Beam ends (Connection I, Connection J), and mark the load cases on 3 Load cases.'
             $tabsLine = [CalcFlow.ProjectBook]::TabsLine($wb)
             if ($tabsLine) {
                 Write-Host ("         Its template tabs: {0}." -f $tabsLine)
-                Write-Host '         A tab comes up at the next Run all once one of its connections is chosen at a beam end, or is new on Connection Lib and needs its row.'
+                Write-Host '         A tab comes up at the next Run all once one of its connections is chosen at a beam end, or is new on 1 Connections and needs its row.'
             }
             Write-Host '         Save, then run Run all again: it carries on from here.'
             # (no summary is written here: it is written once, with the calcs. Where the members are meanwhile:)
@@ -914,7 +914,7 @@ switch ($Verb) {
         if (-not $there -and -not $From) { Stop-CfArgs "The templates folder is not there: $tdir" }
         Assert-CfWritable $folder
         if (Test-Path -LiteralPath $wb) {
-            Write-Host ("kept     {0}: the master is yours once written. Its Refresh config brings it up to date with the templates folder." -f $wb)
+            Write-Host ("kept     {0}: the master is yours once written. Its Refresh brings it up to date with the templates folder." -f $wb)
             foreach ($f in [CalcFlow.EngineerWorkbook]::WriteLaunchers($folder, $script)) { Write-Host "written  $f" -ForegroundColor Green }
         }
         elseif ($From) {
@@ -939,14 +939,14 @@ switch ($Verb) {
         Write-Host "written  $setup" -ForegroundColor Green
         Write-Host ''
         if ($From) {
-            Write-Host 'next     1. Open the master and look over what it carried from the project: the Templates and Outputs tabs, the'
-            Write-Host '            connection marks on Connection Lib and their rows on the template tabs, the settings on Start. It has'
-            Write-Host '            no model: Model Config, Load Cases and the beam-end tabs are filled in each project.'
+            Write-Host 'next     1. Open the master and look over what it carried from the project: the Setup Templates and Setup Results tabs, the'
+            Write-Host '            connection marks on 1 Connections and their rows on the template tabs, the settings on Start. It has'
+            Write-Host '            no model: 2 Beam ends, 3 Load cases and the beam-end tabs are filled in each project.'
         }
         else {
-            Write-Host 'next     1. Open the master and set up what every project shares: the Templates and Outputs tabs, the connection'
-            Write-Host '            marks on Connection Lib and their rows on the template tabs, the settings on Start. It has no model:'
-            Write-Host '            Model Config, Load Cases and the beam-end tabs are filled in each project.'
+            Write-Host 'next     1. Open the master and set up what every project shares: the Setup Templates and Setup Results tabs, the connection'
+            Write-Host '            marks on 1 Connections and their rows on the template tabs, the settings on Start. It has no model:'
+            Write-Host '            2 Beam ends, 3 Load cases and the beam-end tabs are filled in each project.'
         }
         Write-Host ("         2. For a project: copy {0} into the project's folder and double-click it there." -f [CalcFlow.EngineerWorkbook]::SetupLauncher)
         Write-Host '            A project takes the master as it is saved then; later changes to the master do not reach it.'
@@ -1070,7 +1070,7 @@ switch ($Verb) {
         Write-Host ("next     1. Open {0} and finish the model there." -f $frameName)
         Write-Host ("         2. Double-click {0} and press Enter for Run all (or click the link on {1}'s Start tab): it writes the STAAD model," -f [CalcFlow.EngineerWorkbook]::MenuLauncher, $name)
         Write-Host '            runs STAAD, reads the results, brings the workbook up to date, and stops for you to choose a connection at the beam ends.'
-        Write-Host '         3. Choose them on Model Config, mark the load cases, and run Run all again: it carries on to the calcs.'
+        Write-Host '         3. Choose them on 2 Beam ends, mark the load cases, and run Run all again: it carries on to the calcs.'
         exit 0
     }
     'new' {
@@ -1094,7 +1094,7 @@ switch ($Verb) {
             $md = [CalcFlow.ModelData]::Write($pkg, $folder)
             Write-Host ("written  {0}" -f $md.Path) -ForegroundColor Green
         }
-        else { Write-Host 'No -Anl given: Model Config is empty. Post-process an .anl, then copy the beams from Model_Data.xlsx (tab Members).' -ForegroundColor Yellow }
+        else { Write-Host 'No -Anl given: 2 Beam ends is empty. Post-process an .anl, then copy the beams from Model_Data.xlsx (tab Members).' -ForegroundColor Yellow }
         if (-not $h) { Write-Host 'No -Templates given: there are no schedule tabs yet.' -ForegroundColor Yellow }
         Write-Host 'Open the workbook: its Start tab has the steps.'
         exit 0
@@ -1165,7 +1165,7 @@ switch ($Verb) {
             while ([CalcFlow.SharedFile]::IsLocked($wb)) {
                 Start-Sleep -Seconds 1
                 $waited++
-                if ($waited -ge 900) { Stop-CfArgs 'The workbook was still open after 15 minutes: nothing was changed. Close it and run Refresh config again.' }
+                if ($waited -ge 900) { Stop-CfArgs 'The workbook was still open after 15 minutes: nothing was changed. Close it and run Refresh again.' }
             }
             Start-Sleep -Seconds 1
         }
@@ -1191,7 +1191,7 @@ switch ($Verb) {
         else { Write-Host 'No templates folder is given (Start tab): the template tabs stay as they are.' -ForegroundColor Yellow }
         $pkg = $null
         if (Test-Path -LiteralPath (Join-Path (Join-Path $dir 'calcflow') 'current-package.txt')) { $pkg = Get-CfCurrentPackage $dir }
-        else { Write-Host 'No model has been read yet (Post-process .ANL): Model Config and Load Cases stay as they are.' -ForegroundColor Yellow }
+        else { Write-Host 'No model has been read yet (Post-process .ANL): 2 Beam ends and 3 Load cases stay as they are.' -ForegroundColor Yellow }
         $res = [CalcFlow.EngineerWorkbook]::Refresh($wb, (Join-Path $PSScriptRoot 'CalcFlow.ps1'), $pkg, $h, $tdir)
         foreach ($n in $res.Notes) { Write-Host "[note ] $n" -ForegroundColor Yellow }
         Write-Host ("kept     {0} (the workbook as it was)" -f $res.Backup)

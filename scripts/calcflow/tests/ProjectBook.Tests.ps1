@@ -1,5 +1,5 @@
 # ProjectBook.Tests.ps1 -- the engineer's tabs of CalcFlow.xlsx on the fixture project: "new" with the .anl and the
-# generic templates writes Model Config, Connection Lib, Templates and a schedule tab per calc tab; the cells an
+# generic templates writes 2 Beam ends, 1 Connections, Templates and a schedule tab per calc tab; the cells an
 # engineer would fill are then written into a copy (as Excel would save them), and "check" and "calcs" run on it:
 # two weld marks on one template with different leg sizes, and a base plate mark.
 
@@ -13,11 +13,11 @@ $wbPath = Join-Path $proj 'CalcFlow.xlsx'
 $weld = 'T003 Rect. Fillet Weld Group'
 $plate = 'T001 Base_Plate_Anchorage'      # the workbook's one calc: its Calc sheet, with the inputs of the sheets Calc works with
 
-Test 'new with an .anl and templates: Model Config per beam with frames-into guesses, a schedule tab per calc tab, launchers' {
+Test 'new with an .anl and templates: 2 Beam ends per beam with frames-into guesses, a schedule tab per calc tab, launchers' {
     Assert-Equal $newExit 0 ($o -join "`n")
     $b = [CalcFlow.Xlsx]::Read($wbPath)
     $tabs = @($b.Sheets | ForEach-Object { $_.Name })
-    foreach ($t in 'Start', 'Model Config', 'Connection Lib', 'Templates', $weld, 'T007 I Fillet Weld Group', $plate, 'Template Cells', 'Outputs', 'Sign Maps', 'Load Cases') { Assert-True ($tabs -contains $t) "no tab $t" }
+    foreach ($t in 'Start', '2 Beam ends', '1 Connections', 'Setup Templates', $weld, 'T007 I Fillet Weld Group', $plate, 'Template Cells', 'Setup Results', 'Setup Sign maps', '3 Load cases') { Assert-True ($tabs -contains $t) "no tab $t" }
     Assert-True (@($tabs | Where-Object { $_ -like 'Base_Plate_Anchorage ?*' }).Count -eq 0) 'the sheets of the base plate workbook read one another: one calc, one tab'
     $mc = @($b.TableRows('tblModelConfig'))
     Assert-Equal $mc.Count 7
@@ -72,7 +72,7 @@ Test 'every tab keeps its heading rows and the columns that say what the row is 
     [void][FramePackageWriter]::Write([AnlFrameReader]::Read($fixture), $pkgDir)
     $pkg = [CalcFlow.AnalysisPackage]::Load($pkgDir)
     $f = @{}; foreach ($s in [CalcFlow.ProjectBook]::Sheets($pkg, $h)) { $f[$s.Name] = "$($s.FreezeRows)/$($s.FreezeCols)" }
-    Assert-Equal (@('Model Config', 'Connection Lib', 'Templates', 'Template Sheets', $plate, $weld, 'Template Cells', 'Outputs', 'Sign Maps', 'Load Cases' | ForEach-Object { "$_ $($f[$_])" }) -join ' | ') "Model Config 2/1 | Connection Lib 2/1 | Templates 2/1 | Template Sheets 2/2 | $plate 5/1 | $weld 5/1 | Template Cells 2/2 | Outputs 2/1 | Sign Maps 2/1 | Load Cases 2/2"
+    Assert-Equal (@('2 Beam ends', '1 Connections', 'Setup Templates', 'Template Sheets', $plate, $weld, 'Template Cells', 'Setup Results', 'Setup Sign maps', '3 Load cases' | ForEach-Object { "$_ $($f[$_])" }) -join ' | ') "2 Beam ends 2/1 | 1 Connections 2/1 | Setup Templates 2/1 | Template Sheets 2/2 | $plate 5/1 | $weld 5/1 | Template Cells 2/2 | Setup Results 2/1 | Setup Sign maps 2/1 | 3 Load cases 2/2"
     # the generated workbooks too: a member's number and end stay beside its forces
     $md = @{}; foreach ($s in [CalcFlow.ModelData]::Sheets($pkg, (New-Object CalcFlow.ModelDataResult))) { $md[$s.Name] = "$($s.FreezeRows)/$($s.FreezeCols)" }
     Assert-Equal "$($md['Members']) $($md['Joints']) $($md['All End Forces'])" '2/1 2/1 2/4'
@@ -83,23 +83,23 @@ Test 'a note beside every cell to fill says what it is and what is expected: on 
     $tabs = @{}; foreach ($s in [CalcFlow.ProjectBook]::Sheets($null, $h)) { $tabs[$s.Name] = $s }
     $note = { param($tab, $sqref) @($tabs[$tab].Validations | Where-Object { $_.Sqref -like $sqref })[0] }
     # a column with a drop-down carries its note on the drop-down; one drop-down over both ends became one an end
-    $ci = & $note 'Model Config' 'H3:H*'
-    Assert-Equal "$($ci.PromptTitle)|$($ci.List)" "Connection I|'Connection Lib'!`$A`$3:`$A`$2000"
-    Assert-Match $ci.Prompt '^Pick the connection at end I: a mark from the Connection Lib tab'
-    Assert-Match (& $note 'Model Config' 'I3:I*').Prompt 'at end J'
-    Assert-Match (& $note 'Model Config' 'A2').Prompt "^The member's number in the STAAD model\. Written by the tool"
-    Assert-Match (& $note 'Templates' 'F3:F*').Prompt '^Member end forces: .* Support reaction: '
-    Assert-Match (& $note 'Templates' 'H3:H*').Prompt '^For a template that makes a model, with Write models = Automatic on Start: the macro that writes the model'
-    Assert-Match (& $note 'Templates' 'N3:N*').Prompt 'Start with the word also'
-    Assert-Match (& $note 'Outputs' 'D3:D*').Prompt '^dcr: a ratio'
-    Assert-Match (& $note 'Sign Maps' 'I3:I*').Prompt '^on_member: '
-    Assert-Equal (& $note 'Sign Maps' 'I3:I*').List '"on_member,on_connection"'
-    Assert-Match (& $note 'Load Cases' 'D3:D*').Prompt '^Y = the calcs take this load case'
+    $ci = & $note '2 Beam ends' 'H3:H*'
+    Assert-Equal "$($ci.PromptTitle)|$($ci.List)" "Connection I|'1 Connections'!`$A`$3:`$A`$2000"
+    Assert-Match $ci.Prompt '^Pick the connection at end I: a mark from the 1 Connections tab'
+    Assert-Match (& $note '2 Beam ends' 'I3:I*').Prompt 'at end J'
+    Assert-Match (& $note '2 Beam ends' 'A2').Prompt "^The member's number in the STAAD model\. Written by the tool"
+    Assert-Match (& $note 'Setup Templates' 'F3:F*').Prompt '^Member end forces: .* Support reaction: '
+    Assert-Match (& $note 'Setup Templates' 'H3:H*').Prompt '^For a template that makes a model, with Write models = Automatic on Start: the macro that writes the model'
+    Assert-Match (& $note 'Setup Templates' 'N3:N*').Prompt 'Start with the word also'
+    Assert-Match (& $note 'Setup Results' 'D3:D*').Prompt '^dcr: a ratio'
+    Assert-Match (& $note 'Setup Sign maps' 'I3:I*').Prompt '^on_member: '
+    Assert-Equal (& $note 'Setup Sign maps' 'I3:I*').List '"on_member,on_connection"'
+    Assert-Match (& $note '3 Load cases' 'D3:D*').Prompt '^Y = the calcs take this load case'
     Assert-Match (& $note 'Template Sheets' 'F3:F*').Prompt 'what to do when it needs an input that was not picked up'
     # a schedule tab: the three rows above the headings, the mark, and each input with its template cell and value
     Assert-Match (& $note $weld 'B2:*').Prompt "^Where this column's value comes from"
     Assert-Match (& $note $weld 'B3:*').Prompt 'needs one, such as kip'
-    Assert-Match (& $note $weld 'A6:*').Prompt '^A mark from the Connection Lib tab whose Template is this tab'
+    Assert-Match (& $note $weld 'A6:*').Prompt '^A mark from the 1 Connections tab whose Template is this tab'
     $leg = @($tabs[$weld].Validations | Where-Object { $_.PromptTitle -eq 'wleg (in.)' })
     Assert-Equal (@($leg | ForEach-Object { $_.Sqref }) -join ' ') 'D5 D6:D2000' 'its heading and its cells'
     Assert-Equal $leg[1].Prompt "Template cell B6. The mark's value for this input, used when Source (row 2) is Typed here. Blank = the template's own value (0.25). (blank) = empty the cell."
@@ -117,19 +117,50 @@ Test 'a note beside every cell to fill says what it is and what is expected: on 
 Test 'cells that hold text as typed are formatted as text: the sign map entries, the given cells, a table column' {
     $h = [CalcFlow.Harvest]::Run([string[]]@(Get-ChildItem -LiteralPath $templates -Filter '*.xlsx' | ForEach-Object { $_.FullName }), $templates)
     $sheets = [CalcFlow.ProjectBook]::Sheets($null, $h)
-    $sm = @($sheets | Where-Object { $_.Name -eq 'Sign Maps' })[0]
+    $sm = @($sheets | Where-Object { $_.Name -eq 'Setup Sign maps' })[0]
     Assert-Equal (@(1..6 | ForEach-Object { $sm.Rows[2][$_].Style.NumFmt }) -join '') '@@@@@@' '-Fz typed in Excel must stay text'
-    $tt = @($sheets | Where-Object { $_.Name -eq 'Templates' })[0]
+    $tt = @($sheets | Where-Object { $_.Name -eq 'Setup Templates' })[0]
     $ic = [Array]::IndexOf([string[]]@($tt.Rows[1] | ForEach-Object { $_.Value }), 'Input cells')
     Assert-Equal "$($tt.Rows[2][$ic].Style.NumFmt)$($tt.Rows[2][$ic + 1].Style.NumFmt)" '@@'
+}
+
+Test 'the looks: one heading colour on every tab, a typed key yellow like every cell to fill, four lines in the colour key' {
+    $h = [CalcFlow.Harvest]::Run([string[]]@(Get-ChildItem -LiteralPath $templates -Filter '*.xlsx' | ForEach-Object { $_.FullName }), $templates)
+    $pkgDir = Join-Path $dir 'looks-pkg'
+    [void][FramePackageWriter]::Write([AnlFrameReader]::Read($fixture), $pkgDir)
+    $sheets = [CalcFlow.ProjectBook]::Sheets([CalcFlow.AnalysisPackage]::Load($pkgDir), $h)
+    # a heading is a bold white cell: all of them on the one fill, whatever the column is for
+    $fills = @{}
+    foreach ($s in $sheets) {
+        foreach ($row in $s.Rows) {
+            if ($null -eq $row) { continue }
+            foreach ($c in $row) {
+                if ($c -is [CalcFlow.XCell] -and $null -ne $c.Style -and $c.Style.Bold -and $c.Style.Color -eq [CalcFlow.Palette]::White) { $fills[[string]$c.Style.Fill] = 1 + [int]$fills[[string]$c.Style.Fill] }
+            }
+        }
+    }
+    Assert-Equal (@($fills.Keys) -join ',') ([CalcFlow.Palette]::Slate) 'every heading in the one colour'
+    Assert-True ($fills[[CalcFlow.Palette]::Slate] -gt 40) "headings found: $($fills[[CalcFlow.Palette]::Slate])"
+    # the name of a connection is typed: yellow on 1 Connections and on a template's tab; a beam's number is the tool's
+    $tab = { param($n) @($sheets | Where-Object { $_.Name -eq $n })[0] }
+    $pale = [CalcFlow.Palette]::PaleYellow
+    Assert-Equal (& $tab '1 Connections').Rows[2][0].Style.Fill $pale
+    Assert-True (& $tab '1 Connections').Rows[2][0].Style.Bold 'still bold, as a key'
+    Assert-Equal (& $tab 'Setup Sign maps').Rows[2][0].Style.Fill $pale
+    $calc = @($sheets | Where-Object { $_.Name -like 'T0*' -and $_.Name -notlike '* ends' })[0]
+    Assert-Equal $calc.Rows[$calc.Rows.Count - 1][0].Style.Fill $pale "the Connection cell of $($calc.Name)"
+    Assert-True ([string]::IsNullOrEmpty((& $tab '2 Beam ends').Rows[2][0].Style.Fill)) 'a beam is written by the tool'
+    # the colour key: still needed, filled for you, does not fit, beside the cells that are yours
+    Assert-Equal (@([CalcFlow.Needs]::Legend | ForEach-Object { $_[2] }) -join ' | ') 'Yours | Still needed | Filled for you | Does not fit'
+    Assert-Equal ([CalcFlow.Palette]::Redo -join ',') ([CalcFlow.Palette]::Need -join ',') 'what waits for a refresh looks as what is still needed'
 }
 
 # ---- what the engineer fills in
 $b = [CalcFlow.Xlsx]::Read($wbPath)
 $cells = New-Object System.Collections.Generic.List[object]
-$cells.Add(@('Connection Lib', 'A3', 'WELD-A')); $cells.Add(@('Connection Lib', 'B3', $weld)); $cells.Add(@('Connection Lib', 'C3', 'beam end weld'))
-$cells.Add(@('Connection Lib', 'A4', 'WELD-B')); $cells.Add(@('Connection Lib', 'B4', $weld))
-$cells.Add(@('Connection Lib', 'A5', 'BP-A')); $cells.Add(@('Connection Lib', 'B5', $plate))
+$cells.Add(@('1 Connections', 'A3', 'WELD-A')); $cells.Add(@('1 Connections', 'B3', $weld)); $cells.Add(@('1 Connections', 'C3', 'beam end weld'))
+$cells.Add(@('1 Connections', 'A4', 'WELD-B')); $cells.Add(@('1 Connections', 'B4', $weld))
+$cells.Add(@('1 Connections', 'A5', 'BP-A')); $cells.Add(@('1 Connections', 'B5', $plate))
 foreach ($f in 'Fx', 'Fy', 'Fz') { $cells.Add(@($weld, ((Get-Col $b $weld $f 5) + '3'), 'kip')); $cells.Add(@($plate, ((Get-Col $b $plate $f 5) + '3'), 'kip')) }
 foreach ($f in 'Mx', 'My', 'Mz') { $cells.Add(@($weld, ((Get-Col $b $weld $f 5) + '3'), 'kip-in')); $cells.Add(@($plate, ((Get-Col $b $plate $f 5) + '3'), 'kip-ft')) }
 $leg = Get-Col $b $weld 'wleg (in.)' 5
@@ -137,15 +168,15 @@ $cells.Add(@($weld, 'A6', 'WELD-A')); $cells.Add(@($weld, ($leg + '6'), 0.25))
 $cells.Add(@($weld, 'A7', 'WELD-B')); $cells.Add(@($weld, ($leg + '7'), 0.5))
 $cells.Add(@($plate, 'A6', 'BP-A'))
 # the base plate's solver flags must hold
-$out = $b.Sheet('Outputs')
+$out = $b.Sheet('Setup Results')
 for ($r = 2; $r -lt $out.Rows.Count; $r++) {
     if ($out.Text($r, 0) -eq $plate -and $out.Text($r, 8) -in 'Converged', 'Singular') {
-        $cells.Add(@('Outputs', "B$($r + 1)", 'Y')); $cells.Add(@('Outputs', "D$($r + 1)", 'health'))
-        $cells.Add(@('Outputs', "E$($r + 1)", $(if ($out.Text($r, 8) -eq 'Converged') { 'TRUE' } else { 'FALSE' })))
+        $cells.Add(@('Setup Results', "B$($r + 1)", 'Y')); $cells.Add(@('Setup Results', "D$($r + 1)", 'health'))
+        $cells.Add(@('Setup Results', "E$($r + 1)", $(if ($out.Text($r, 8) -eq 'Converged') { 'TRUE' } else { 'FALSE' })))
     }
 }
 # beam 2 (joints 2 to 3) welded at both ends, column 1 on a base plate at joint 1
-$cells.Add(@('Model Config', 'H4', 'WELD-A')); $cells.Add(@('Model Config', 'I4', 'WELD-B')); $cells.Add(@('Model Config', 'H3', 'BP-A'))
+$cells.Add(@('2 Beam ends', 'H4', 'WELD-A')); $cells.Add(@('2 Beam ends', 'I4', 'WELD-B')); $cells.Add(@('2 Beam ends', 'H3', 'BP-A'))
 $filled = Join-Path $proj 'CalcFlow-filled.xlsx'
 Save-Cells $wbPath $filled $cells.ToArray()
 
@@ -181,7 +212,7 @@ Test 'check says what to fix, by tab: a mark with no row, a force with no unit, 
     Save-Cells $filled $bad @(
         @($weld, 'A7', ''),
         @($weld, ((Get-Col $b2 $weld 'Fz' 5) + '3'), ''),
-        @('Model Config', 'H5', 'NOPE'),
+        @('2 Beam ends', 'H5', 'NOPE'),
         @($weld, ((Get-Col $b2 $weld 'fth' 5) + '5'), 'throat factor')
     )
     $o = Invoke-CfCli check -Workbook $bad
@@ -189,7 +220,7 @@ Test 'check says what to fix, by tab: a mark with no row, a force with no unit, 
     $all = $o -join "`n"
     Assert-Match $all "\[fix  \] $([regex]::Escape($weld)): connection WELD-B has no row on this tab"
     Assert-Match $all "column 'Fz' takes Fz: give its unit in the Unit row"
-    Assert-Match $all "Model Config: beam 3, end I: connection 'NOPE' is not on the Connection Lib tab"
+    Assert-Match $all "2 Beam ends: beam 3, end I: connection 'NOPE' is not on the 1 Connections tab"
     Assert-Match $all "column 'throat factor' is not one of the template's inputs"
     Assert-Match $all '4 thing\(s\) to fix in the workbook'
 }
@@ -245,16 +276,16 @@ Test "a load table is found in a template: its first cell, its columns in order,
 
 $b = [CalcFlow.Xlsx]::Read((Join-Path $proj2 'CalcFlow.xlsx'))
 $cap = Get-Col $b $batch 'Capacity (kip)' 5
-$orow = 3; $os = $b.Sheet('Outputs'); while ($os.Text($orow - 1, 0)) { $orow++ }
+$orow = 3; $os = $b.Sheet('Setup Results'); while ($os.Text($orow - 1, 0)) { $orow++ }
 $filled2 = Join-Path $proj2 'CalcFlow-filled.xlsx'
 Save-Cells (Join-Path $proj2 'CalcFlow.xlsx') $filled2 @(
-    @('Connection Lib', 'A3', 'SB-1'), @('Connection Lib', 'B3', $batch), @('Connection Lib', 'A4', 'SB-2'), @('Connection Lib', 'B4', $batch),
+    @('1 Connections', 'A3', 'SB-1'), @('1 Connections', 'B3', $batch), @('1 Connections', 'A4', 'SB-2'), @('1 Connections', 'B4', $batch),
     @($batch, 'A6', 'SB-1'), @($batch, 'A7', 'SB-2'), @($batch, ($cap + '7'), 50),
     # beam 2 end I and beam 5 end J call SB-1; beam 2 end J and beam 7 end I call SB-2
-    @('Model Config', 'H4', 'SB-1'), @('Model Config', 'I7', 'SB-1'), @('Model Config', 'I4', 'SB-2'), @('Model Config', 'H9', 'SB-2'),
+    @('2 Beam ends', 'H4', 'SB-1'), @('2 Beam ends', 'I7', 'SB-1'), @('2 Beam ends', 'I4', 'SB-2'), @('2 Beam ends', 'H9', 'SB-2'),
     # a result beside the table: one DCR per row, from J2 down
-    @('Outputs', "A$orow", $batch), @('Outputs', "B$orow", 'Y'), @('Outputs', "C$orow", 'Row DCR'), @('Outputs', "D$orow", 'dcr'), @('Outputs', "F$orow", 'Y'),
-    @('Outputs', "G$orow", 'DCR'), @('Outputs', "H$orow", 'Calc'), @('Outputs', "I$orow", 'J2')
+    @('Setup Results', "A$orow", $batch), @('Setup Results', "B$orow", 'Y'), @('Setup Results', "C$orow", 'Row DCR'), @('Setup Results', "D$orow", 'dcr'), @('Setup Results', "F$orow", 'Y'),
+    @('Setup Results', "G$orow", 'DCR'), @('Setup Results', "H$orow", 'Calc'), @('Setup Results', "I$orow", 'J2')
 )
 
 Test 'a mark on a load-table template is one calc: its table lists only the beam ends that call it, each with its own cases' {
@@ -344,9 +375,9 @@ Test 'a value typed under a cut heading reaches its cell, and a refresh keeps it
     $b = [CalcFlow.Xlsx]::Read($wb3)
     $filled3 = Join-Path $proj3 'CalcFlow-filled.xlsx'
     Save-Cells $wb3 $filled3 @(
-        @('Connection Lib', 'A3', 'AW-1'), @('Connection Lib', 'B3', $awk),
+        @('1 Connections', 'A3', 'AW-1'), @('1 Connections', 'B3', $awk),
         @($awk, 'A6', 'AW-1'), @($awk, 'B6', 42), @($awk, 'D6', 7),
-        @('Model Config', 'H4', 'AW-1')
+        @('2 Beam ends', 'H4', 'AW-1')
     )
     $o = Invoke-CfCli check -Workbook $filled3
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
@@ -406,7 +437,7 @@ Test "a workbook's sheets become calcs by which sheet reads which: a tab per cal
     Assert-Equal (@('Input', 'Calc', 'Other', 'Shared', 'Small', 'Tiny', 'Info' | ForEach-Object { "$_=$($rows[$_]['Inputs']):$($rows[$_]['On tab'])" }) -join ' | ') 'Input=6:T001 Split-Calc Calc | Calc=2:T001 Split-Calc Calc | Other=5:T002 Split-Calc Other | Shared=1:T001 Split-Calc Calc, T002 Split-Calc Other | Small=2:T003 Split-Calc Small | Tiny=1: | Info=0:'
     Assert-Match $rows['Calc']['Says'] 'A calc tab of its own, which also holds the inputs of the sheets it works with: Input, Shared\.'
     Assert-Match $rows['Shared']['Says'] "Part of that calc: its inputs are columns of the tab, headed 'Shared: \.\.\.'"
-    Assert-Match $rows['Tiny']['Says'] 'Its inputs are on no tab: .* add a row on Templates with this File and Sheet'
+    Assert-Match $rows['Tiny']['Says'] 'Its inputs are on no tab: .* add a row on Setup Templates with this File and Sheet'
     Assert-Match $rows['Info']['Says'] '^No input found\.'
     Assert-True (@($o4 | Where-Object { $_ -like 'sheets *7 sheets in the template workbooks: 3 with a calc tab, 2 more whose inputs are on those tabs, 1 with inputs on no tab*Template Sheets*' }).Count -eq 1) ($o4 -join "`n")
 }
@@ -415,13 +446,13 @@ Test 'a value typed for an input of another sheet of the calc reaches that sheet
     $filled4 = Join-Path $proj4 'CalcFlow-filled.xlsx'
     $b = [CalcFlow.Xlsx]::Read($wb4)
     $tab = 'T001 Split-Calc Calc'
-    $orow = @(2..40 | Where-Object { $b.Sheet('Outputs').Text($_, 0) -eq $tab })[0] + 1
+    $orow = @(2..40 | Where-Object { $b.Sheet('Setup Results').Text($_, 0) -eq $tab })[0] + 1
     Save-Cells $wb4 $filled4 @(
-        @('Connection Lib', 'A3', 'SC-1'), @('Connection Lib', 'B3', $tab),
+        @('1 Connections', 'A3', 'SC-1'), @('1 Connections', 'B3', $tab),
         @($tab, 'A6', 'SC-1'), @($tab, ((Get-Col $b $tab 'Input: Width (in)' 5) + '6'), 12), @($tab, ((Get-Col $b $tab 'Shared: Es (ksi)' 5) + '6'), 30000), @($tab, ((Get-Col $b $tab 'Limit' 5) + '6'), 4),
-        @('Model Config', 'H4', 'SC-1')
+        @('2 Beam ends', 'H4', 'SC-1')
     )
-    Assert-Equal $b.Sheet('Outputs').Text($orow - 1, 1) 'Y' 'the one governing DCR of the calc is chosen'
+    Assert-Equal $b.Sheet('Setup Results').Text($orow - 1, 1) 'Y' 'the one governing DCR of the calc is chosen'
     $o = Invoke-CfCli check -Workbook $filled4
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     $plan = [CalcFlow.Csv]::ReadTable((Join-Path $proj4 'calcflow/plan/plan.csv'))

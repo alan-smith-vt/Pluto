@@ -1,5 +1,5 @@
 // Progress.cs -- a bar for the long steps of a command, in the look of the .anl reader's (ProgressBar in
-// scripts\lib\Types.cs, which is in the Pluto lib; Refresh config and Run calcs do not load that lib, so the look is
+// scripts\lib\Types.cs, which is in the Pluto lib; Refresh and Run calcs do not load that lib, so the look is
 // made again here):
 //
 //   Reading the templates
