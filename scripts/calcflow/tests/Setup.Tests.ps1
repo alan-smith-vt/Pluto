@@ -76,7 +76,7 @@ Test 'master writes a workbook with no model, its launchers, and Setup.cmd with 
     Assert-Match $cmd 'CalcFlow\.ps1" setup -Out "%~dp0\." -Master "'
     Assert-True ($cmd.Contains('-Master "' + $master + '" -Templates "' + $lib + '"')) $cmd
     Assert-Match $cmd "`r`npause`r`n$"
-    foreach ($f in 'Refresh config.cmd', 'Run all.cmd') { Assert-True (Test-Path -LiteralPath (Join-Path $central $f)) $f }
+    Assert-Equal (@(Get-ChildItem -LiteralPath $central -Filter '*.cmd' | ForEach-Object { $_.Name } | Sort-Object) -join ' | ') 'CalcFlow.cmd | Setup.cmd' 'the master''s folder: Setup, and the menu'
     Assert-Equal (& $said $o '*copy Setup.cmd into the project''s folder and double-click it there.') 1 ($o -join "`n")
     # again, on the master that is there: it is kept, and Setup.cmd is written again
     Remove-Item -LiteralPath (Join-Path $central 'Setup.cmd')
@@ -114,9 +114,12 @@ Test 'Setup in a folder with the project''s STAAD model: the frame workbook is w
     Assert-Equal (& $said $o 'frame    none is here: writing it from the STAAD model Pipe Rack.std, which is left as it is') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'frame    Pipe Rack.xlsx: the model from here on. Pipe Rack.std is left as it is until the workbook changes.') 1 ($o -join "`n")
     Assert-Equal (& $said $o '         Run all then asks before it writes Pipe Rack.std from the workbook, every time, and keeps a dated copy of a model the tool did not write.') 1 ($o -join "`n")
-    foreach ($f in 'Pipe Rack.xlsx', 'Pipe Rack - std.cmd', 'Pipe Rack - run STAAD.cmd', 'CalcFlow.xlsx', 'Run all.cmd', 'Check.cmd', 'Run calcs.cmd', 'Refresh config.cmd', 'Post-process ANL.cmd') {
-        Assert-True (Test-Path -LiteralPath (Join-Path $proj $f)) "$f in the project's folder"
-    }
+    foreach ($f in 'Pipe Rack.xlsx', 'CalcFlow.xlsx', 'CalcFlow.cmd') { Assert-True (Test-Path -LiteralPath (Join-Path $proj $f)) "$f in the project's folder" }
+    # one launcher in the folder: the menu. The frame workbook has none of its own, and its Start sheet's link opens the menu
+    Assert-Equal (@(Get-ChildItem -LiteralPath $proj -Filter '*.cmd' | ForEach-Object { $_.Name }) -join ' | ') 'CalcFlow.cmd'
+    Assert-Equal (& $said $o '*no launcher written: the Start sheet''s link opens CalcFlow.cmd*') 1 ($o -join "`n")
+    $fs = [CalcFlow.TemplateBook]::Open((Join-Path $proj 'Pipe Rack.xlsx')).Sheet('Start')
+    Assert-Equal @($fs.Cells.Values | Where-Object { $_.IsFormula -and $_.Formula -like 'HYPERLINK("CalcFlow.cmd"*' }).Count 1 'the frame workbook links to the project''s menu'
     Assert-True ([CalcFlow.Flow]::IsFrameWorkbook((Join-Path $proj 'Pipe Rack.xlsx'))) 'it is a frame workbook'
     Assert-Equal ([CalcFlow.Flow]::FrameBase((Join-Path $proj 'Pipe Rack.xlsx'))) (Join-Path $proj 'Pipe Rack') 'its .std is the model itself'
     Assert-Equal ([CalcFlow.SharedFile]::Sha256($std)) $was 'the STAAD model is not touched'
@@ -147,6 +150,39 @@ Test 'Setup in a folder with the project''s STAAD model: the frame workbook is w
     Assert-Equal @(Get-ChildItem -LiteralPath $proj -Filter '*.std').Count 1 'no other .std is written'
 }
 
+Test 'the menu, what CalcFlow.cmd runs: a project lists Run all, Refresh, Check, the STAAD model and the 3D view, and Enter alone is Run all; a master lists Refresh only' {
+    $proj = Join-Path $tmp 'Pipe Rack'
+    $wb = Join-Path $proj 'CalcFlow.xlsx'
+    $exe = (Get-Process -Id $PID).Path
+    # (the keys as typed into its window, one a line)
+    $menu = { param($keys, $book) @($keys | & $exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $script:CalcFlow 'CalcFlow.ps1') menu -Workbook $book -NoOpen -StaadProgram $engine 2>&1 | ForEach-Object { "$_" }) }
+    $o = & $menu @('3', 'x', 'Q') $wb
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    foreach ($line in '  1  Run all*', '  2  Refresh the workbook*', '  3  Check only*', '  4  Write the STAAD model*writes the .std from Pipe Rack.xlsx*', '  5  View the model in 3D*', '  Q  Quit') {
+        Assert-Equal (& $said $o $line) 3 ($o -join "`n")      # shown at the start, after the step, and after the wrong key
+    }
+    Assert-Equal (& $said $o '  6  *') 0 'no template of this project makes a model'
+    Assert-Equal (& $said $o '"x" is not on the menu.') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'menu     Check only: *') 1 ($o -join "`n")
+    # Enter alone takes the first choice, Run all
+    $o = & $menu @('', 'Q') $wb
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      waits for you: no beam end has a connection yet.') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'menu     Run all: ended without an error.') 1 ($o -join "`n")
+    # 4: the frame workbook's own runner writes the STAAD model (here the two are one model still: nothing to write)
+    $o = & $menu @('4', 'Q') $wb
+    Assert-Equal (& $said $o 'menu     Write the STAAD model: ended without an error.') 1 ($o -join "`n")
+    Assert-Equal @(Get-ChildItem -LiteralPath $proj -Filter '*.std').Count 1 'no other .std is written'
+    # a workbook with no model: Refresh only, and Enter alone runs it
+    $o = & $menu @('', 'Q') $master
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o '  1  Run all*') 0 ($o -join "`n")
+    Assert-Equal (& $said $o '  2  Refresh the workbook*') 2 ($o -join "`n")
+    Assert-Equal (& $said $o '  a workbook with no model (a master)*') 2 ($o -join "`n")
+    Assert-Equal (& $said $o 'menu     Refresh the workbook: ended without an error.') 1 ($o -join "`n")
+    Assert-Equal "$([CalcFlow.Xlsx]::Read($master).Sheet('Connection Lib').Text(2, 0))" 'TC-1' 'what is set up in the master is kept'
+}
+
 Test 'after a change in the frame workbook the model is written over only on a yes, every time: with no one to ask nothing is written; on a yes the model as it was is kept as a dated copy, once' {
     $proj = Join-Path $tmp 'Pipe Rack'
     $wb = Join-Path $proj 'CalcFlow.xlsx'; $std = Join-Path $proj 'Pipe Rack.std'; $frame = Join-Path $proj 'Pipe Rack.xlsx'
@@ -163,7 +199,7 @@ Test 'after a change in the frame workbook the model is written over only on a y
     Assert-Equal (& $said $o 'all      the STAAD model: writing Pipe Rack.std from Pipe Rack.xlsx (the frame workbook has changed since it was written)') 1 ($o -join "`n")
     Assert-Equal (& $said $o '         This puts the workbook''s model in the place of Pipe Rack.std, in the tool''s own writing of it. The model as it is now is kept beside it as a dated copy.') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'all      waits for you: writing over Pipe Rack.std needs your yes, and there is no window here to ask in.') 1 ($o -join "`n")
-    Assert-Equal (& $said $o '         Run all asks in its own window (Run all.cmd); from a script, add -OverwriteModel.') 1 ($o -join "`n")
+    Assert-Equal (& $said $o '         Run all asks in its own window (CalcFlow.cmd); from a script, add -OverwriteModel.') 1 ($o -join "`n")
     Assert-Equal (& $said $o '*`[ask*') 0 'the runner''s own line about the question is not shown twice'
     Assert-Equal (& $said $o 'all      STAAD*') 0 'the run stops there'
     Assert-Equal ([CalcFlow.SharedFile]::Sha256($std)) $was 'nothing is written without a yes'
@@ -211,7 +247,7 @@ Test 'Setup stops on a folder with neither a STAAD model nor a frame workbook, a
     Assert-Equal @(Get-ChildItem -LiteralPath $proj).Count 2
 }
 
-Test 'Setup in a folder that has its frame workbook: it is taken as it is, and gets its launchers where it has none' {
+Test 'Setup in a folder that has its frame workbook: it is taken as it is, with no launcher of its own written; the project''s menu is the launcher' {
     $proj = Join-Path $tmp 'proj-b'
     New-Item -ItemType Directory -Force -Path $proj, (Join-Path $tmp 'src') | Out-Null
     Set-Std (Join-Path $tmp 'src/portal.std')
@@ -222,9 +258,8 @@ Test 'Setup in a folder that has its frame workbook: it is taken as it is, and g
     $o = Invoke-CfCli setup -Out $proj -Master $master -Templates $lib
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-Equal (& $said $o 'frame    rack.xlsx: the frame workbook of this folder, left as it is') 1 ($o -join "`n")
-    Assert-Equal (& $said $o 'frame    rack.xlsx has no launchers beside it: writing them') 1 ($o -join "`n")
     Assert-Equal ([CalcFlow.SharedFile]::Sha256((Join-Path $proj 'rack.xlsx'))) $was 'the frame workbook is not touched'
-    foreach ($f in 'rack - std.cmd', 'rack - preview.cmd') { Assert-True (Test-Path -LiteralPath (Join-Path $proj $f)) $f }
+    Assert-Equal (@(Get-ChildItem -LiteralPath $proj -Filter '*.cmd' | ForEach-Object { $_.Name }) -join ' | ') 'CalcFlow.cmd' 'no launcher is written for the frame workbook'
     Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings((Join-Path $proj 'CalcFlow.xlsx'))['Frame workbook']) 'rack.xlsx'
     Assert-Equal @([CalcFlow.Flow]::FrameWorkbooks($proj)).Count 1 'no other workbook beside it'
 }

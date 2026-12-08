@@ -47,6 +47,12 @@ namespace CalcFlow
         public const string SetupTabsSetting = "Set-up tabs";
         // every step that is due, in order (cs/Flow.cs): from the frame workbook the model is kept in, when one is named
         public const string AllLauncher = "Run all.cmd";
+        // The one launcher written beside a workbook since 2026-12-08: the menu (CalcFlow.ps1 menu). The six of before
+        // (Run all.cmd, Refresh config.cmd, Check.cmd, Run calcs.cmd, Post-process ANL.cmd, Run STAAD.cmd) are no longer
+        // written and never deleted: the ones in a folder still work, and stay until they are removed by hand.
+        public const string MenuLauncher = "CalcFlow.cmd";
+        // where a refresh keeps the workbook as it was (beside the workbook until 2026-12-08)
+        public const string BackupFolder = "backups";
         public const string FrameSetting = "Frame workbook";
         // a project set up from a master workbook (CalcFlow.ps1 master, setup): the launcher written beside the master,
         // to be copied into a project's folder
@@ -223,7 +229,10 @@ namespace CalcFlow
             Progress.Begin("write", "Writing the workbook", sheets.Count);
             XlsxWriter.Write(tmp, sheets, null);
             Progress.End("write");
-            res.Backup = Path.Combine(dir, Path.GetFileNameWithoutExtension(workbook) + " (before refresh " + DateTime.Now.ToString("yyyy-MM-dd HHmmss", System.Globalization.CultureInfo.InvariantCulture) + ").xlsx");
+            // (kept out of the project's folder, which a copy per refresh would fill; none is ever deleted)
+            string keep = Path.Combine(Path.Combine(dir, "calcflow"), BackupFolder);
+            Directory.CreateDirectory(keep);
+            res.Backup = Path.Combine(keep, Path.GetFileNameWithoutExtension(workbook) + " (before refresh " + DateTime.Now.ToString("yyyy-MM-dd HHmmss", System.Globalization.CultureInfo.InvariantCulture) + ").xlsx");
             File.Move(workbook, res.Backup);
             File.Move(tmp, workbook);
             if (!string.IsNullOrEmpty(script)) WriteLaunchers(dir, script, models);
@@ -240,31 +249,25 @@ namespace CalcFlow
             return WriteLaunchers(dir, script, models);
         }
 
-        // models: a template of the workbook makes a STAAD model, so there is a launcher to run STAAD on them
+        // models: kept for the callers of before (the menu itself looks whether the workbook lists models)
         public static string[] WriteLaunchers(string dir, string script, bool models)
         {
-            var list = new List<string>(Always(dir, script));
-            if (models)
-                list.Add(WriteLauncher(dir, StaadLauncher, LauncherText(script, "staad", "Run STAAD",
-                    new[] { "Runs STAAD on each model that is written and has no results yet, or older ones,", "and says how each run ended. The models are the .std files in FilledInCalcs, STD Models." })));
-            return list.ToArray();
+            return new[] { WriteLauncher(dir, MenuLauncher, MenuText(script)) };
         }
 
-        static string[] Always(string dir, string script)
+        // the menu's launcher: CalcFlow.ps1 menu on the workbook beside it, in a window that closes at Quit and stays
+        // when the tool ends in an error before its menu (a repo that moved)
+        public static string MenuText(string script)
         {
-            return new[]
-            {
-                WriteLauncher(dir, PostProcessLauncher, LauncherText(script, "post-process", "Post-process .ANL",
-                    new[] { "Reads the STAAD analysis output and writes " + ModelData.FileName + " beside the workbook." })),
-                WriteLauncher(dir, CheckLauncher, LauncherText(script, "check", "Check",
-                    new[] { "Reads the saved workbook and the model, and lists what is missing or does not fit.", "Nothing is calculated." })),
-                WriteLauncher(dir, RunLauncher, LauncherText(script, "calcs", "Run calcs",
-                    new[] { "Checks the saved workbook, then fills and calculates the connection calcs that are due", "and writes the design summary: the connections, STAAD's member checks, the plate models." })),
-                WriteLauncher(dir, RefreshLauncher, LauncherText(script, "refresh", "Refresh config",
-                    new[] { "Rebuilds the workbook around the model and the templates folder as they are now,", "keeping everything you have filled in. The workbook as it was is kept beside it." })),
-                WriteLauncher(dir, AllLauncher, LauncherText(script, "all", "Run all",
-                    new[] { "Does every step that is due, in order, and stops where you are needed:", "the STAAD model from the frame workbook, its analysis, the reading of its results,", "the workbook brought up to date, then the calcs and the summary." }))
-            };
+            var sb = new StringBuilder();
+            sb.Append("@echo off\n");
+            sb.Append("rem CalcFlow: the menu of " + FileName + ", the workbook beside this file (Run all, Refresh, Check ...).\n");
+            sb.Append("rem Written with the workbook; CalcFlow.ps1 launchers writes it again if the repo moved.\n");
+            sb.Append("title CalcFlow\n");
+            sb.Append("\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -ExecutionPolicy Bypass -File \"" + Bat(script) +
+                "\" menu -Workbook \"%~dp0" + FileName + "\"\n");
+            sb.Append("if not %errorlevel%==0 pause\n");
+            return sb.ToString();
         }
 
         // settings: the values of tblStart to write (a new workbook: the templates folder; a refresh: what was saved).
@@ -276,25 +279,26 @@ namespace CalcFlow
             var step = new XStyle(); step.Bold = true; step.HAlign = "center"; step.VAlign = "top";
             var body = new XStyle(); body.Wrap = true; body.VAlign = "top";
             var link = new XStyle(); link.Bold = true; link.Underline = true; link.Color = "FF0563C1"; link.Size = 12; link.VAlign = "top";
-            const string blocked = " Excel asks before it opens a launcher: choose Yes. If links to files are blocked on this machine, double-click the .cmd file of the same name in this workbook's folder.";
-            Func<string, string, XCell> go = (file, text) => new XCell(new XFormula("HYPERLINK(\"" + file + "\",\"\u25B6  " + text + "\")", "\u25B6  " + text), link);
+            const string blocked = " Excel asks before it opens the launcher: choose Yes. If links to files are blocked on this machine, double-click " + MenuLauncher + " in this workbook's folder.";
+            // every link opens the one launcher, the menu: a link cannot choose a step, so its text says which key to press
+            Func<string, string, XCell> go = (file, text) => new XCell(new XFormula("HYPERLINK(\"" + MenuLauncher + "\",\"\u25B6  " + text + "\")", "\u25B6  " + text), link);
             s.Add(new XCell("CalcFlow", Palette.Title()));
             s.Add(new XCell("Steel connection calcs from one STAAD analysis output. Work down the steps. Save this workbook before you click a link: a step reads the saved file.", Palette.Note()));
             s.Add();
             s.Add(new XCell("Step", Palette.Header(ColumnKind.Key)), new XCell("Do this", Palette.Header(ColumnKind.Key)), new XCell("What happens", Palette.Header(ColumnKind.Key)));
             const string all = "Does every step below that is due, in order, and stops where you are needed, saying what waits. With a " + FrameSetting + " below: writes the STAAD model (.std) from it when it has changed, runs STAAD on it, and reads its results. Then: Post-process .ANL when the results are new, Refresh config when the model or the templates changed, Check, Run calcs. The first run stops for you to choose a connection at the beam ends (Model Config). Run it again after each change: a step that is not due is not done again.";
-            s.Add(new XCell("All at once", step), go(AllLauncher, "Run all"), new XCell(all + blocked, body));
+            s.Add(new XCell("All at once", step), go(AllLauncher, "CalcFlow menu: Enter = Run all"), new XCell("Opens " + MenuLauncher + ", the menu of this project. Press Enter there for Run all. " + all + blocked, body));
             s.RowHeights[s.Rows.Count - 1] = 82;
             var steps = new List<object[]>
             {
                 new object[] { "Run the analysis in STAAD.Pro", "With your usual output commands at the end of the input (member forces, support reactions ...). CalcFlow reads the .anl it writes." },
-                new object[] { go(PostProcessLauncher, "Post-process .ANL"), "Reads the .anl and writes " + ModelData.FileName + " beside this workbook (members, joints, supports, load cases, all end forces, enveloped end forces), then opens it." + blocked },
+                new object[] { "Run all reads the results", "Reads the .anl and writes " + ModelData.FileName + " beside this workbook (members, joints, supports, load cases, all end forces, enveloped end forces), then opens it." + blocked },
                 new object[] { "Connection Lib: name your connections", "Give each connection a name of your own (a mark) and choose its template. On the tab of that template, add a row with the same name and fill in its values: every input of the template is a column of that row. Two marks may share a template (the same detail with other dimensions)." },
                 new object[] { "Templates and Outputs: once per template", "On a template's tab, the Source row says where each column comes from (typed on the row, a force of the beam end, the beam number ...) and the Unit row its unit. On Outputs, mark the results to read back with Use = Y. Template Sheets lists every sheet of every template workbook and the tab that holds its inputs. On any tab, select a cell for a note on what it is and what it takes." },
                 new object[] { "Model Config: a connection at each beam end", "One row per beam. Choose a mark in Connection I and Connection J where a calc is needed, and correct Frames into (the member that end connects to). Then run Refresh config (below) when a template has no tab yet (a library of more than 20 templates gets a tab for the ones in use), or takes values per beam end: its tab of beam ends is listed from this tab." },
                 new object[] { "Load Cases: which cases count", "Use = Y on the load cases the calcs take." },
-                new object[] { go(CheckLauncher, "Check"), "Reads this workbook and the model and lists what is missing or does not fit, tab by tab. Nothing is calculated." },
-                new object[] { go(RunLauncher, "Run calcs"), "Checks, then fills a copy of each template per connection, calculates it, reads the results back and writes the design summary (calcflow\\reports, Design_Summary_<date>.xlsx): the connections, STAAD's member code checks, and the plate models. The filled-in copies are kept beside this workbook, in " + CalcRunner.FilledFolder + "\\<the .anl's name>, named by the template and the mark." }
+                new object[] { go(CheckLauncher, "CalcFlow menu: 3 = Check only"), "Reads this workbook and the model and lists what is missing or does not fit, tab by tab. Nothing is calculated." },
+                new object[] { "Run all runs the calcs", "Checks, then fills a copy of each template per connection, calculates it, reads the results back and writes the design summary (calcflow\\reports, Design_Summary_<date>.xlsx): the connections, STAAD's member code checks, and the plate models. The filled-in copies are kept beside this workbook, in " + CalcRunner.FilledFolder + "\\<the .anl's name>, named by the template and the mark." }
             };
             for (int i = 0; i < steps.Count; i++)
             {
@@ -304,12 +308,12 @@ namespace CalcFlow
                 s.RowHeights[s.Rows.Count - 1] = what.Length > 220 ? 64 : what.Length > 120 ? 48 : 34;
             }
             const string refresh = "When something changed: the model has new beams or load cases, a template was added to the templates folder or its cells moved, or you gave a template's Input cells or Result cells on the Templates tab. Rebuilds this workbook around what you have filled in: nothing typed is lost, and the workbook as it was is kept beside it. The window asks you to save and close this workbook, and opens it again when it is done.";
-            s.Add(new XCell("When needed", step), go(RefreshLauncher, "Refresh config"), new XCell(refresh, body));
+            s.Add(new XCell("When needed", step), go(RefreshLauncher, "CalcFlow menu: 2 = Refresh"), new XCell(refresh, body));
             s.RowHeights[s.Rows.Count - 1] = 66;
             if (models)
             {
                 // a template of this workbook writes a STAAD model from its filled-in copy
-                s.Add(new XCell("Models", step), go(StaadLauncher, "Run STAAD"), new XCell("For a template that writes a STAAD model. After Run calcs, write each model from its filled-in copy with the template's macro (the " + ProjectBook.ModelsTab + " tab says where and under what name); with " + WriteModelsSetting + " = Automatic below, Run calcs runs the macro for you and saves the model there. Run STAAD then analyses every model that is written and has no results yet, and says how each run ended. With " + RunStaadSetting + " = Automatic below, Run calcs does this too." + blocked, body));
+                s.Add(new XCell("Models", step), go(StaadLauncher, "CalcFlow menu: 6 = Run STAAD"), new XCell("For a template that writes a STAAD model. After Run calcs, write each model from its filled-in copy with the template's macro (the " + ProjectBook.ModelsTab + " tab says where and under what name); with " + WriteModelsSetting + " = Automatic below, Run calcs runs the macro for you and saves the model there. Run STAAD then analyses every model that is written and has no results yet, and says how each run ended. With " + RunStaadSetting + " = Automatic below, Run calcs does this too." + blocked, body));
                 s.RowHeights[s.Rows.Count - 1] = 82;
             }
             s.Add();

@@ -30,8 +30,8 @@ Test 'new with an .anl and templates: Model Config per beam with frames-into gue
     Assert-Equal "$($src['Fx']) $($src['Mz']) $($src['wleg (in.)'])" 'Fx Mz Typed here'
     Assert-Equal $s.Text(2, 3) 'in' 'the unit from the label'
     Assert-Equal $s.Text(3, 2) '70' "the template's own value"
-    foreach ($f in 'Post-process ANL.cmd', 'Check.cmd', 'Run calcs.cmd') { Assert-True (Test-Path -LiteralPath (Join-Path $proj $f)) "no $f" }
-    Assert-Match ([IO.File]::ReadAllText((Join-Path $proj 'Run calcs.cmd'))) 'CalcFlow\.ps1" calcs -Workbook "%~dp0CalcFlow\.xlsx"'
+    Assert-Equal (@(Get-ChildItem -LiteralPath $proj -Filter '*.cmd' | ForEach-Object { $_.Name }) -join ' | ') 'CalcFlow.cmd' 'one launcher, the menu'
+    Assert-Match ([IO.File]::ReadAllText((Join-Path $proj 'CalcFlow.cmd'))) 'CalcFlow\.ps1" menu -Workbook "%~dp0CalcFlow\.xlsx"'
     Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings($wbPath))['Templates folder'] $templates
     Assert-True (Test-Path -LiteralPath (Join-Path $proj 'Model_Data.xlsx')) 'Model_Data.xlsx'
 }

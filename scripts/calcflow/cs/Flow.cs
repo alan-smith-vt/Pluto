@@ -97,7 +97,10 @@ namespace CalcFlow
         public static string FrameBase(string frameWorkbook)
         {
             string full = Path.GetFullPath(frameWorkbook), dir = Path.GetDirectoryName(full) ?? "", name = Path.GetFileNameWithoutExtension(full);
+            // (the frame workbook's own launcher says the name: its menu "<name>.cmd" since 2026-12-08, "<name> - std.cmd"
+            // before; a project that has neither writes under the workbook's own name)
             string outName = name, cmd = Path.Combine(dir, name + " - std.cmd");
+            if (!File.Exists(cmd)) cmd = Path.Combine(dir, name + ".cmd");
             if (File.Exists(cmd))
             {
                 Match m = Regex.Match(File.ReadAllText(cmd, Encoding.Default), "-Out \"%~dp0([^\"]+)\"");
