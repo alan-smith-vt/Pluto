@@ -260,6 +260,63 @@ namespace CalcFlow
                 " with inputs on no tab, " + I(rows.Count - own - wait - part - none) + " with no input found (tab " + SheetsTab + " lists each)";
         }
 
+        // ================================================================= the template tabs a project's workbook shows
+
+        // The templates in use, in a workbook tied to a model: one with a mark chosen at a beam end (Connection I or
+        // Connection J on Model Config), or with a mark on Connection Lib that has no row on its tab yet (the tab waits
+        // for that row). Each -> why, in words. The tabs of the other templates are in the workbook and hidden.
+        // lib: the rows of Connection Lib; config: those of Model Config; rowsOf: the marks that have a row on a
+        // template's tab (null: the template has no tab).
+        internal static Dictionary<string, string> InUse(IEnumerable<Dictionary<string, string>> lib, IEnumerable<Dictionary<string, string>> config, Func<string, IEnumerable<string>> rowsOf)
+        {
+            var use = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var called = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var b in config)
+                foreach (string e in new[] { "I", "J" }) { string m = V(b, "Connection " + e); if (m.Length > 0) called.Add(m); }
+            List<Dictionary<string, string>> marks = lib.Where(l => V(l, "Connection").Length > 0 && V(l, "Template").Length > 0).ToList();
+            foreach (var l in marks)
+                if (called.Contains(V(l, "Connection")) && !use.ContainsKey(V(l, "Template"))) use[V(l, "Template")] = "connection " + V(l, "Connection") + " is chosen at a beam end";
+            var rows = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var l in marks)
+            {
+                string t = V(l, "Template");
+                if (use.ContainsKey(t)) continue;
+                HashSet<string> has;
+                if (!rows.TryGetValue(t, out has))
+                {
+                    IEnumerable<string> on = rowsOf(t);
+                    has = on == null ? null : new HashSet<string>(on.Select(x => (x ?? "").Trim()), StringComparer.OrdinalIgnoreCase);
+                    rows[t] = has;
+                }
+                if (has != null && !has.Contains(V(l, "Connection"))) use[t] = "connection " + V(l, "Connection") + " has no row on it yet";
+            }
+            return use;
+        }
+
+        // the marks that have a row on a template's tab of a saved workbook (null: no such tab)
+        static IEnumerable<string> MarksOn(XWorkbook wb, string tab)
+        {
+            XSheet s = wb.Sheet(tab);
+            if (s == null) return null;
+            var marks = new List<string>();
+            for (int r = FirstMarkRow; r < s.Rows.Count; r++) { string m = s.Text(r, 0).Trim(); if (m.Length > 0) marks.Add(m); }
+            return marks;
+        }
+
+        // how many template tabs a written workbook shows and holds hidden, in one line ("" when none is hidden)
+        public static string TabsLine(string workbook)
+        {
+            XWorkbook wb = Xlsx.Read(workbook, 4);
+            int shown = 0, hidden = 0;
+            foreach (var t in OldTab(wb, TemplatesTab))
+            {
+                XSheet s = V(t, "Template").Length == 0 ? null : wb.Sheet(V(t, "Template"));
+                if (s == null) continue;
+                if (s.Hidden) hidden++; else shown++;
+            }
+            return hidden == 0 ? "" : I(shown) + " template tab(s) shown, " + I(hidden) + " in the workbook and hidden: no beam end calls their connections (in Excel, right-click a tab and choose Unhide to look at one)";
+        }
+
         // One calc of a template workbook: the sheet its tab is named for, and the other sheets whose inputs it takes.
         sealed class CalcSheets
         {
@@ -339,6 +396,14 @@ namespace CalcFlow
         // load cases. They are kept by beam and case number, and would land on another model's beams of the same
         // numbers. Everything that does not depend on a model is carried over as in a refresh.
         public static List<XOutSheet> Sheets(AnalysisPackage pkg, HarvestResult harvest, XWorkbook old, string templatesDir, List<string> notes, bool withoutModel)
+        {
+            return Sheets(pkg, harvest, old, templatesDir, notes, withoutModel, false);
+        }
+
+        // project: the workbook is tied to a model (a project's, not a master): it shows the tabs of the templates in
+        // use (InUse) and holds the others hidden, each with its tab of beam ends. What is on a hidden tab is kept,
+        // checked and used like any other.
+        public static List<XOutSheet> Sheets(AnalysisPackage pkg, HarvestResult harvest, XWorkbook old, string templatesDir, List<string> notes, bool withoutModel, bool project)
         {
             if (notes == null) notes = new List<string>();
             var sheets = new List<XOutSheet>();
@@ -981,6 +1046,21 @@ namespace CalcFlow
             Hints.Table(ts, "tblTemplateSheets", SheetCols);
             sheets.Add(ts);
 
+            // ---- a project's workbook shows the tabs of the templates in use; the others are in it, hidden
+            if (project)
+            {
+                Dictionary<string, string> use = InUse(oldLib, beams, tname =>
+                {
+                    XOutSheet sch = schedules.FirstOrDefault(x => Same(x.Name, tname));
+                    return sch == null ? null : Enumerable.Range(FirstMarkRow, Math.Max(0, sch.Rows.Count - FirstMarkRow)).Select(r => Shown(sch.Rows[r], 0)).Where(x => x.Length > 0);
+                });
+                foreach (var t in templates)
+                {
+                    string tname = V(t, "Template"), ends = V(t, "Beam ends tab");
+                    if (tname.Length == 0 || use.ContainsKey(tname)) continue;
+                    foreach (XOutSheet sch in schedules.Where(x => Same(x.Name, tname) || (ends.Length > 0 && Same(x.Name, ends)))) sch.Hidden = true;
+                }
+            }
             sheets.AddRange(schedules);
 
             // ---- Template Cells, Outputs, Sign Maps, Load Cases

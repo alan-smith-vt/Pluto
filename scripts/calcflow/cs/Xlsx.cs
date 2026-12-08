@@ -38,6 +38,7 @@ namespace CalcFlow
     public sealed class XSheet
     {
         public string Name = "";
+        public bool Hidden;                                           // the tab is hidden in the workbook (its cells are read all the same)
         public readonly List<string[]> Rows = new List<string[]>();   // Rows[r] = cells of spreadsheet row r+1 (null = none)
         public int MaxCols = 256;
 
@@ -250,13 +251,13 @@ namespace CalcFlow
                     {
                         if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "sheet")
                         {
-                            string name = xr.GetAttribute("name"), rid = null;
+                            string name = xr.GetAttribute("name"), rid = null, state = xr.GetAttribute("state");
                             if (xr.MoveToFirstAttribute())
                             {
                                 do { if (xr.LocalName == "id" && xr.NamespaceURI.Length > 0) rid = xr.Value; } while (xr.MoveToNextAttribute());
                                 xr.MoveToElement();
                             }
-                            order.Add(new[] { DecodeX(name ?? ""), rid ?? "" });
+                            order.Add(new[] { DecodeX(name ?? ""), rid ?? "", state ?? "" });
                         }
                         else if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "definedName")
                         {
@@ -283,6 +284,7 @@ namespace CalcFlow
                     if (e == null) continue;
                     var sheet = new XSheet();
                     sheet.Name = sh[0];
+                    sheet.Hidden = sh[2].EndsWith("idden", StringComparison.OrdinalIgnoreCase);      // hidden, veryHidden
                     sheet.MaxCols = maxCols;
                     ReadSheet(e, shared, sheet);
                     wb.Sheets.Add(sheet);
@@ -881,6 +883,7 @@ namespace CalcFlow
     public sealed class XOutSheet
     {
         public string Name = "Sheet1";
+        public bool Hidden;                    // the tab is in the workbook and not shown (Excel: right-click a tab, Unhide)
         public string TabColor;
         public readonly List<object[]> Rows = new List<object[]>();
         // rows after Rows that are produced as they are written (a long table is never held in memory): the source and
@@ -1026,7 +1029,7 @@ namespace CalcFlow
                         }
                         // each sheet goes straight into its zip entry, a piece at a time
                         ZipArchiveEntry e = zip.CreateEntry("xl/worksheets/sheet" + (i + 1).ToString(CultureInfo.InvariantCulture) + ".xml", CompressionLevel.Optimal);
-                        using (Stream es = e.Open()) SheetPart(s, styles, sst, sstIndex, ref sstCount, i == 0, mine.Count, es);
+                        using (Stream es = e.Open()) SheetPart(s, styles, sst, sstIndex, ref sstCount, i == ActiveSheet(sheets), mine.Count, es);
                         if (mine.Count == 0) continue;
                         var rels = new StringBuilder();
                         rels.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
@@ -1096,14 +1099,27 @@ namespace CalcFlow
             return Encoding.UTF8.GetBytes(sb.ToString());
         }
 
+        // the sheet the workbook opens on: the first that is not hidden (a workbook has to show one: were all
+        // hidden, the first is shown)
+        static int ActiveSheet(IList<XOutSheet> sheets)
+        {
+            for (int i = 0; i < sheets.Count; i++) if (!sheets[i].Hidden) return i;
+            return 0;
+        }
+
         static byte[] WorkbookPart(IList<XOutSheet> sheets, IDictionary<string, string> names)
         {
             var sb = new StringBuilder();
             sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
             sb.Append("<workbook xmlns=\"").Append(NsMain).Append("\" xmlns:r=\"").Append(NsRel).Append("\">");
-            sb.Append("<workbookPr/><bookViews><workbookView activeTab=\"0\"/></bookViews><sheets>");
+            int active = ActiveSheet(sheets);
+            sb.Append("<workbookPr/><bookViews><workbookView activeTab=\"").Append(active).Append("\"/></bookViews><sheets>");
             for (int i = 0; i < sheets.Count; i++)
-                sb.Append("<sheet name=\"").Append(Esc(sheets[i].Name)).Append("\" sheetId=\"").Append(i + 1).Append("\" r:id=\"rId").Append(i + 1).Append("\"/>");
+            {
+                sb.Append("<sheet name=\"").Append(Esc(sheets[i].Name)).Append("\" sheetId=\"").Append(i + 1).Append("\"");
+                if (sheets[i].Hidden && i != active) sb.Append(" state=\"hidden\"");
+                sb.Append(" r:id=\"rId").Append(i + 1).Append("\"/>");
+            }
             sb.Append("</sheets>");
             var defs = new List<string>();
             for (int i = 0; i < sheets.Count; i++)
