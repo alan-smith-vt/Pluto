@@ -38,10 +38,10 @@
 #                   (FrameSapLibrary; -SapLibrary <folder> names it, else <Program Files>\Computers and Structures\
 #                   SAP2000 <version>\Property Libraries\Sections): a file SAP's library has gets its full path here,
 #                   a file or shape it has not refuses the .s2k (SAP would make the section a General one of all ones).
-#         -Xlsx     <base>.xlsx, the frame workbook, and its launchers ("<base> - preview.cmd", "<base> - s2k.cmd",
-#                   "<base> - open in SAP.cmd", "<base> - std.cmd", "<base> - run STAAD.cmd"). A frame SAP's
-#                   automatic mesh joins to joints on its span is split there first (FrameMesh), as SAP's analysis
-#                   meshes it: the pieces keep its section,
+#         -Xlsx     <base>.xlsx, the frame workbook, and its launcher "<base>.cmd" beside it: the menu (-Menu below),
+#                   which the Start sheet's one link opens. (-MenuLauncher below: a host project's menu in its place.)
+#                   A frame SAP's automatic mesh joins to joints on its span is split there first (FrameMesh), as
+#                   SAP's analysis meshes it: the pieces keep its section,
 #                   insertion point, offsets, releases at its ends, loads, groups and STAAD design values; [split]
 #                   lines name them, and every output of the run takes them. So each Frames row is one STAAD member.
 #                   -In <name>.xlsx -Xlsx -Out <new> does it for a workbook that got a joint on a frame's span since.
@@ -69,6 +69,36 @@
 #                   links, loads by pattern / case / combination, per-frame properties; the build's notes in Checks.
 #                   A previous sidecar's user layer (colours, cuts, hand-made groups) is kept. -ModelId names it
 #                   (default sap/<name>).
+#         -View     -Preview's two files, then Pluto's viewer with that model loaded. A page opened as a file may not
+#                   read the files beside it, so this runner serves them, to this machine only: the repo's viewer\
+#                   folder and the model's two files at http://localhost:<a free port>/ (System.Net.HttpListener), the
+#                   default browser opened at index.html?bin=model/<base>.bin&features=model/<base>.features.json.
+#                   It serves until Enter is pressed in its window, then stops; the viewer's Reload and Auto-reload
+#                   work while it serves. Where the listener cannot start (access denied, the port taken) it says so
+#                   in one line, opens viewer\index.html as a file and the model's folder, and says which two files
+#                   to choose there. Not with -Watch.
+#                   -NoOpen: nothing is opened (no browser, no folder); the address is said, and served all the same.
+#                   For a test: -ViewSeconds <n> stops serving after n seconds (with no window to press Enter in, 60
+#                   by default) and -ViewPort <n> takes that port, not a free one.
+#                     ... -File scripts\frame\Build-Frame.ps1 -In "<project dir>\rack.xlsx" -View
+#   -Menu           -In <x>.xlsx: the workbook's menu, what its launcher "<x>.cmd" runs. It asks for a number until Q:
+#                     1  Write the STAAD model (.std)         -Std
+#                     2  Write it and run STAAD               -Std -RunStaad
+#                     3  Write the SAP2000 file (.s2k)        -S2k -Preview
+#                     4  Write it and open SAP2000            -S2k -Preview -Open
+#                     5  Write the viewer files               -Preview
+#                     6  Write them and open the 3D viewer    -View
+#                     Q  Quit
+#                   Each choice is this runner again in a process of its own, with that step's switches and the menu's
+#                   -In and -Out (and -SapLibrary, -ModelId, -Staad..., -Force, -NoOpen, -ViewSeconds, -ViewPort when
+#                   given): its report shows in the window, its questions (-Std's "Write over <name>.std?") are asked
+#                   there, and the menu says how it ended (its exit code) and comes back. Q, or the end of a piped
+#                   input, ends the menu with exit code 0. With the output piped, RESULT {"kind":"menu" ...} lists the
+#                   steps run and their exit codes.
+#   -MenuLauncher <file>  with -Xlsx, -NewWorkbook, -Refresh or -Launchers, for a host project that has a menu of its
+#                   own (CalcFlow: -MenuLauncher CalcFlow.cmd): no launcher is written, and the Start sheet's one link
+#                   opens that file (a name beside the workbook, or a path from its folder). The host's menu calls
+#                   -Std, -View and the rest itself. The workbook's Refresh command carries the switch.
 #   -Open           (with -S2k; production machine) imports the .s2k in a SAP2000 of its own: scripts\sap\Run-Sap.ps1
 #                   -Open <s2k> -Stamp -NewInstance -KeepOpen in a separate PowerShell (the SAP controller), stamped for
 #                   that SAP's version and saved beside it as .sdb; SAP's joint, frame and link counts are compared with
@@ -98,13 +128,18 @@
 #                     ... -File scripts\frame\Build-Frame.ps1 -In "<project dir>\rack.s2k" -Xlsx -NewDesign
 #   -Watch          with an .xlsx: every save rebuilds the outputs (-Preview when none is given); Ctrl+C stops
 #   -NewWorkbook    -Out <name>.xlsx: an empty workbook (-Units "Kip, in, F" by default, -SapVersion 22.0.0) and its
-#                   launchers; an existing workbook as for -Xlsx
+#                   menu's launcher; an existing workbook as for -Xlsx
 #   -Force          replace a .s2k, .std or workbook changed since this runner wrote it (see -S2k, -Std, -Xlsx)
 #   -Refresh        -In <x>.xlsx: the workbook in this version's layout, written over itself with every typed cell
-#                   kept (the previous file stays as <x>.xlsx.bak)
-#   -Launchers      -In <x>.xlsx: the workbook's launchers written again beside it, the workbook itself untouched (a
-#                   workbook brought into a folder without them, or a repo that moved). Their outputs take the
-#                   workbook's name. CalcFlow's Setup uses it for a frame workbook that has none.
+#                   kept (the previous file stays as <x>.xlsx.bak), and its menu's launcher again
+#   -Launchers      -In <x>.xlsx: the workbook's launcher "<x>.cmd" (its menu) written again beside it, the workbook
+#                   itself untouched (a workbook brought into a folder without it, or a repo that moved). Its outputs
+#                   take the workbook's name. CalcFlow's Setup uses it for a frame workbook that has none; with
+#                   -MenuLauncher it writes nothing (the link in a workbook is changed by -Refresh -MenuLauncher).
+#                   One launcher is written, where there were five until 2026-12-08 ("<x> - preview.cmd", "- s2k.cmd",
+#                   "- open in SAP.cmd", "- std.cmd", "- run STAAD.cmd"): those are never written again and never
+#                   deleted, so the ones in a folder stay until they are removed by hand. A "<x>.cmd" this runner did
+#                   not write is left as it is, with a warning.
 #   -Out <base>     default beside the input, same name with spaces -> underscores ("<name>_edit" for a workbook beside
 #                   the <name>.s2k it was made from); an existing folder or a path ending in \ or / means
 #                   <folder>\<name>; a trailing .s2k or .xlsx is dropped. Outputs inside this repo are refused.
@@ -131,6 +166,8 @@
 #   powershell.exe ... -File scripts\frame\Build-Frame.ps1 -In "<project dir>\rack.xlsx" -Preview -Watch
 #   powershell.exe ... -File scripts\frame\Build-Frame.ps1 -In "<project dir>\rack.xlsx" -S2k -Preview
 #   powershell.exe ... -File scripts\frame\Build-Frame.ps1 -In "<project dir>\rack.xlsx" -Std
+#   powershell.exe ... -File scripts\frame\Build-Frame.ps1 -In "<project dir>\rack.xlsx" -View
+#   powershell.exe ... -File scripts\frame\Build-Frame.ps1 -In "<project dir>\rack.xlsx" -Menu
 #   powershell.exe ... -File scripts\frame\Build-Frame.ps1 -In "<project dir>\job.xlsx" -Xlsx -S2k -Preview   (a CAESAR workbook: job_sap.*)
 #   powershell.exe ... -File scripts\frame\Build-Frame.ps1 -In "<project dir>\rack.std" -Xlsx -S2k   (a .std from -Std: rack_std.*)
 #   powershell.exe ... -File scripts\frame\Build-Frame.ps1 -NewWorkbook -Out "<project dir>\duct.xlsx" -Units "lb, in, F"
@@ -149,6 +186,12 @@ param(
     [switch]$NewWorkbook,
     [switch]$Refresh,
     [switch]$Launchers,
+    [switch]$Menu,
+    [string]$MenuLauncher,
+    [switch]$View,
+    [switch]$NoOpen,
+    [int]$ViewSeconds = 0,
+    [int]$ViewPort = 0,
     [string]$Units,
     [string]$SapVersion,
     [string]$SapLibrary,
@@ -229,6 +272,19 @@ function Set-StampXlsx([string]$file, [string]$stamp, [string]$format, [string]$
     if ($o.PSObject.Properties["xlsx"]) { $o.xlsx = $part } else { $o | Add-Member -NotePropertyName xlsx -NotePropertyValue $part }
     [IO.File]::WriteAllText($stamp, (ConvertTo-Json -InputObject $o -Depth 6 -Compress), (New-Object Text.UTF8Encoding($false)))
 }
+# the workbook's menu ("<name>.cmd"), written beside it and said on one line. With -MenuLauncher (a host project's own
+# menu) none is written. A file of that name this runner did not write is left as it is. $script:menuFile: the file
+# written, or $null. The five launchers of before 2026-12-08 are neither written nor deleted.
+function Write-Menu($run) {
+    $script:menuFile = $null
+    if (-not $run.OwnMenu) { Say "menu" ("no launcher written: the Start sheet's link opens {0}, the project's own menu (-MenuLauncher)" -f $run.MenuCmd); return }
+    if ($run.ForeignMenu()) {
+        Say "warn" ("{0} is not this runner's writing (another file of the menu's name): it is left as it is, and the menu is not written. Rename it, then run -Launchers" -f [IO.Path]::Combine($run.Folder, $run.MenuCmd))
+        return
+    }
+    $script:menuFile = @($run.WriteLaunchers())[0]
+    Say "write" ("{0}: the workbook's menu (STAAD, SAP2000, the 3D viewer); double-click it, or use the Start sheet's link" -f $script:menuFile)
+}
 function Innermost($err) { $e = $err.Exception; while ($e.InnerException) { $e = $e.InnerException }; return $e.Message }
 # a build's error with the step it came from when it is not one of Pluto's own (which name their sheet and cell)
 $script:step = ""
@@ -243,6 +299,13 @@ function InRepo([string]$p) { return $p.Equals($repoRoot, [StringComparison]::Or
 
 # ---- check: arguments and the output location, before the C# batch loads ----
 $modes = @($In, $Probe, $StdProbe, $ProbeCheck) | Where-Object { $_ }
+if (($Menu -or $View) -and -not $In) { Fail "Build-Frame: -Menu takes -In <frame workbook>.xlsx, and -View takes -In <the model>" }
+if ($MenuLauncher) {
+    # a host project's own menu, as the Start sheet links to it: a file name beside the workbook, or a path
+    if (-not ($Xlsx -or $NewWorkbook -or $Refresh -or $Launchers)) { Fail "Build-Frame: -MenuLauncher goes with -Xlsx, -NewWorkbook, -Refresh or -Launchers: it names the menu the workbook's Start sheet links to" }
+    $MenuLauncher = $MenuLauncher.Trim()
+    if ($MenuLauncher.Length -eq 0 -or $MenuLauncher.IndexOfAny([char[]]@([char]34, [char]60, [char]62, [char]124, [char]42, [char]63)) -ge 0) { Fail "Build-Frame: -MenuLauncher takes the file name of the host project's menu, as the Start sheet links to it (-MenuLauncher CalcFlow.cmd)" }
+}
 if ($NewWorkbook) {
     if ($modes.Count -ne 0 -or -not $Out) { Fail "Build-Frame: -NewWorkbook takes -Out <name>.xlsx (and -Units, -SapVersion) only" }
 } elseif ($modes.Count -ne 1) { Fail "Build-Frame: give one of -In <.s2k | .xlsx | .frame.json | .std | .cii | .toml | .pipe.json>, -NewWorkbook -Out <name>.xlsx, -Probe <folder>, -StdProbe <folder>, -ProbeCheck <SAP's export .s2k>" }
@@ -281,6 +344,12 @@ if ($In) {
     if ($Refresh -and $kind -ne "xlsx") { Fail "Build-Frame: -Refresh takes -In <frame workbook>.xlsx" }
     if ($Launchers -and $kind -ne "xlsx") { Fail "Build-Frame: -Launchers takes -In <frame workbook>.xlsx" }
     if ($Launchers -and (InRepo ([IO.Path]::GetDirectoryName($inPath)))) { Fail ("Build-Frame: refusing to write launchers inside the Pluto repo ({0}): a project's workbook is kept outside it" -f $repoRoot) }
+    if ($Menu -and $kind -ne "xlsx") { Fail "Build-Frame: -Menu takes -In <frame workbook>.xlsx" }
+    if ($Menu -and ($S2k -or $Std -or $Xlsx -or $Json -or $Preview -or $View -or $Watch -or $Open -or $RunStaad -or $Refresh -or $Launchers -or $Merge -or $NewDesign)) { Fail "Build-Frame: -Menu is the workbook's menu, and its choices are the steps: give it -In <frame workbook>.xlsx (and -Out) only" }
+    if ($View -and ($Refresh -or $Launchers)) { Fail "Build-Frame: -View shows a model it builds: not with -Refresh or -Launchers" }
+    if ($View -and $Watch) { Fail "Build-Frame: -View is not for -Watch (it serves the viewer until Enter; -Preview -Watch rebuilds its files on every save)" }
+    if ($View -and ($ViewSeconds -lt 0 -or $ViewPort -lt 0 -or $ViewPort -gt 65535)) { Fail "Build-Frame: -ViewSeconds is a number of seconds, and -ViewPort a port (1 to 65535)" }
+    if ($View) { $Preview = $true }
     if ($Watch -and $kind -ne "xlsx") { Fail "Build-Frame: -Watch follows a frame workbook: -In <name>.xlsx (a CAESAR model seeds once: -In <job> -Xlsx, then watch that workbook)" }
     if ($Watch -and -not ($S2k -or $Std -or $Json -or $Preview)) { $Preview = $true }
     if ($Open -and $Watch) { Fail "Build-Frame: -Open is not for -Watch (it would start SAP on every save)" }
@@ -319,7 +388,7 @@ if ($outBase) {
     $s2kFile = $outBase + ".s2k"; $stdFile = $outBase + ".std"; $jsonFile = $outBase + ".frame.json"; $binFile = $outBase + ".bin"; $scFile = $outBase + ".features.json"; $stampFile = $outBase + ".build.json"
     $xlsxFile = $(if ($NewWorkbook -or $Xlsx) { $outBase + ".xlsx" } else { $inPath })
 }
-if ($S2k -or $Std -or $Json -or $Preview -or $Xlsx -or $NewWorkbook) {
+if ($S2k -or $Std -or $Json -or $Preview -or $Xlsx -or $NewWorkbook -or $Menu) {
     if (InRepo $outBase) { Fail ("Build-Frame: refusing to write {0}.* inside the Pluto repo ({1}): project outputs never land in Pluto. Pass -Out <project dir>\<name>." -f $outBase, $repoRoot) }
     foreach ($pair in @(@($S2k, $s2kFile, "-S2k"), @($Std, $stdFile, "-Std"), @($Json, $jsonFile, "-Json"), @($Xlsx, ($outBase + ".xlsx"), "-Xlsx"))) {
         if ($pair[0] -and $inPath -and $pair[1].Equals($inPath, [StringComparison]::OrdinalIgnoreCase)) { Fail ("Build-Frame: {0} would write over the input {1}; pass -Out <another name>" -f $pair[2], $inPath) }
@@ -329,7 +398,7 @@ if ($S2k -or $Std -or $Json -or $Preview -or $Xlsx -or $NewWorkbook) {
 }
 $outs = @(); if ($S2k) { $outs += $s2kFile }; if ($Std) { $outs += $stdFile }; if ($Xlsx) { $outs += ($outBase + ".xlsx") }; if ($Json) { $outs += $jsonFile }; if ($Preview) { $outs += $binFile; $outs += $scFile }
 if ($inPath) { Set-ReportDirs $outBase $inPath }
-if ($inPath -and -not $Refresh) {
+if ($inPath -and -not $Refresh -and -not $Menu) {
     if ($script:Tidy) {
         $kinds = @{ s2k = "a SAP2000 .s2k"; xlsx = "a frame workbook"; json = "a .frame.json model"; std = "a STAAD .std"; pipe = "a CAESAR model" }
         $names = @($outs | ForEach-Object { [IO.Path]::GetFileName($_) })
@@ -337,6 +406,68 @@ if ($inPath -and -not $Refresh) {
         Head $title (Folder-Lines $outBase $inPath)
     }
     else { Say "check" ("{0} ({1}) -> {2}" -f $inPath, $kind, $(if ($outs.Count) { $outs -join ", " } else { "no files (a report only)" })) }
+}
+
+# ---- -Menu: the workbook's menu. Each choice is this runner again, in a process of its own (so nothing loads here) ----
+if ($Menu) {
+    $menuSteps = @(
+        @("1", "Write the STAAD model (.std)", @("-Std")),
+        @("2", "Write it and run STAAD", @("-Std", "-RunStaad")),
+        @("3", "Write the SAP2000 file (.s2k)", @("-S2k", "-Preview")),
+        @("4", "Write it and open SAP2000", @("-S2k", "-Preview", "-Open")),
+        @("5", "Write the viewer files", @("-Preview")),
+        @("6", "Write them and open the 3D viewer", @("-View")))
+    # what the menu was given goes to every step
+    $more = @()
+    if ($SapLibrary) { $more += @("-SapLibrary", $SapLibrary) }
+    if ($ModelId) { $more += @("-ModelId", $ModelId) }
+    if ($StaadProgram) { $more += @("-StaadProgram", $StaadProgram) }
+    if ($StaadOptions) { $more += @("-StaadOptions", $StaadOptions) }
+    if ($PSBoundParameters.ContainsKey("StaadSeconds")) { $more += @("-StaadSeconds", [string]$StaadSeconds) }
+    if ($Force) { $more += "-Force" }
+    if ($NoOpen) { $more += "-NoOpen" }
+    if ($ViewSeconds -gt 0) { $more += @("-ViewSeconds", [string]$ViewSeconds) }
+    if ($ViewPort -gt 0) { $more += @("-ViewPort", [string]$ViewPort) }
+    $ps = (Get-Process -Id $PID).Path
+    $piped = $false
+    try { $piped = [Console]::IsInputRedirected } catch { }
+    $ran = @()
+    while ($true) {
+        Write-Host ""
+        Write-Host (Paint ("Pluto  {0}" -f [IO.Path]::GetFileName($inPath)) "1")
+        Write-Host ("  in    " + [IO.Path]::GetDirectoryName($inPath))
+        Write-Host ""
+        foreach ($m in $menuSteps) { Write-Host ("  {0}  {1}" -f $m[0], $m[1]) }
+        Write-Host "  Q  Quit"
+        Write-Host ""
+        Write-Host -NoNewline "Choose 1 to 6, or Q, then Enter: "
+        $answer = [Console]::In.ReadLine()
+        if ($null -eq $answer) { Write-Host ""; break }       # the input ended: no one to choose
+        if ($piped) { Write-Host $answer }                     # (a piped answer does not show by itself)
+        $answer = $answer.Trim()
+        if ($answer -match '^(q|quit|exit)$') { break }
+        $pick = $null
+        foreach ($m in $menuSteps) { if ($m[0] -eq $answer) { $pick = $m } }
+        if (-not $pick) { if ($answer) { Write-Host (Paint ("""{0}"" is not on the menu." -f $answer) "33") }; continue }
+        Write-Host ""
+        Write-Host (Paint ("{0}  {1}" -f $pick[0], $pick[1]) "1")
+        $stepArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $PSCommandPath, "-In", $inPath, "-Out", $outBase) + $pick[2] + $more
+        # the step takes this window: its report shows as it comes, and it asks its own questions here. With the
+        # menu's input piped there is no one to ask, and the step gets an input that has ended
+        $code = 1
+        try {
+            if ($piped) { $null | & $ps @stepArgs } else { & $ps @stepArgs }
+            $code = $LASTEXITCODE
+        } catch { Write-Host (Paint ("The step did not start: {0}" -f $_.Exception.Message) "31") }
+        $ran += ("{""choice"":" + (Q $pick[0]) + ",""code"":" + $code + "}")
+        Write-Host ""
+        # how the step ended, by its exit code; what it did is in its own report, above
+        if ($code -eq 0) { Write-Host (Paint ("Finished without an error: {0}." -f $pick[1]) "32") }
+        elseif ($code -eq 3) { Write-Host (Paint ("Not written: {0} needs your yes, and there is no window to ask in." -f [IO.Path]::GetFileName($stdFile)) "33") }
+        else { Write-Host (Paint ("Stopped with an error (exit code {1}): {0}. Its lines above say why." -f $pick[1], $code) "31") }
+    }
+    if (-not $script:Tidy) { Write-Output ("RESULT {""kind"":""menu"",""xlsx"":" + (Q $inPath) + ",""steps"":[" + ($ran -join ",") + "]}") }
+    exit 0
 }
 
 # ---- load: the C# batch ----
@@ -385,22 +516,24 @@ if ($NewWorkbook) {
         if ($go -eq "keep") { Say "keep" ("{0}: kept as it is; nothing written" -f $xlsxFile); Result ("{""kind"":""new"",""xlsx"":null,""kept"":" + (Q $xlsxFile) + "}") "nothing written"; exit 0 }
         if ($go -eq "backup") { [IO.File]::Copy($xlsxFile, $xlsxFile + ".bak", $true); Say "write" ("{0}.bak: the workbook as it was" -f $xlsxFile) }
         $model = [FrameWorkbook]::Template($Units, $SapVersion)
-        $run = [FrameWorkbookRun]::For($xlsxFile, $repoRoot, $null)
+        $run = [FrameWorkbookRun]::For($xlsxFile, $repoRoot, $null, $MenuLauncher)
         [FrameWorkbook]::Write($model, $xlsxFile, "a new model", $run)
         Set-StampXlsx $xlsxFile $stampFile "pluto-frame-build" ([DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"))
-        Say "write" ("{0}: an empty frame model ({1}) to edit in Excel; then Build-Frame.ps1 -In ""{0}"" -Preview" -f $xlsxFile, $model.Units)
-        Say-Launchers ($run.WriteLaunchers())
-        Result ("{""kind"":""new"",""xlsx"":" + (Q $xlsxFile) + ",""units"":" + (Q $model.Units) + "}") "an empty workbook written"
+        Say "write" ("{0}: an empty frame model ({1}) to edit in Excel; then Build-Frame.ps1 -In ""{0}"" -View" -f $xlsxFile, $model.Units)
+        Write-Menu $run
+        Result ("{""kind"":""new"",""xlsx"":" + (Q $xlsxFile) + ",""units"":" + (Q $model.Units) + ",""launcher"":" + (Q $script:menuFile) + ",""menu"":" + (Q $run.MenuCmd) + "}") "an empty workbook written"
         exit 0
     } catch { Fail (Innermost $_) }
 }
 
-# ---- -Launchers: the workbook's launchers again, the workbook itself left as it is ----
+# ---- -Launchers: the workbook's launcher (its menu) again, the workbook itself left as it is ----
 if ($Launchers) {
     try {
-        $run = [FrameWorkbookRun]::For($inPath, $repoRoot, $null)
-        Say-Launchers ($run.WriteLaunchers())
-        Result ("{""kind"":""launchers"",""xlsx"":" + (Q $inPath) + "}") "the launchers written"
+        $run = [FrameWorkbookRun]::For($inPath, $repoRoot, $null, $MenuLauncher)
+        Write-Menu $run
+        # (the workbook is not opened here, so its Start sheet's link stays as it was written)
+        if (-not $run.OwnMenu) { Say "menu" ("the workbook is untouched: its Start sheet's link is as it was written. -Refresh -MenuLauncher ""{0}"" points it at {0}" -f $run.MenuCmd) }
+        Result ("{""kind"":""launchers"",""xlsx"":" + (Q $inPath) + ",""launcher"":" + (Q $script:menuFile) + ",""menu"":" + (Q $run.MenuCmd) + "}") $(if ($script:menuFile) { "the menu's launcher written" } else { "no launcher written" })
         exit 0
     } catch { Fail (Innermost $_) }
 }
@@ -419,7 +552,7 @@ if ($Refresh) {
             $wb = [FrameWorkbook]::ReadBase($inPath)
         }
         $source = $wb.SourceName; if (-not $source) { $source = [IO.Path]::GetFileName($inPath) }
-        $run = [FrameWorkbookRun]::For($inPath, $repoRoot, $null)
+        $run = [FrameWorkbookRun]::For($inPath, $repoRoot, $null, $MenuLauncher)
         $tmp = $inPath + ".refresh.tmp"
         $notes = New-Object 'System.Collections.Generic.List[string]'
         [IO.File]::WriteAllBytes($tmp, [FrameWorkbook]::RefreshBytes($inPath, $wb, $source, $run, $notes))
@@ -428,8 +561,8 @@ if ($Refresh) {
         try { [IO.File]::Replace($tmp, $inPath, $bak) }
         catch { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue; throw ("cannot replace {0} ({1}). Close it in Excel and run again." -f $inPath, $_.Exception.Message) }
         Say "write" ("{0}: refreshed to this version's layout; the previous file is {1}" -f $inPath, $bak)
-        Say-Launchers ($run.WriteLaunchers())
-        Result ("{""kind"":""refresh"",""xlsx"":" + (Q $inPath) + ",""backup"":" + (Q $bak) + "}") "the workbook refreshed"
+        Write-Menu $run
+        Result ("{""kind"":""refresh"",""xlsx"":" + (Q $inPath) + ",""backup"":" + (Q $bak) + ",""launcher"":" + (Q $script:menuFile) + ",""menu"":" + (Q $run.MenuCmd) + "}") "the workbook refreshed"
         exit 0
     } catch { Fail (Innermost $_) }
 }
@@ -505,6 +638,138 @@ function Confirm-Std([byte[]]$bytes, [string]$hash) {
     throw (New-Object InvalidOperationException(("{0} Writing over it needs your yes: run this in a window to be asked, or say yes beforehand with -Force.{1}" -f $what, $kept)))
 }
 
+# ---- -View: Pluto's viewer with the model just written ----
+# A page opened as a file may not read the files beside it, so the viewer and the model are served to this machine
+# only: http://localhost:<port>/ gives the repo's viewer\ folder, and /model/<name> the model's two files (no other
+# file of the model's folder). The viewer loads them from its address (index.html?bin=...&features=...) and can
+# read them again (Reload, Auto-reload: a HEAD for each file's time and size).
+
+# a port nothing listens on
+function Free-Port {
+    $l = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0)
+    $l.Start()
+    try { return ([Net.IPEndPoint]$l.LocalEndpoint).Port } finally { $l.Stop() }
+}
+
+# the listener, started: on -ViewPort, else on a free port (three tries: another program may take the port between the
+# look and the start). Sets $script:served (the listener) and $script:servedPort; throws when none starts.
+# (Not $script:viewPort: PowerShell's names take no account of capitals, and that is the -ViewPort parameter.)
+function Start-ViewListener {
+    $script:served = $null; $script:servedPort = 0
+    $last = $null
+    for ($try = 0; $try -lt 3; $try++) {
+        $port = $(if ($ViewPort -gt 0) { $ViewPort } else { Free-Port })
+        $l = New-Object Net.HttpListener
+        try {
+            $l.Prefixes.Add(("http://localhost:{0}/" -f $port))
+            $l.Start()
+            $script:served = $l; $script:servedPort = $port
+            return
+        } catch {
+            $last = $_
+            try { $l.Close() } catch { }
+            if ($ViewPort -gt 0) { break }
+        }
+    }
+    throw $last
+}
+
+# one request answered: GET or HEAD of a viewer file or of one of the model's two; anything else is not found
+function Answer-View($context, [string]$viewerDir, $modelFiles) {
+    $req = $context.Request; $res = $context.Response
+    try {
+        # the path as the browser sent it (a name with a % in it stays exact), without its query
+        $path = $req.RawUrl
+        if (-not $path -or -not $path.StartsWith("/")) { $path = $req.Url.AbsolutePath }
+        $at = $path.IndexOf('?'); if ($at -ge 0) { $path = $path.Substring(0, $at) }
+        $path = [Uri]::UnescapeDataString($path)
+        if ($path -eq "/") { $path = "/index.html" }
+        $file = $null
+        if ($modelFiles.ContainsKey($path)) { $file = $modelFiles[$path] }
+        elseif (-not $path.StartsWith("/model/")) {
+            $sep = [IO.Path]::DirectorySeparatorChar
+            $full = [IO.Path]::GetFullPath([IO.Path]::Combine($viewerDir, $path.TrimStart('/').Replace('/', $sep)))
+            if ($full.StartsWith($viewerDir + $sep, [StringComparison]::OrdinalIgnoreCase)) { $file = $full }
+        }
+        if ($req.HttpMethod -ne "GET" -and $req.HttpMethod -ne "HEAD") { $res.StatusCode = 405 }
+        elseif (-not $file -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { $res.StatusCode = 404 }
+        else {
+            $types = @{ ".html" = "text/html; charset=utf-8"; ".js" = "text/javascript; charset=utf-8"; ".css" = "text/css; charset=utf-8"; ".json" = "application/json" }
+            $type = $types[[IO.Path]::GetExtension($file).ToLowerInvariant()]
+            $res.ContentType = $(if ($type) { $type } else { "application/octet-stream" })
+            # never from the browser's cache: the model is written again, and so is the viewer
+            $res.Headers["Cache-Control"] = "no-store"
+            $info = New-Object IO.FileInfo($file)
+            $res.Headers["Last-Modified"] = $info.LastWriteTimeUtc.ToString("r")
+            if ($req.HttpMethod -eq "HEAD") { $res.ContentLength64 = $info.Length }
+            else {
+                $bytes = ReadShared $file
+                $res.ContentLength64 = $bytes.Length
+                $res.OutputStream.Write($bytes, 0, $bytes.Length)
+            }
+        }
+    } catch { try { $res.StatusCode = 500 } catch { } }
+    finally { try { $res.Close() } catch { } }
+}
+
+# The viewer shown, then served until Enter (-ViewSeconds: until then; with no window to press Enter in, 60 s).
+# Where the listener does not start: the viewer opened as a file, the model's folder opened, the two files named.
+# -NoOpen opens nothing. Sets $script:viewJson, the RESULT's "view" part; its lines go to the report (not captured)
+function Show-Viewer {
+    $viewerDir = [IO.Path]::Combine($repoRoot, "viewer")
+    $index = [IO.Path]::Combine($viewerDir, "index.html")
+    if (-not (Test-Path -LiteralPath $index -PathType Leaf)) { throw (New-Object InvalidOperationException(("Pluto's viewer is not at {0}; the viewer files are written" -f $index))) }
+    $folder = [IO.Path]::GetDirectoryName($binFile)
+    $binName = [IO.Path]::GetFileName($binFile); $scName = [IO.Path]::GetFileName($scFile)
+    $why = ""
+    try { Start-ViewListener } catch { $why = Innermost $_ }
+    if (-not $script:served) {
+        Say "view" ("The viewer cannot be served on this machine ({0}): {1}." -f $why, $(if ($NoOpen) { "open it as a file, " + $index } else { "it is opened as a file" })) "33"
+        if (-not $NoOpen) {
+            foreach ($target in @($index, $folder)) { try { Start-Process -FilePath $target } catch { Say "view" ("{0} did not open: open it yourself" -f $target) "33" } }
+        }
+        Say "view" ("In the viewer, Choose files... and pick {0} and {1} together, in the model's folder: {2}" -f $binName, $scName, $folder)
+        $script:viewJson = "{""served"":false,""url"":null,""why"":" + (Q $why) + ",""viewer"":" + (Q $index) + "}"
+        return
+    }
+    $listener = $script:served
+    try {
+        # the viewer reads its address once (bin=model/<name>), then asks for that: the name is escaped for both
+        $modelFiles = @{ ("/model/" + $binName) = $binFile; ("/model/" + $scName) = $scFile }
+        $url = "http://localhost:{0}/index.html?bin=model/{1}&features=model/{2}" -f $script:servedPort, [Uri]::EscapeDataString([Uri]::EscapeDataString($binName)), [Uri]::EscapeDataString([Uri]::EscapeDataString($scName))
+        Say "view" ("Pluto's viewer with {0}: {1}" -f $binName, $url)
+        if (-not $NoOpen) { try { Start-Process -FilePath $url } catch { Say "view" ("No browser opened ({0}): open the address above yourself." -f (Innermost $_)) "33" } }
+        $window = $false
+        try { $window = -not [Console]::IsInputRedirected } catch { }
+        $limit = $ViewSeconds
+        if ($limit -le 0 -and -not $window) { $limit = 60 }
+        if ($limit -gt 0) { Say "view" ("This run serves it for {0} s, then stops." -f $limit) }
+        else { Say "view" "This window serves it: press Enter here to stop. (The viewer keeps what it shows, and can no longer reload.)" }
+        # (keys typed before this line are not an answer to it)
+        if ($window) { try { while ([Console]::KeyAvailable) { $null = [Console]::ReadKey($true) } } catch { } }
+        $clock = [Diagnostics.Stopwatch]::StartNew(); $answered = 0
+        $next = $listener.GetContextAsync()
+        while ($true) {
+            $ready = $false
+            try { $ready = $next.Wait(200) } catch { break }      # the listener ended
+            if ($ready) { Answer-View $next.Result $viewerDir $modelFiles; $answered++; $next = $listener.GetContextAsync() }
+            if ($limit -gt 0 -and $clock.Elapsed.TotalSeconds -ge $limit) { break }
+            if ($window) {
+                $enter = $false
+                try { while ([Console]::KeyAvailable) { if ([Console]::ReadKey($true).Key -eq [ConsoleKey]::Enter) { $enter = $true } } }
+                catch { $window = $false; if ($limit -le 0) { $limit = [int]$clock.Elapsed.TotalSeconds + 60 } }      # no keys to read after all
+                if ($enter) { break }
+            }
+        }
+        Say "view" ("No longer served ({0} request{1} answered)." -f $answered, $(if ($answered -eq 1) { "" } else { "s" }))
+        $script:viewJson = "{""served"":true,""url"":" + (Q $url) + ",""port"":" + $script:servedPort + ",""requests"":" + $answered + "}"
+    } finally {
+        try { $listener.Stop() } catch { }
+        try { $listener.Close() } catch { }
+        $script:served = $null
+    }
+}
+
 function Build-Once {
     $script:step = "reading " + [IO.Path]::GetFileName($inPath)
     $script:sw.Reset(); $script:sw.Start()
@@ -516,6 +781,7 @@ function Build-Once {
     $inSha = FileSha $inPath
     $identical = $null
     $warnings = @()
+    $menuJson = ""
     if ($kind -eq "s2k") {
         $bytes = ReadShared $inPath
         $doc = [S2kDoc]::Parse($bytes)
@@ -717,7 +983,7 @@ function Build-Once {
     elseif ($Xlsx) {
         $xf = $outBase + ".xlsx"
         if ($xlsxGo -eq "backup") { [IO.File]::Copy($xf, $xf + ".bak", $true); Say "write" ("{0}.bak: the workbook as it was" -f $xf) }
-        $run = [FrameWorkbookRun]::For($xf, $repoRoot, $inPath)
+        $run = [FrameWorkbookRun]::For($xf, $repoRoot, $inPath, $MenuLauncher)
         [FrameWorkbook]::Write($model, $xf, [IO.Path]::GetFileName($inPath), $run)
         Set-StampXlsx $xf $stampFile "pluto-frame-build" $now
         Say "write" ("{0}: the frame workbook" -f $xf)
@@ -727,7 +993,8 @@ function Build-Once {
             Write-Stamp $null $null ("{""sha256"":" + (Q $inSha) + ",""model"":" + (Q $hash) + ",""input"":" + (Q $xf) + ",""inputSha256"":" + (Q (FileSha $xf)) + ",""written"":" + (Q $now) + ",""own"":false}")
             Say "notice" ("{0} is this workbook's model as it stands: it is left alone until the workbook changes, and is then written over only on a yes" -f [IO.Path]::GetFileName($stdFile))
         }
-        Say-Launchers ($run.WriteLaunchers())
+        Write-Menu $run
+        $menuJson = ",""launcher"":" + (Q $script:menuFile) + ",""menu"":" + (Q $run.MenuCmd)
     }
     if ($Json) {
         [IO.File]::WriteAllText($jsonFile, [FrameModelJson]::Write($model), (New-Object Text.UTF8Encoding($false)))
@@ -791,11 +1058,15 @@ function Build-Once {
         $staadJson = "{""ok"":true,""ended"":true,""errors"":" + $v.Errors + ",""warnings"":" + $v.Warnings + ",""anl"":" + (Q $sr.Anl) + ",""program"":" + (Q $engine) + ",""seconds"":" + ([Math]::Round($sr.Seconds, 1)).ToString([Globalization.CultureInfo]::InvariantCulture) + "}"
         $staadTail = "; STAAD " + $sr.Message
     }
+    # the viewer last: every file is written by now, and it stays until Enter (its time is not the build's)
+    $script:sw.Stop()
+    $script:viewJson = "null"
+    if ($View) { $script:step = "showing the viewer"; Show-Viewer }
     $res = "RESULT {""input"":" + (Q $inPath) + ",""kind"":" + (Q $kind) + ",""model"":" + (Q $hash)
     $res += ",""identical"":" + $(if ($identical -eq $null) { "null" } elseif ($identical) { "true" } else { "false" })
     $res += ",""s2k"":" + $(if ($S2k) { Q $s2kFile } else { "null" }) + ",""std"":" + $(if ($Std) { Q $stdFile } else { "null" }) + ",""xlsx"":" + $(if ($Xlsx -and $xlsxGo -ne "keep") { Q ($outBase + ".xlsx") } else { "null" }) + ",""json"":" + $(if ($Json) { Q $jsonFile } else { "null" })
     $res += ",""bin"":" + $(if ($Preview) { Q $binFile } else { "null" }) + ",""sidecar"":" + $(if ($Preview) { Q $scFile } else { "null" })
-    $res += ",""staad"":" + $staadJson
+    $res += ",""staad"":" + $staadJson + ",""view"":" + $script:viewJson + $menuJson
     $res += ",""notices"":" + ($notes.Count + $stdNotes.Count) + ",""counts"":" + (Q $counts) + "}"
     $nOut = $outs.Count - $(if ($Xlsx -and $xlsxGo -eq "keep") { 1 } else { 0 })
     $first = $(if ($outs.Count -eq 0) { "a report only: no file asked for" } elseif ($nOut -eq 0) { "nothing written" } else { "{0} file{1} written" -f $nOut, $(if ($nOut -eq 1) { "" } else { "s" }) })

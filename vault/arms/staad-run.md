@@ -8,8 +8,8 @@ created: 2026-12-03
 
 # Running STAAD from the frame workbook
 
-The frame workbook's **Run STAAD** launcher writes the model's `.std` and runs STAAD.Pro's analysis on it, the way
-its **Open in SAP2000** launcher writes the `.s2k` and opens it in SAP. The run is waited for, and the report says how
+The frame workbook's menu has a step that writes the model's `.std` and runs STAAD.Pro's analysis on it ("Write it
+and run STAAD"), the way another writes the `.s2k` and opens it in SAP. The run is waited for, and the report says how
 it ended. Code: `scripts/arms/StaadEngine.cs`, used by `scripts/frame/Build-Frame.ps1 -RunStaad`. The workbook:
 [[vault/arms/frame-workbook|frame-workbook]]. The `.std` it writes: [[vault/format/frame-to-staad|frame-to-staad]].
 
@@ -17,8 +17,9 @@ it ended. Code: `scripts/arms/StaadEngine.cs`, used by `scripts/frame/Build-Fram
 machine's STAAD from this runner. The command itself ran there on 2026-12-02 from the CalcFlow tool.
 
 > [!info]- How to run it
-> - **From the workbook:** the Start sheet's `Run STAAD` link, or `<base> - run STAAD.cmd` beside the workbook. An
->   older workbook gets the launcher from the Start sheet's Refresh command.
+> - **From the workbook:** the Start sheet's `Open the menu` link, or `<base>.cmd` beside the workbook, then choice 2
+>   (2026-12-08; before, a launcher of its own, `<base> - run STAAD.cmd`, which still works where it is). An older
+>   workbook gets the menu from the Start sheet's Refresh command.
 > - **By hand:**
 >
 >   ```
@@ -28,7 +29,7 @@ machine's STAAD from this runner. The command itself ran there on 2026-12-02 fro
 >   Any input `Build-Frame` reads will do (`.s2k`, `.frame.json`, a `.std`). `-RunStaad` turns `-Std` on.
 > - **Switches:**
 >   - `-StaadProgram <path or folder>`: the engine, or a folder it is under. The environment variable `PLUTO_STAAD`
->     does the same for the launcher, which passes no switch.
+>     does the same for the menu, which passes no switch.
 >   - `-StaadOptions`: what follows the model's name (default `/s`).
 >   - `-StaadSeconds`: how long a run may take before it is stopped (default 1800).
 > - Not with `-Watch`: it would run STAAD on every save.
@@ -75,7 +76,7 @@ machine's STAAD from this runner. The command itself ran there on 2026-12-02 fro
 > [!info]- Not known, not built
 > - **Not known:** what the engine leaves in the `.anl` of a model it stops on. No failing model has been run. A run
 >   that stopped early should read as "did not reach its end".
-> - **Not built:** STAAD's results in the viewer straight from the launcher. The report names the command
+> - **Not built:** STAAD's results in the viewer straight from the menu. The report names the command
 >   (`scripts\staad\Run-StaadFrame.ps1 -Anl <the .anl>`, [[vault/arms/staad-frame-to-viewer|staad-frame-to-viewer]]).
 >   Chaining it waits for that runner's own first run on the production machine.
 > - **Not built:** the engine's path as a workbook setting. It is a machine's path, not the model's, so it is a
