@@ -580,6 +580,12 @@ function Get-CfDrift([string]$Wb, $Pkg) {
     return , @([CalcFlow.ProjectBook]::Drift($Wb, $Pkg, $tdir, $files))
 }
 
+# how many template tabs the workbook shows and holds hidden (a project's workbook shows those in use)
+function Show-CfTabs([string]$Wb) {
+    $line = [CalcFlow.ProjectBook]::TabsLine($Wb)
+    if ($line) { Write-Host "tabs     $line" }
+}
+
 function Show-CfDrift([string]$Wb, $Pkg) {
     $notes = Get-CfDrift $Wb $Pkg
     foreach ($n in $notes) { Write-Host "[note ] $n" -ForegroundColor Yellow }
@@ -1066,6 +1072,7 @@ switch ($Verb) {
         }
         $files = [CalcFlow.EngineerWorkbook]::WriteNew($folder, (Join-Path $PSScriptRoot 'CalcFlow.ps1'), $pkg, $h, $tdir)
         if ($h) { $line = [CalcFlow.ProjectBook]::SheetsLine($wb); if ($line) { Write-Host "sheets   $line" } }
+        Show-CfTabs $wb
         foreach ($f in $files) { Write-Host "written  $f" -ForegroundColor Green }
         if ($pkg) {
             $md = [CalcFlow.ModelData]::Write($pkg, $folder)
@@ -1174,6 +1181,7 @@ switch ($Verb) {
         Write-Host ("kept     {0} (the workbook as it was)" -f $res.Backup)
         $line = [CalcFlow.ProjectBook]::SheetsLine($res.Workbook)
         if ($line) { Write-Host "sheets   $line" }
+        Show-CfTabs $res.Workbook
         Write-Host ("written  {0}: everything you had filled in is carried over ({1} note(s) above)" -f $res.Workbook, $res.Notes.Count) -ForegroundColor Green
         if (-not $NoOpen -and (Test-CfWindows) -and [Environment]::UserInteractive) { Invoke-Item -LiteralPath $res.Workbook }
         exit 0

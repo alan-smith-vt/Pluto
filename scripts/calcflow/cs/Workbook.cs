@@ -64,7 +64,8 @@ namespace CalcFlow
             Directory.CreateDirectory(dir);
             string wb = Path.Combine(dir, FileName);
             if (File.Exists(wb)) throw new Exception(wb + " exists: the workbook is yours once written and is never overwritten.");
-            List<XOutSheet> tabs = ProjectBook.Sheets(pkg, harvest);
+            // (a workbook made around a model, or for a frame workbook, is a project's: it shows the template tabs in use)
+            List<XOutSheet> tabs = ProjectBook.Sheets(pkg, harvest, null, "", null, false, pkg != null || !string.IsNullOrEmpty(frameWorkbook));
             Progress.End("tabs");
             var settings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             settings[TemplatesSetting] = templatesDir ?? "";
@@ -155,6 +156,13 @@ namespace CalcFlow
 
         public static string[] WriteNew(string dir, string script) { return WriteNew(dir, script, null, null, ""); }
 
+        // a workbook tied to a model: its Start tab names a frame workbook or an .anl (a master names neither)
+        public static bool IsProject(IDictionary<string, string> settings)
+        {
+            string v;
+            return settings != null && ((settings.TryGetValue(FrameSetting, out v) && (v ?? "").Trim().Length > 0) || (settings.TryGetValue(AnlSetting, out v) && (v ?? "").Trim().Length > 0));
+        }
+
         // The saved workbook written again around the model (pkg, may be null: Model Config and Load Cases stay as
         // they are) and the templates (harvest, may be null: the template tabs stay as they are). Everything filled in
         // is carried over; the workbook as it was is kept beside it. Refused while Excel has it open.
@@ -166,7 +174,7 @@ namespace CalcFlow
             res.Workbook = workbook;
             XWorkbook old = Xlsx.Read(workbook, 2048);
             Dictionary<string, string> settings = Settings(workbook);
-            List<XOutSheet> tabs = ProjectBook.Sheets(pkg, harvest, old, templatesDir ?? "", res.Notes);
+            List<XOutSheet> tabs = ProjectBook.Sheets(pkg, harvest, old, templatesDir ?? "", res.Notes, false, pkg != null || IsProject(settings));
             Progress.End("tabs");
             bool models = tabs.Any(x => x.Name == ProjectBook.ModelsTab);
             var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models) };
