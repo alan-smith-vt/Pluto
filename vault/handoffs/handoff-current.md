@@ -243,8 +243,9 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   reads as steps. **Built: parts 1 and 2** (tabs by role with a `Set-up tabs` setting, rarely used columns folded
   behind a `+`, one line of help a tab and a `Help` tab), **and part 3** (one launcher, `CalcFlow.cmd`, a numbered
   menu; the frame workbook's own menu launcher on `pipestress`, none of its own in a CalcFlow project; backups in
-  `calcflow\backups`). **Not opened in Excel, and the menu not run in a real window yet.** To come: Start as a
-  checklist, the tabs renamed and four cell looks, the console.
+  `calcflow\backups`), **and part 4** (the Start tab as a checklist with live counts and one link to the menu).
+  **Not opened in Excel, and the menu not run in a real window yet.** To come: the tabs renamed and four cell
+  looks, then the console.
 - **The plate models written by the tool (2026-12-07, increment 3):** with `Write models` = Automatic on Start, the
   run writes each model that waits by running its template's own macro on the mark's filled-in copy, in an Excel
   of its own with macros on for it only, and answers the macro's Save As window and its one-button message

@@ -898,6 +898,8 @@ namespace CalcFlow
         // under it). Each: first, last (0-based, inclusive), 1 closed / 0 open.
         public readonly List<int[]> ColGroups = new List<int[]>();
         public readonly List<int[]> RowGroups = new List<int[]>();
+        // the + of a group of rows sits beside the row above it (a title over a folded block), not the row under it
+        public bool SummaryAbove;
         public void GroupCols(int first, int last, bool closed) { if (last >= first && first >= 0) ColGroups.Add(new[] { first, last, closed ? 1 : 0 }); }
         public void GroupRows(int first, int last, bool closed) { if (last >= first && first >= 0) RowGroups.Add(new[] { first, last, closed ? 1 : 0 }); }
         public int FreezeRows, FreezeCols;
@@ -1265,10 +1267,11 @@ namespace CalcFlow
             var sb = new StringBuilder();
             sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
             sb.Append("<worksheet xmlns=\"").Append(NsMain).Append("\" xmlns:r=\"").Append(NsRel).Append("\">");
-            if (s.TabColor != null || s.FitToWidth)
+            if (s.TabColor != null || s.FitToWidth || s.SummaryAbove)
             {
                 sb.Append("<sheetPr>");
                 if (s.TabColor != null) sb.Append("<tabColor rgb=\"").Append(s.TabColor).Append("\"/>");
+                if (s.SummaryAbove) sb.Append("<outlinePr summaryBelow=\"0\"/>");
                 if (s.FitToWidth) sb.Append("<pageSetUpPr fitToPage=\"1\"/>");
                 sb.Append("</sheetPr>");
             }
@@ -1328,7 +1331,7 @@ namespace CalcFlow
             foreach (int[] g in s.RowGroups)
             {
                 for (int r = g[0]; r <= g[1]; r++) inRowGroup[r] = g[2] == 1;
-                if (g[2] == 1) underClosed.Add(g[1] + 1);
+                if (g[2] == 1) underClosed.Add(s.SummaryAbove ? g[0] - 1 : g[1] + 1);
             }
             sb.Append("<sheetData>");
             var added = new int[1];     // shared strings used (a lambda cannot take the ref parameter)
