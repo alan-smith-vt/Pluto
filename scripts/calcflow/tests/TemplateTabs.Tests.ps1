@@ -95,6 +95,9 @@ Test 'the tabs are in the order a job is worked, coloured and shown by what they
     Assert-True ((Get-SheetXml $wb $shelf) -like '*<row r="5"*collapsed="1"*') 'the row under the closed rows carries the +'
     # (a hidden set-up tab is read all the same)
     Assert-Equal @([CalcFlow.Xlsx]::Read($wb).TableRows('tblConfigTemplates')).Count 4
+    # (the Start tab has one step fewer while the set-up tabs are hidden, so the setting's row is looked up again)
+    $st = [CalcFlow.Xlsx]::Read($wb).Sheet('Start')
+    $row = @(0..60 | Where-Object { $st.Text($_, 0) -eq 'Set-up tabs' })[0] + 1
     Set-Cells $wb @(, @('Start', "B$row", 'Shown'))
     $o = Invoke-CfCli refresh -Workbook $wb -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
@@ -252,4 +255,72 @@ Test 'Check says of a line about a hidden tab that the tab is hidden, and how to
     Assert-Equal (& $said $o "*$clip`: connection CL-1 has two rows: keep one (this tab is hidden: in Excel, right-click a tab and choose Unhide)") 1 ($o -join "`n")
     # a line about a tab that is shown says nothing of the kind
     Assert-Equal (& $said $o "*$lug`:*(this tab is hidden*") 0 ($o -join "`n")
+}
+
+# ---- the Start tab: a checklist
+# the workbook as LibreOffice calculates it ($null: no LibreOffice here)
+function Get-Calculated([string]$File) {
+    $so = [CalcFlow.LibreOffice]::Find()
+    if (-not $so) { return $null }
+    $out = Join-Path $dir ('recalc-' + [Guid]::NewGuid().ToString('N').Substring(0, 6))
+    [void][CalcFlow.LibreOffice]::Convert($so, [string[]]@($File), $out, 'xlsx', $out, 180)
+    return [CalcFlow.Xlsx]::Read((Join-Path $out ([IO.Path]::GetFileName($File))))
+}
+# the steps of the Start tab: step -> "ok or to do|what it says now"
+function Get-Steps($Book) {
+    $s = $Book.Sheet('Start')
+    $top = @(0..40 | Where-Object { $s.Text($_, 1) -eq 'Your steps' })[0]
+    $h = [ordered]@{}
+    for ($r = $top + 1; $s.Text($r, 1).Length -gt 0; $r++) { $h[$s.Text($r, 1)] = "$($s.Text($r, 0))|$($s.Text($r, 3))" }
+    return $h
+}
+
+Test 'the Start tab is a checklist: one link, to the menu; a row a step, with where it is done and a count that follows what is typed; settings, colours and units folded shut' {
+    $p2 = Join-Path $dir 'proj-start'
+    $o = Invoke-CfCli new -Out $p2 -Anl $anl -Templates $lib
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $w2 = Join-Path $p2 'CalcFlow.xlsx'
+    $st = [CalcFlow.TemplateBook]::Open($w2).Sheet('Start')
+    $files = @($st.Cells.Values | Where-Object { $_.IsFormula -and $_.Formula -like 'HYPERLINK(*' -and $_.Formula -notlike 'HYPERLINK("#*' } | ForEach-Object { $_.Formula })
+    Assert-Equal ($files -join ' | ') ('HYPERLINK("CalcFlow.cmd","' + [char]0x25B6 + '  Run all")') 'one link to a file: the menu'
+    $b = [CalcFlow.Xlsx]::Read($w2)
+    Assert-Equal (@((Get-Steps $b).Keys) -join ' | ') 'The model is read | Name your connections, and the template each uses | Give each connection its row of values on its template''s tab | Set up each template once: how it takes its loads, the results to report | Choose a connection at each beam end that needs a calc | Fill in what differs from one beam end to the next | Mark the load cases that count (Use = Y) | Give each force its unit'
+    # the settings are a table still, read as before; folded shut with the colours and the units, each under its title
+    Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings($w2)['Templates folder']) $lib
+    $x = Get-SheetXml $w2 'Start'
+    Assert-True ($x -like '*<outlinePr summaryBelow="0"/>*') 'a folded block opens from its title'
+    $s = $b.Sheet('Start')
+    foreach ($t in 'Settings', 'Colours', 'Force units') {
+        $r = @(0..80 | Where-Object { $s.Text($_, 0) -eq $t })[0] + 1
+        Assert-True ($x -match ('<row r="' + $r + '"[^>]*collapsed="1"')) "$t is folded shut, its + beside the title"
+    }
+    Assert-Equal @([regex]::Matches($x, '<row r="\d+"[^>]*hidden="1"[^>]*outlineLevel="1"')).Count (@([regex]::Matches($x, '<row r="\d+"[^>]*outlineLevel="1"')).Count) 'every folded row is closed'
+    $lo = Get-Calculated $w2
+    if (-not $lo) { Write-Host '        (no LibreOffice here: the counts are not calculated)' -ForegroundColor DarkGray; return }
+    $now = Get-Steps $lo
+    Assert-Equal $now['The model is read'] 'ok|7 beams, 5 load cases'
+    Assert-Equal $now['Name your connections, and the template each uses'] 'to do|0 connection(s)'
+    Assert-Equal $now['Give each connection its row of values on its template''s tab'] 'ok|every connection has its row'
+    Assert-Equal $now['Set up each template once: how it takes its loads, the results to report'] 'ok|4 template(s)'
+    Assert-Equal $now['Choose a connection at each beam end that needs a calc'] 'to do|0 beam end(s) with a connection'
+    Assert-Equal $now['Fill in what differs from one beam end to the next'] 'ok|nothing empty'
+    Assert-Match $now['Mark the load cases that count (Use = Y)'] '^ok\|\d of 5 in use$'
+    Assert-Equal $now['Give each force its unit'] 'ok|none missing'
+    # two connections named, one with its row; one beam end, whose own value is not typed yet
+    Set-Cells $w2 @(@('Connection Lib', 'A3', 'LG-1'), @('Connection Lib', 'B3', $lug), @('Connection Lib', 'A4', 'SB-1'), @('Connection Lib', 'B4', $shelf), @($shelf, 'A6', 'SB-1'), @('Model Config', 'I4', 'SB-1'))
+    $o = Invoke-CfCli refresh -Workbook $w2 -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $now = Get-Steps (Get-Calculated $w2)
+    Assert-Equal $now['Name your connections, and the template each uses'] 'ok|2 connection(s)'
+    Assert-Equal $now['Give each connection its row of values on its template''s tab'] 'to do|1 connection(s) with no row yet'
+    Assert-Equal $now['Choose a connection at each beam end that needs a calc'] 'ok|1 beam end(s) with a connection'
+    Assert-Equal $now['Fill in what differs from one beam end to the next'] 'to do|1 cell(s) empty'
+}
+
+Test 'the Start tab of a workbook with no model has the steps a master has: its link runs Refresh, and nothing asks for a beam end' {
+    $m = Join-Path (Join-Path $dir 'central') 'CalcFlow.xlsx'
+    $st = [CalcFlow.TemplateBook]::Open($m).Sheet('Start')
+    $files = @($st.Cells.Values | Where-Object { $_.IsFormula -and $_.Formula -like 'HYPERLINK(*' -and $_.Formula -notlike 'HYPERLINK("#*' } | ForEach-Object { $_.Formula })
+    Assert-Equal ($files -join ' | ') ('HYPERLINK("CalcFlow.cmd","' + [char]0x25B6 + '  Refresh the workbook")')
+    Assert-Equal (@((Get-Steps ([CalcFlow.Xlsx]::Read($m))).Keys) -join ' | ') 'Name your connections, and the template each uses | Give each connection its row of values on its template''s tab | Set up each template once: how it takes its loads, the results to report | Give each force its unit'
 }

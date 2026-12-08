@@ -42,6 +42,29 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **Not run:** a real console window, the menu under Windows PowerShell 5.1, the viewer opened from choice 5 (its two files cannot be written under the PowerShell used here).
 > - Tests: `tests/Setup.Tests.ps1` (the menu on a project and on a master), `tests/Staad.Tests.ps1` (choice 6), `tests/Flow.Tests.ps1`.
 
+> [!info]- The Start tab is a checklist (2026-12-08)
+> Part 4 of the cleanup ([[vault/decisions/2026-12-08-calcflow-cleanup|2026-12-08-calcflow-cleanup]]). The tab had twelve rows of steps with a paragraph each, nine settings, a colour key and a units table, all in view. It now reads as a list of what is done and what is still to do (`EngineerWorkbook.StartSheet`).
+> - **One link,** to the menu: "Run all" in a project, "Refresh the workbook" in a workbook with no model. The cell beside it says that Enter runs it there and what else the menu has.
+> - **A row a step,** each with a status (`ok` or `to do`), where it is done (a link to the tab, where the tab is shown) and what it stands at now:
+>
+>   | Step | Now | A project | No model |
+>   |---|---|---|---|
+>   | The model is read | "7 beams, 5 load cases" | yes | |
+>   | Name your connections, and the template each uses | "3 connection(s)" | yes | yes |
+>   | Give each connection its row of values on its template's tab | "1 connection(s) with no row yet" | yes | yes |
+>   | Set up each template once | "4 template(s)" | where the set-up tabs are shown | yes |
+>   | Choose a connection at each beam end that needs a calc | "4 beam end(s) with a connection" | yes | |
+>   | Fill in what differs from one beam end to the next | "2 cell(s) empty" | where a template has such columns | |
+>   | Mark the load cases that count | "4 of 5 in use" | yes | |
+>   | Give each force its unit | "none missing" | yes | yes |
+>
+> - **The counts are formulas,** so they follow what is typed, before any run (`ProjectBook.Counts`). The two that go tab by tab (connections with no row, empty beam-end cells) have a formula a tab in two hidden columns of the Start tab, summed by the step's cell; so their length does not grow with the number of templates.
+> - **Folded shut under their titles** (the `+` is beside the title): the settings, what the colours mean, and the force units tab by tab. The settings open by themselves while the templates folder is not given, and the units while one is missing.
+> - **The settings are the same table as before** (`tblStart`), read the same way.
+> - **The row a setting is on can move** from one refresh to the next, with the number of steps. Nothing reads a setting by its row.
+> - **Not opened in Excel.** LibreOffice calculates the counts as the tests expect.
+> - Tests: `tests/TemplateTabs.Tests.ps1` (the counts, calculated by LibreOffice, for a project with known gaps; a master's steps).
+
 > [!info]- The engineer's workbook and its launcher
 > **Since 2026-12-08 the one launcher is `CalcFlow.cmd`, a menu (the section above).** What follows is how the launchers were first built.
 > - **`new -Out <folder>`** writes `CalcFlow.xlsx` and `Post-process ANL.cmd`, once. An existing workbook is never overwritten: once saved it is the engineer's, and only Excel writes it.

@@ -114,8 +114,6 @@ Test 'the Start tab has the three settings of STAAD, Manual to start with; the l
     $o = Invoke-CfCli refresh -Workbook $wb
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $proj 'Run STAAD.cmd'))) 'no launcher of its own: it is on the menu'
-    $st = [CalcFlow.TemplateBook]::Open($wb).Sheet('Start')
-    Assert-True (@($st.Cells.Values | Where-Object { $_.IsFormula -and $_.Formula -like 'HYPERLINK("CalcFlow.cmd"*Run STAAD*' }).Count -eq 1) 'the step that runs STAAD, on the Start tab'
     # the menu lists it once a template makes a model, and its choice runs the staad verb
     $m = @('6', 'Q' | & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $script:CalcFlow 'CalcFlow.ps1') menu -Workbook $wb 2>&1 | ForEach-Object { "$_" })
     Assert-Equal (& $said $m '  6  Run STAAD on the plate models*') 2 ($m -join "`n")

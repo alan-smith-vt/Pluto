@@ -17,10 +17,10 @@ Test 'new: the workbook (Start tab, a link cell to the launcher, the settings ta
     Assert-Match $text "`r`nif not %errorlevel%==0 pause`r`n$"
     Assert-True ($text.IndexOf('powershell.exe" -NoProfile -ExecutionPolicy Bypass -File') -gt 0) 'runs Windows PowerShell'
     $b = [CalcFlow.TemplateBook]::Open($wbPath)
-    # (the first row of steps: the menu, whose first choice is Run all)
-    $link = $b.Sheet('Start').Get(4, 1)
-    Assert-Match $link.Formula '^HYPERLINK\("CalcFlow\.cmd",".*Run all"\)$'
-    Assert-Match $link.Value 'Run all$' 'the link shows its label before Excel calculates'
+    # (the one link of the Start tab: the menu. This workbook has no model yet, so the menu's first choice is Refresh)
+    $link = $b.Sheet('Start').Get(3, 1)
+    Assert-Match $link.Formula '^HYPERLINK\("CalcFlow\.cmd",".*Refresh the workbook"\)$'
+    Assert-Match $link.Value 'Refresh the workbook$' 'the link shows its label before Excel calculates'
     $set = [CalcFlow.EngineerWorkbook]::Settings($wbPath)
     Assert-True ($set.ContainsKey('Anl file')) 'tblStart has the Anl file setting'
     Assert-Equal $set['Anl file'] ''

@@ -1678,6 +1678,55 @@ namespace CalcFlow
 
         // ---- the live check of the force units, for the Start tab: one row per template tab. Formula counts the force
         // columns of the tab whose Unit is blank, and the missing units of its load table on the Templates tab
+        // What the Start tab counts as the tabs are filled in, each a formula (no "=") on the tabs as they are written:
+        // the beams and load cases of the model, the load cases in use, the connections named, the beam ends with a
+        // connection; for each template tab the connections of Connection Lib that use it and have no row on it; for
+        // each tab of beam ends the cells typed per beam end that are empty.
+        public sealed class StartCounts
+        {
+            public string Beams = "0", Cases = "0", CasesUsed = "0", Connections = "0", Ends = "0";
+            public readonly List<string> NoRow = new List<string>(), EmptyEnds = new List<string>();
+            public bool ModelShown, CasesShown;      // Model Config and Load Cases are shown (a workbook with no model holds them hidden)
+        }
+
+        public static StartCounts Counts(List<XOutSheet> sheets)
+        {
+            var c = new StartCounts();
+            Func<string, string> q = tab => "'" + tab.Replace("'", "''") + "'!";
+            Func<string, XOutSheet> tabOf = n => sheets.FirstOrDefault(x => x.Name == n);
+            XOutSheet mc = tabOf(ModelConfig), lc = tabOf(LoadCases), lib = tabOf(ConnectionLib), tt = tabOf(TemplatesTab);
+            if (mc != null)
+            {
+                string i = Xlsx.ColName(Array.IndexOf(ModelCols, "Connection I")), j = Xlsx.ColName(Array.IndexOf(ModelCols, "Connection J"));
+                c.Beams = "COUNT(" + q(ModelConfig) + "$A$3:$A$5000)";
+                c.Ends = "COUNTA(" + q(ModelConfig) + "$" + i + "$3:$" + j + "$5000)";
+                c.ModelShown = !mc.Hidden;
+            }
+            if (lc != null)
+            {
+                string use = Xlsx.ColName(Array.IndexOf(CaseCols, "Use"));
+                c.Cases = "COUNTA(" + q(LoadCases) + "$A$3:$A$2000)";
+                c.CasesUsed = "COUNTIF(" + q(LoadCases) + "$" + use + "$3:$" + use + "$2000,\"Y*\")";
+                c.CasesShown = !lc.Hidden;
+            }
+            if (lib != null) c.Connections = "COUNTA(" + q(ConnectionLib) + "$A$3:$A$2000)";
+            if (lib == null || tt == null) return c;
+            int ends = Array.IndexOf(TemplateCols, "Beam ends tab");
+            string marks = q(ConnectionLib) + "$A$3:$A$2000", uses = q(ConnectionLib) + "$B$3:$B$2000";
+            for (int r = 2; r < tt.Rows.Count; r++)
+            {
+                string name = Shown(tt.Rows[r], 0);
+                XOutSheet sch = name.Length == 0 ? null : tabOf(name);
+                if (sch == null) continue;
+                c.NoRow.Add("SUMPRODUCT((" + uses + "=\"" + name.Replace("\"", "\"\"") + "\")*(" + marks + "<>\"\")*(COUNTIF(" + q(name) + "$A$" + I(FirstMarkRow + 1) + ":$A$2000," + marks + ")=0))");
+                XOutSheet es = ends < 0 ? null : tabOf(Shown(tt.Rows[r], ends));
+                if (es == null || es.Rows.Count < 2 || es.Rows[1] == null || es.Rows[1].Length <= EndCols.Length) continue;
+                string first = Xlsx.ColName(EndCols.Length), last = Xlsx.ColName(es.Rows[1].Length - 1);
+                c.EmptyEnds.Add("SUMPRODUCT((" + q(es.Name) + "$A$3:$A$2000<>\"\")*(" + q(es.Name) + "$" + first + "$3:$" + last + "$2000=\"\"))");
+            }
+            return c;
+        }
+
         public sealed class UnitCheck
         {
             public string Tab = "", Formula = "";

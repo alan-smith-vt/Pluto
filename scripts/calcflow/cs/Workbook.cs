@@ -81,7 +81,7 @@ namespace CalcFlow
             settings[FillSetting] = string.Join(", ", Harvest.InputFills.ToArray());
             if (!string.IsNullOrEmpty(frameWorkbook)) settings[FrameSetting] = frameWorkbook;
             bool models = tabs.Any(x => x.Name == ProjectBook.ModelsTab);
-            var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models) };
+            var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models, tabs, pkg != null || !string.IsNullOrEmpty(frameWorkbook)) };
             sheets.AddRange(tabs);
             Progress.Begin("write", "Writing the workbook", sheets.Count);
             XlsxWriter.Write(wb, sheets, null);
@@ -119,7 +119,7 @@ namespace CalcFlow
             List<XOutSheet> tabs = ProjectBook.Sheets(null, null, old, tdir ?? "", notes, false, true, false, ManualModels(settings));
             Progress.End("tabs");
             bool models = tabs.Any(x => x.Name == ProjectBook.ModelsTab);
-            var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models) };
+            var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models, tabs, true) };
             sheets.AddRange(tabs);
             var mine = new HashSet<string>(sheets.Select(s => s.Name), StringComparer.OrdinalIgnoreCase);
             foreach (XSheet s in old.Sheets)
@@ -150,7 +150,7 @@ namespace CalcFlow
             List<XOutSheet> tabs = ProjectBook.Sheets(null, harvest, old, templatesDir ?? "", notes, true);
             Progress.End("tabs");
             bool models = tabs.Any(x => x.Name == ProjectBook.ModelsTab);
-            var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models) };
+            var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models, tabs, false) };
             sheets.AddRange(tabs);
             var mine = new HashSet<string>(sheets.Select(s => s.Name), StringComparer.OrdinalIgnoreCase);
             foreach (XSheet s in old.Sheets)
@@ -220,7 +220,7 @@ namespace CalcFlow
             List<XOutSheet> tabs = ProjectBook.Sheets(pkg, harvest, old, templatesDir ?? "", res.Notes, false, pkg != null || IsProject(settings), SetupShown(settings), ManualModels(settings));
             Progress.End("tabs");
             bool models = tabs.Any(x => x.Name == ProjectBook.ModelsTab);
-            var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models) };
+            var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models, tabs, pkg != null || IsProject(settings)) };
             sheets.AddRange(tabs);
             var mine = new HashSet<string>(sheets.Select(s => s.Name), StringComparer.OrdinalIgnoreCase);
             foreach (XSheet s in old.Sheets)
@@ -272,51 +272,94 @@ namespace CalcFlow
 
         // settings: the values of tblStart to write (a new workbook: the templates folder; a refresh: what was saved).
         // checks: the template tabs whose force units the tab watches
-        static XOutSheet StartSheet(Dictionary<string, string> settings, List<ProjectBook.UnitCheck> checks, bool models)
+        // The Start tab: a checklist. One link opens the menu (CalcFlow.cmd); under it a row a step, each with where it
+        // is done and a live count of how far it is (ProjectBook.Counts); then, folded shut, the settings, what the
+        // colours mean, and the force units tab by tab.
+        // settings: the values of tblStart to write (a new workbook: the templates folder; a refresh: what was saved).
+        // checks: the template tabs whose force units the tab watches. tabs: the workbook's other tabs, as written.
+        // project: the workbook is tied to a model (a master's steps are fewer: there is nothing to choose at a beam end).
+        static XOutSheet StartSheet(Dictionary<string, string> settings, List<ProjectBook.UnitCheck> checks, bool models, List<XOutSheet> tabs, bool project)
         {
             Func<string, string, string> saved = (k, d) => { string v; return settings != null && settings.TryGetValue(k, out v) && v != null ? v : d; };
             var s = new XOutSheet("Start");
-            var step = new XStyle(); step.Bold = true; step.HAlign = "center"; step.VAlign = "top";
+            s.SummaryAbove = true;      // a folded block opens from the + beside its title
             var body = new XStyle(); body.Wrap = true; body.VAlign = "top";
+            var plain = new XStyle(); plain.VAlign = "top";
             var link = new XStyle(); link.Bold = true; link.Underline = true; link.Color = "FF0563C1"; link.Size = 12; link.VAlign = "top";
-            const string blocked = " Excel asks before it opens the launcher: choose Yes. If links to files are blocked on this machine, double-click " + MenuLauncher + " in this workbook's folder.";
-            // every link opens the one launcher, the menu: a link cannot choose a step, so its text says which key to press
-            Func<string, string, XCell> go = (file, text) => new XCell(new XFormula("HYPERLINK(\"" + MenuLauncher + "\",\"\u25B6  " + text + "\")", "\u25B6  " + text), link);
-            s.Add(new XCell("CalcFlow", Palette.Title()));
-            s.Add(new XCell("Steel connection calcs from one STAAD analysis output. Work down the steps. Save this workbook before you click a link: a step reads the saved file.", Palette.Note()));
-            s.Add();
-            s.Add(new XCell("Step", Palette.Header(ColumnKind.Key)), new XCell("Do this", Palette.Header(ColumnKind.Key)), new XCell("What happens", Palette.Header(ColumnKind.Key)));
-            const string all = "Does every step below that is due, in order, and stops where you are needed, saying what waits. With a " + FrameSetting + " below: writes the STAAD model (.std) from it when it has changed, runs STAAD on it, and reads its results. Then: Post-process .ANL when the results are new, Refresh config when the model or the templates changed, Check, Run calcs. The first run stops for you to choose a connection at the beam ends (Model Config). Run it again after each change: a step that is not due is not done again.";
-            s.Add(new XCell("All at once", step), go(AllLauncher, "CalcFlow menu: Enter = Run all"), new XCell("Opens " + MenuLauncher + ", the menu of this project. Press Enter there for Run all. " + all + blocked, body));
-            s.RowHeights[s.Rows.Count - 1] = 82;
-            var steps = new List<object[]>
+            var button = new XStyle(); button.Bold = true; button.Underline = true; button.Color = "FF0563C1"; button.Size = 14; button.VAlign = "center";
+            var head = Palette.Header(ColumnKind.Tool);
+            var state = new XStyle(); state.Bold = true; state.HAlign = "center"; state.Border = true;
+            var cellB = new XStyle(); cellB.Border = true;
+            var title = Palette.Title();
+            ProjectBook.StartCounts cnt = ProjectBook.Counts(tabs ?? new List<XOutSheet>());
+            Func<string, string> q = tab => "'" + tab.Replace("'", "''") + "'!";
+            Func<string, XCell> where = tab =>
             {
-                new object[] { "Run the analysis in STAAD.Pro", "With your usual output commands at the end of the input (member forces, support reactions ...). CalcFlow reads the .anl it writes." },
-                new object[] { "Run all reads the results", "Reads the .anl and writes " + ModelData.FileName + " beside this workbook (members, joints, supports, load cases, all end forces, enveloped end forces), then opens it." + blocked },
-                new object[] { "Connection Lib: name your connections", "Give each connection a name of your own (a mark) and choose its template. On the tab of that template, add a row with the same name and fill in its values: every input of the template is a column of that row. Two marks may share a template (the same detail with other dimensions)." },
-                new object[] { "Templates and Outputs: once per template", "On a template's tab, the Source row says where each column comes from (typed on the row, a force of the beam end, the beam number ...) and the Unit row its unit. On Outputs, mark the results to read back with Use = Y. Template Sheets lists every sheet of every template workbook and the tab that holds its inputs. On any tab, select a cell for a note on what it is and what it takes." },
-                new object[] { "Model Config: a connection at each beam end", "One row per beam. Choose a mark in Connection I and Connection J where a calc is needed, and correct Frames into (the member that end connects to). Then run Refresh config (below) when a template has no tab yet (a library of more than 20 templates gets a tab for the ones in use), or takes values per beam end: its tab of beam ends is listed from this tab." },
-                new object[] { "Load Cases: which cases count", "Use = Y on the load cases the calcs take." },
-                new object[] { go(CheckLauncher, "CalcFlow menu: 3 = Check only"), "Reads this workbook and the model and lists what is missing or does not fit, tab by tab. Nothing is calculated." },
-                new object[] { "Run all runs the calcs", "Checks, then fills a copy of each template per connection, calculates it, reads the results back and writes the design summary (calcflow\\reports, Design_Summary_<date>.xlsx): the connections, STAAD's member code checks, and the plate models. The filled-in copies are kept beside this workbook, in " + CalcRunner.FilledFolder + "\\<the .anl's name>, named by the template and the mark." }
+                XOutSheet there = (tabs ?? new List<XOutSheet>()).FirstOrDefault(x => x.Name == tab);
+                return there == null || there.Hidden ? new XCell(tab, cellB) : new XCell(new XFormula("HYPERLINK(\"#" + q(tab) + "A1\",\"" + tab + "\")", tab), link);
             };
-            for (int i = 0; i < steps.Count; i++)
-            {
-                object first = steps[i][0] is XCell ? steps[i][0] : new XCell(steps[i][0], body);
-                string what = (string)steps[i][1];
-                s.Add(new XCell(i + 1, step), first, new XCell(what, body));
-                s.RowHeights[s.Rows.Count - 1] = what.Length > 220 ? 64 : what.Length > 120 ? 48 : 34;
-            }
-            const string refresh = "When something changed: the model has new beams or load cases, a template was added to the templates folder or its cells moved, or you gave a template's Input cells or Result cells on the Templates tab. Rebuilds this workbook around what you have filled in: nothing typed is lost, and the workbook as it was is kept beside it. The window asks you to save and close this workbook, and opens it again when it is done.";
-            s.Add(new XCell("When needed", step), go(RefreshLauncher, "CalcFlow menu: 2 = Refresh"), new XCell(refresh, body));
-            s.RowHeights[s.Rows.Count - 1] = 66;
-            if (models)
-            {
-                // a template of this workbook writes a STAAD model from its filled-in copy
-                s.Add(new XCell("Models", step), go(StaadLauncher, "CalcFlow menu: 6 = Run STAAD"), new XCell("For a template that writes a STAAD model. After Run calcs, write each model from its filled-in copy with the template's macro (the " + ProjectBook.ModelsTab + " tab says where and under what name); with " + WriteModelsSetting + " = Automatic below, Run calcs runs the macro for you and saves the model there. Run STAAD then analyses every model that is written and has no results yet, and says how each run ended. With " + RunStaadSetting + " = Automatic below, Run calcs does this too." + blocked, body));
-                s.RowHeights[s.Rows.Count - 1] = 82;
-            }
+
+            s.Add(new XCell("CalcFlow", title));
+            s.Add(new XCell(project
+                ? "Steel connection calcs from one STAAD model. Save this workbook, then open the menu: Run all does every step that is due and stops where you are needed."
+                : "A workbook with no model: what every project shares is set up here once (the templates, the connections and their values). A project is made from it with Setup.cmd.", Palette.Note()));
             s.Add();
+            // ---- the one link: the menu. A link cannot choose a step, so the cell says which key runs what
+            string first = project ? "Run all" : "Refresh the workbook";
+            s.Add("", new XCell(new XFormula("HYPERLINK(\"" + MenuLauncher + "\",\"\u25B6  " + first + "\")", "\u25B6  " + first), button),
+                new XCell("Opens " + MenuLauncher + ", the menu: press Enter there for " + first + "." +
+                    (project ? " It also has Refresh, Check only, and the frame model's STAAD file and 3D view." : "") +
+                    " Excel asks before it opens it: choose Yes. If links to files are blocked here, double-click " + MenuLauncher + " in this workbook's folder.", body));
+            s.Merges.Add("C" + s.Rows.Count + ":D" + s.Rows.Count);
+            s.RowHeights[s.Rows.Count - 1] = 62;
+            s.Add();
+
+            // ---- the steps, each with where it is done and how far it is (formulas: they follow what is typed)
+            // hidden helper columns hold a count a template tab or a tab of beam ends: H connections with no row, I empty cells
+            // (from the tab's first row down, written at the end: they add no row of their own above the steps)
+            s.HiddenCols.Add(7); s.HiddenCols.Add(8);
+            string noRow = cnt.NoRow.Count == 0 ? "0" : "SUM($H$1:$H$" + cnt.NoRow.Count + ")";
+            string emptyEnds = cnt.EmptyEnds.Count == 0 ? "0" : "SUM($I$1:$I$" + cnt.EmptyEnds.Count + ")";
+            // (the units table further down: its Missing column, summed over the tabs a connection uses)
+            var stepRows = new List<object[]>();      // done?, step, where, now
+            Action<string, string, XCell, string, string> stepRow = (done, what, at, now, nowText) =>
+                stepRows.Add(new object[] { new XCell(new XFormula("IF(" + done + ",\"ok\",\"to do\")", "to do"), state), new XCell(what, cellB), at, new XCell(new XFormula(now, nowText), cellB) });
+            if (project)
+                stepRow(cnt.Beams + ">0", "The model is read", new XCell("Run all does it", cellB),
+                    "IF(" + cnt.Beams + "=0,\"not read yet: Run all\"," + cnt.Beams + "&\" beams, \"&" + cnt.Cases + "&\" load cases\")", "not read yet: Run all");
+            stepRow(cnt.Connections + ">0", "Name your connections, and the template each uses", where(ProjectBook.ConnectionLib),
+                cnt.Connections + "&\" connection(s)\"", "0 connection(s)");
+            stepRow(noRow + "=0", "Give each connection its row of values on its template's tab", new XCell("the template tabs", cellB),
+                "IF(" + noRow + "=0,\"every connection has its row\"," + noRow + "&\" connection(s) with no row yet\")", "every connection has its row");
+            XOutSheet setupTab = (tabs ?? new List<XOutSheet>()).FirstOrDefault(x => x.Name == ProjectBook.TemplatesTab);
+            if (setupTab != null && !setupTab.Hidden)
+                stepRow("COUNTA(" + q(ProjectBook.TemplatesTab) + "$A$3:$A$2000)>0", "Set up each template once: how it takes its loads, the results to report", where(ProjectBook.TemplatesTab),
+                    "COUNTA(" + q(ProjectBook.TemplatesTab) + "$A$3:$A$2000)&\" template(s)\"", "0 template(s)");
+            if (project)
+            {
+                stepRow(cnt.Ends + ">0", "Choose a connection at each beam end that needs a calc", where(ProjectBook.ModelConfig),
+                    cnt.Ends + "&\" beam end(s) with a connection\"", "0 beam end(s) with a connection");
+                if (cnt.EmptyEnds.Count > 0)
+                    stepRow(emptyEnds + "=0", "Fill in what differs from one beam end to the next", new XCell("the tabs named '... ends'", cellB),
+                        "IF(" + emptyEnds + "=0,\"nothing empty\"," + emptyEnds + "&\" cell(s) empty\")", "nothing empty");
+                stepRow(cnt.CasesUsed + ">0", "Mark the load cases that count (Use = Y)", where(ProjectBook.LoadCases),
+                    cnt.CasesUsed + "&\" of \"&" + cnt.Cases + "&\" in use\"", "0 of 0 in use");
+            }
+            s.Add(new XCell("", head), new XCell("Your steps", head), new XCell("Where", head), new XCell("Now", head));
+            int stepTop = s.Rows.Count + 1;
+            foreach (object[] r in stepRows) s.Add(r);
+            // (the units row is written once the units table below has its place)
+            int unitsStep = s.Rows.Count;
+            s.Add(new XCell("", state), new XCell("Give each force its unit", cellB), new XCell("the template tabs (their Unit row)", cellB), new XCell("", cellB));
+            int stepBottom = s.Rows.Count;
+            Palette.Highlight(s, "A" + stepTop + ":A" + stepBottom, "ok", Palette.Good);
+            Palette.Highlight(s, "A" + stepTop + ":A" + stepBottom, "to do", Palette.Caution);
+            s.Add();
+            s.Add("", new XCell(new XFormula("HYPERLINK(\"#" + q(ProjectBook.HelpTab) + "A1\",\"What each tab is for: the Help tab\")", "What each tab is for: the Help tab"), link));
+
+            // ---- the settings, folded (open while the templates folder is not given: nothing can be set up without it)
+            s.Add();
+            s.Add(new XCell("Settings", title), new XCell("the frame workbook, the templates folder, the limit, STAAD (click the + to open)", Palette.Note()));
             int top = s.Rows.Count;
             s.Add(new XCell("Setting", Palette.Header(ColumnKind.Key)), new XCell("Value", Palette.Header(ColumnKind.Input)), new XCell("Notes", Palette.Header(ColumnKind.Reference)));
             Action<string, string, string> setting = (k, v, n) =>
@@ -346,22 +389,26 @@ namespace CalcFlow
             // (down to the last setting written, however many there are)
             t.Name = "tblStart"; t.Top = top; t.Left = 0; t.Right = 2; t.Bottom = s.Rows.Count - 1; t.Style = Palette.TableStyle;
             s.Tables.Add(t);
+            s.GroupRows(top, s.Rows.Count - 1, saved(TemplatesSetting, "").Trim().Length > 0);
 
-            // ---- what the colours of a cell say (cs/Needs.cs sets them from what is chosen on the tabs)
+            // ---- what the colours of a cell say (cs/Needs.cs sets them from what is chosen on the tabs), folded
             s.Add();
-            s.Add(new XCell("Colours", Palette.Title()));
+            s.Add(new XCell("Colours", title), new XCell("what the colour of a cell says (click the + to open)", Palette.Note()));
+            int ltop = s.Rows.Count;
             s.Add(new XCell("", body), new XCell("A cell changes colour as you choose things on the tabs. Check says the same in words.", Palette.Note()));
             foreach (string[] l in Needs.Legend)
             {
                 var swatch = new XStyle(); swatch.Fill = l[0]; swatch.Color = l[1]; swatch.Bold = true; swatch.Border = true; swatch.HAlign = "center"; swatch.VAlign = "top";
                 s.Add(new XCell(l[2], swatch), new XCell(l[3], body));
-                s.Merges.Add("B" + s.Rows.Count + ":C" + s.Rows.Count);
+                s.Merges.Add("B" + s.Rows.Count + ":D" + s.Rows.Count);
                 s.RowHeights[s.Rows.Count - 1] = l[3].Length > 150 ? 34 : 18;
             }
+            s.GroupRows(ltop, s.Rows.Count - 1, true);
 
-            // ---- the force units, checked as they are typed
+            // ---- the force units, checked as they are typed, tab by tab; folded while none is missing
             s.Add();
-            s.Add(new XCell("Force units", Palette.Title()));
+            s.Add(new XCell("Force units", title), new XCell("tab by tab: each column that takes a force of the model needs its Unit (click the + to open)", Palette.Note()));
+            int utop = s.Rows.Count;
             s.Add(new XCell("", body), new XCell("Checked as you type, for every template a connection uses: each column that takes a force of the model (Source Fx to Mz) needs its Unit, and so does a load table on the Templates tab. The forces are converted from the model's units to the unit you give.", Palette.Note()));
             int ctop = s.Rows.Count;
             s.Add(new XCell("Units", Palette.Header(ColumnKind.Tool)), new XCell("Template tab", Palette.Header(ColumnKind.Key)), new XCell("Says", Palette.Header(ColumnKind.Tool)), new XCell("Missing", Palette.Header(ColumnKind.Tool)));
@@ -382,7 +429,23 @@ namespace CalcFlow
             Palette.Highlight(s, "A" + (ctop + 2) + ":A" + cbottom, "OK", Palette.Good);
             Palette.Highlight(s, "A" + (ctop + 2) + ":A" + cbottom, "Fix", Palette.Bad);
             Palette.Highlight(s, "A" + (ctop + 2) + ":A" + cbottom, "Not used", Palette.Muted);
-            s.Width(0, 17); s.Width(1, 46); s.Width(2, 110);
+            s.GroupRows(utop, s.Rows.Count - 1, !(checks ?? new List<ProjectBook.UnitCheck>()).Any(c => c.Used && c.Missing > 0));
+            // the units step, now that the table has its rows: what is missing on the tabs a connection uses
+            string missing = checks == null || checks.Count == 0 ? "0" : "SUMIF($A$" + (ctop + 2) + ":$A$" + cbottom + ",\"Fix\",$D$" + (ctop + 2) + ":$D$" + cbottom + ")";
+            s.Rows[unitsStep][0] = new XCell(new XFormula("IF(" + missing + "=0,\"ok\",\"to do\")", "ok"), state);
+            s.Rows[unitsStep][3] = new XCell(new XFormula("IF(" + missing + "=0,\"none missing\"," + missing + "&\" unit(s) missing\")", "none missing"), cellB);
+            // the helper cells of the counts, in the two hidden columns
+            for (int k = 0; k < Math.Max(cnt.NoRow.Count, cnt.EmptyEnds.Count); k++)
+            {
+                while (s.Rows.Count <= k) s.Add();
+                object[] was = s.Rows[k] ?? new object[0];
+                var row = new object[Math.Max(9, was.Length)];
+                for (int x = 0; x < was.Length; x++) row[x] = was[x];
+                if (k < cnt.NoRow.Count) row[7] = new XFormula(cnt.NoRow[k], "0");
+                if (k < cnt.EmptyEnds.Count) row[8] = new XFormula(cnt.EmptyEnds[k], "0");
+                s.Rows[k] = row;
+            }
+            s.Width(0, 17); s.Width(1, 64); s.Width(2, 36); s.Width(3, 46);
             s.Landscape = true; s.FitToWidth = true;
             return s;
         }
