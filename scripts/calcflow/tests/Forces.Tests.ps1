@@ -69,7 +69,7 @@ $cells.Add(@('Connection Lib', 'A3', 'BP-A')); $cells.Add(@('Connection Lib', 'B
 foreach ($f in 'Fx', 'Fy', 'Fz') { $cells.Add(@($plate, ((Get-Col $b $plate $f 5) + '3'), 'kip')) }
 foreach ($f in 'Mx', 'My', 'Mz') { $cells.Add(@($plate, ((Get-Col $b $plate $f 5) + '3'), 'kip-ft')) }
 $cells.Add(@($plate, 'A6', 'BP-A'))
-$cells.Add(@('Model Config', 'F3', 'BP-A')); $cells.Add(@('Model Config', 'G5', 'BP-A'))
+$cells.Add(@('Model Config', 'H3', 'BP-A')); $cells.Add(@('Model Config', 'I5', 'BP-A'))
 $cells.Add(@('Templates', "$fcol$prow", 'Support reaction'))
 $allCases = Join-Path $proj 'CalcFlow-all-cases.xlsx'
 Save-Cells $wbPath $allCases $cells.ToArray()
@@ -130,7 +130,7 @@ Test 'Support reaction is refused with the reason: a case with no printed reacti
     Assert-Match ($o -join "`n") 'joint 1 has no printed support reaction for case\(s\) 3, 101, 102: print the reactions under the same LOAD LIST as the member forces'
     # beam 2 runs from joint 2 to joint 3: neither is a support
     $beam = Join-Path $proj 'CalcFlow-beam.xlsx'
-    Save-Cells $filled $beam @(, @('Model Config', 'F4', 'BP-A'))
+    Save-Cells $filled $beam @(, @('Model Config', 'H4', 'BP-A'))
     $o = Invoke-CfCli check -Workbook $beam
     Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
     Assert-Match ($o -join "`n") "$([regex]::Escape($plate)) takes the support reaction, but joint 2 \(member 2 end A\) is not a support"

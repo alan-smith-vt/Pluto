@@ -110,7 +110,7 @@ namespace CalcFlow
             if (!settings.TryGetValue(TemplatesSetting, out tdir)) tdir = "";
             // (what a template needs set up once is set up in the master: the project holds those tabs hidden)
             settings[SetupTabsSetting] = "Hidden";
-            List<XOutSheet> tabs = ProjectBook.Sheets(null, null, old, tdir ?? "", notes, false, true, false);
+            List<XOutSheet> tabs = ProjectBook.Sheets(null, null, old, tdir ?? "", notes, false, true, false, ManualModels(settings));
             Progress.End("tabs");
             bool models = tabs.Any(x => x.Name == ProjectBook.ModelsTab);
             var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models) };
@@ -186,6 +186,13 @@ namespace CalcFlow
             return settings == null || !settings.TryGetValue(SetupTabsSetting, out v) || !(v ?? "").Trim().StartsWith("H", StringComparison.OrdinalIgnoreCase);
         }
 
+        // the plate models are written by hand unless the Start tab's "Write models" says Automatic
+        public static bool ManualModels(IDictionary<string, string> settings)
+        {
+            string v;
+            return settings == null || !settings.TryGetValue(WriteModelsSetting, out v) || !(v ?? "").Trim().StartsWith("auto", StringComparison.OrdinalIgnoreCase);
+        }
+
         // a workbook tied to a model: its Start tab names a frame workbook or an .anl (a master names neither)
         public static bool IsProject(IDictionary<string, string> settings)
         {
@@ -204,7 +211,7 @@ namespace CalcFlow
             res.Workbook = workbook;
             XWorkbook old = Xlsx.Read(workbook, 2048);
             Dictionary<string, string> settings = Settings(workbook);
-            List<XOutSheet> tabs = ProjectBook.Sheets(pkg, harvest, old, templatesDir ?? "", res.Notes, false, pkg != null || IsProject(settings), SetupShown(settings));
+            List<XOutSheet> tabs = ProjectBook.Sheets(pkg, harvest, old, templatesDir ?? "", res.Notes, false, pkg != null || IsProject(settings), SetupShown(settings), ManualModels(settings));
             Progress.End("tabs");
             bool models = tabs.Any(x => x.Name == ProjectBook.ModelsTab);
             var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models) };
@@ -332,7 +339,8 @@ namespace CalcFlow
             setting(StaadProgramSetting, saved(StaadProgramSetting, ""), "The full path of STAAD's engine, " + Staad.Engine + " (in the STAAD\\SProStaad folder of the installation). Blank: the environment variable " + Flow.StaadVariable + " when it is set (the frame workbook's own Run STAAD launcher reads it too), else looked for under Program Files\\Bentley\\Engineering, the newest.");
             setting(StaadOptionsSetting, saved(StaadOptionsSetting, "/s"), "What follows the model's name on STAAD's command line. /s: the engine's window closes at the end of the run. /h: the engine runs hidden.");
             var t = new XOutTable();
-            t.Name = "tblStart"; t.Top = top; t.Left = 0; t.Right = 2; t.Bottom = top + 9; t.Style = Palette.TableStyle;
+            // (down to the last setting written, however many there are)
+            t.Name = "tblStart"; t.Top = top; t.Left = 0; t.Right = 2; t.Bottom = s.Rows.Count - 1; t.Style = Palette.TableStyle;
             s.Tables.Add(t);
 
             // ---- what the colours of a cell say (cs/Needs.cs sets them from what is chosen on the tabs)

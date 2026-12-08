@@ -236,7 +236,14 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   chosen at a beam end, or a mark on Connection Lib with no row on its tab yet. The master, with no model, shows
   every tab. Run all brings a tab up by itself; Setup writes the project's workbook from the master with the tabs
   hidden from the start ([[vault/decisions/2026-12-08-calcflow-template-tabs-in-use|2026-12-08-calcflow-template-tabs-in-use]]).
-  **Not opened in Excel; not seen by the user yet.** Check still reads every mark, in use or not.
+  Seen by the user (2026-12-08): a master and a project ran to the end, the plate models written by the tool
+  (`Write models` = Automatic, `Model macro` named on Templates). Check still reads every mark, in use or not.
+- **The cleanup (2026-12-08, in six parts; [[vault/decisions/2026-12-08-calcflow-cleanup|2026-12-08-calcflow-cleanup]]).**
+  Chosen by the user from previews: a guided workbook, one `CalcFlow.cmd` with a numbered menu, a console that
+  reads as steps. **Built: parts 1 and 2** (tabs by role with a `Set-up tabs` setting, rarely used columns folded
+  behind a `+`, one line of help a tab and a `Help` tab). **Not opened in Excel yet.** To come: the launchers (the
+  frame workbook's menu launcher is built on `pipestress`, uncommitted, to review and merge), Start as a
+  checklist, the tabs renamed and four cell looks, the console.
 - **The plate models written by the tool (2026-12-07, increment 3):** with `Write models` = Automatic on Start, the
   run writes each model that waits by running its template's own macro on the mark's filled-in copy, in an Excel
   of its own with macros on for it only, and answers the macro's Save As window and its one-button message
@@ -255,7 +262,7 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   failed it now says why at once), and the rest of their try of `Setup.cmd`; a first try of `Write models` = Automatic on one
   base plate mark (send the model's `.macro.log` if it is not written); a look at the viewer or a section cut on a
   plate model, since their parser was extended and now passes over echoed comments.
-- **Next:** the user's first try of the hidden tabs (a master, Setup in a test folder, the workbook opened in Excel);
+- **Next:** the user's look at the folded columns and hidden tabs in Excel, then parts 3 to 6 of the cleanup;
   what the second Setup on the user's model shows; what the first try of `Write models` shows. On hold at the user's word: a way to link a related calc
   sheet by hand. Not planned: section dimensions looked up from the shape.
 

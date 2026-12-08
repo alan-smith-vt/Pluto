@@ -98,7 +98,7 @@ for ($r = 2; $r -lt $out.Rows.Count; $r++) {
         $cells.Add(@('Outputs', "E$($r + 1)", $(if ($out.Text($r, 8) -eq 'Converged') { 'TRUE' } else { 'FALSE' })))
     }
 }
-$cells.Add(@('Model Config', 'F4', 'WELD-A')); $cells.Add(@('Model Config', 'G4', 'WELD-B')); $cells.Add(@('Model Config', 'F3', 'BP-A')); $cells.Add(@('Model Config', 'J4', 'check the weld access'))
+$cells.Add(@('Model Config', 'H4', 'WELD-A')); $cells.Add(@('Model Config', 'I4', 'WELD-B')); $cells.Add(@('Model Config', 'H3', 'BP-A')); $cells.Add(@('Model Config', 'J4', 'check the weld access'))
 $trow = @(2..40 | Where-Object { $b.Sheet('Templates').Text($_, 0) -eq $weld })[0] + 1
 $cells.Add(@('Templates', ((Get-Col $b 'Templates' 'Basis' 2) + $trow), 'LRFD'))
 $lrow = @(2..40 | Where-Object { $b.Sheet('Load Cases').Text($_, 0) -eq '3' })[0] + 1
@@ -131,7 +131,7 @@ New-MiniXlsx (Join-Path $tdir 'Beam Shear Batch.xlsx') $rowsXml ''
 $b = [CalcFlow.Xlsx]::Read($wbPath)
 $mc = $b.Sheet('Model Config')
 $r7 = @(2..40 | Where-Object { $mc.Text($_, 0) -eq '7' })[0] + 1
-Save-InPlace $wbPath @(@('Model Config', "A$r7", 99), @('Model Config', "F$r7", 'WELD-A'))
+Save-InPlace $wbPath @(@('Model Config', "A$r7", 99), @('Model Config', "H$r7", 'WELD-A'))
 
 Test 'post-process and check say what changed: a template the workbook does not know, a beam without a row' {
     $o = Invoke-CfCli post-process -Workbook $wbPath -NoOpen
@@ -261,7 +261,7 @@ Test 'a table typed in one cell fills its block per mark and empties the rest; (
         @('Connection Lib', 'A3', 'AP-1'), @('Connection Lib', 'B3', $ap), @('Connection Lib', 'A4', 'AP-2'), @('Connection Lib', 'B4', $ap),
         @($ap, 'A6', 'AP-1'), @($ap, ($an + '6'), '2, 2; 2, 10; 10, 2; 10, 10'),
         @($ap, 'A7', 'AP-2'), @($ap, ($an + '7'), "3, 3`n3, 9"), @($ap, ($wd + '7'), 14), @($ap, ($dp + '7'), '(blank)'),
-        @('Model Config', 'F4', 'AP-1'), @('Model Config', 'G4', 'AP-2')
+        @('Model Config', 'H4', 'AP-1'), @('Model Config', 'I4', 'AP-2')
     )
     $o = Invoke-CfCli calcs -Workbook $w5 -Engine libreoffice
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
@@ -298,7 +298,7 @@ Test "'also' adds the given cells to the ones found; the block's label guards ea
     Assert-Equal (@(1..6 | ForEach-Object { $s.Text(4, $_) } | Where-Object { $_ }) -join '|') 'Plate width (in)|Plate depth (in)|Fx (kip)|Anchors' 'the three found, then the block'
     $an = Get-Col $b $ap 'Anchors' 5
     $outs = $b.Sheet('Outputs'); $orow = 3; while ($outs.Text($orow - 1, 0)) { $orow++ }
-    Save-InPlace $w6 @(@('Connection Lib', 'A3', 'AP-1'), @('Connection Lib', 'B3', $ap), @($ap, 'A6', 'AP-1'), @($ap, ($an + '6'), '-2, 2; 2, 10'), @('Model Config', 'F4', 'AP-1'),
+    Save-InPlace $w6 @(@('Connection Lib', 'A3', 'AP-1'), @('Connection Lib', 'B3', $ap), @($ap, 'A6', 'AP-1'), @($ap, ($an + '6'), '-2, 2; 2, 10'), @('Model Config', 'H4', 'AP-1'),
         @('Outputs', "A$orow", $ap), @('Outputs', "B$orow", 'Y'), @('Outputs', "C$orow", 'DCR'), @('Outputs', "D$orow", 'dcr'), @('Outputs', "G$orow", 'Anchor DCR'), @('Outputs', "H$orow", 'Calc'), @('Outputs', "I$orow", 'E3'))
     $c = Invoke-CfCli check -Workbook $w6
     Assert-Equal $LASTEXITCODE 0 ($c -join "`n")

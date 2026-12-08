@@ -83,14 +83,14 @@ Test 'a note beside every cell to fill says what it is and what is expected: on 
     $tabs = @{}; foreach ($s in [CalcFlow.ProjectBook]::Sheets($null, $h)) { $tabs[$s.Name] = $s }
     $note = { param($tab, $sqref) @($tabs[$tab].Validations | Where-Object { $_.Sqref -like $sqref })[0] }
     # a column with a drop-down carries its note on the drop-down; one drop-down over both ends became one an end
-    $ci = & $note 'Model Config' 'F3:F*'
+    $ci = & $note 'Model Config' 'H3:H*'
     Assert-Equal "$($ci.PromptTitle)|$($ci.List)" "Connection I|'Connection Lib'!`$A`$3:`$A`$2000"
     Assert-Match $ci.Prompt '^Pick the connection at end I: a mark from the Connection Lib tab'
-    Assert-Match (& $note 'Model Config' 'G3:G*').Prompt 'at end J'
+    Assert-Match (& $note 'Model Config' 'I3:I*').Prompt 'at end J'
     Assert-Match (& $note 'Model Config' 'A2').Prompt "^The member's number in the STAAD model\. Written by the tool"
-    Assert-Match (& $note 'Templates' 'J3:J*').Prompt '^Member end forces: .* Support reaction: '
-    Assert-Match (& $note 'Templates' 'L3:L*').Prompt '^For a template that makes a model, with Write models = Automatic on Start: the macro that writes the model'
-    Assert-Match (& $note 'Templates' 'R3:R*').Prompt 'Start with the word also'
+    Assert-Match (& $note 'Templates' 'F3:F*').Prompt '^Member end forces: .* Support reaction: '
+    Assert-Match (& $note 'Templates' 'H3:H*').Prompt '^For a template that makes a model, with Write models = Automatic on Start: the macro that writes the model'
+    Assert-Match (& $note 'Templates' 'N3:N*').Prompt 'Start with the word also'
     Assert-Match (& $note 'Outputs' 'D3:D*').Prompt '^dcr: a ratio'
     Assert-Match (& $note 'Sign Maps' 'I3:I*').Prompt '^on_member: '
     Assert-Equal (& $note 'Sign Maps' 'I3:I*').List '"on_member,on_connection"'
@@ -145,7 +145,7 @@ for ($r = 2; $r -lt $out.Rows.Count; $r++) {
     }
 }
 # beam 2 (joints 2 to 3) welded at both ends, column 1 on a base plate at joint 1
-$cells.Add(@('Model Config', 'F4', 'WELD-A')); $cells.Add(@('Model Config', 'G4', 'WELD-B')); $cells.Add(@('Model Config', 'F3', 'BP-A'))
+$cells.Add(@('Model Config', 'H4', 'WELD-A')); $cells.Add(@('Model Config', 'I4', 'WELD-B')); $cells.Add(@('Model Config', 'H3', 'BP-A'))
 $filled = Join-Path $proj 'CalcFlow-filled.xlsx'
 Save-Cells $wbPath $filled $cells.ToArray()
 
@@ -181,7 +181,7 @@ Test 'check says what to fix, by tab: a mark with no row, a force with no unit, 
     Save-Cells $filled $bad @(
         @($weld, 'A7', ''),
         @($weld, ((Get-Col $b2 $weld 'Fz' 5) + '3'), ''),
-        @('Model Config', 'F5', 'NOPE'),
+        @('Model Config', 'H5', 'NOPE'),
         @($weld, ((Get-Col $b2 $weld 'fth' 5) + '5'), 'throat factor')
     )
     $o = Invoke-CfCli check -Workbook $bad
@@ -251,7 +251,7 @@ Save-Cells (Join-Path $proj2 'CalcFlow.xlsx') $filled2 @(
     @('Connection Lib', 'A3', 'SB-1'), @('Connection Lib', 'B3', $batch), @('Connection Lib', 'A4', 'SB-2'), @('Connection Lib', 'B4', $batch),
     @($batch, 'A6', 'SB-1'), @($batch, 'A7', 'SB-2'), @($batch, ($cap + '7'), 50),
     # beam 2 end I and beam 5 end J call SB-1; beam 2 end J and beam 7 end I call SB-2
-    @('Model Config', 'F4', 'SB-1'), @('Model Config', 'G7', 'SB-1'), @('Model Config', 'G4', 'SB-2'), @('Model Config', 'F9', 'SB-2'),
+    @('Model Config', 'H4', 'SB-1'), @('Model Config', 'I7', 'SB-1'), @('Model Config', 'I4', 'SB-2'), @('Model Config', 'H9', 'SB-2'),
     # a result beside the table: one DCR per row, from J2 down
     @('Outputs', "A$orow", $batch), @('Outputs', "B$orow", 'Y'), @('Outputs', "C$orow", 'Row DCR'), @('Outputs', "D$orow", 'dcr'), @('Outputs', "F$orow", 'Y'),
     @('Outputs', "G$orow", 'DCR'), @('Outputs', "H$orow", 'Calc'), @('Outputs', "I$orow", 'J2')
@@ -346,7 +346,7 @@ Test 'a value typed under a cut heading reaches its cell, and a refresh keeps it
     Save-Cells $wb3 $filled3 @(
         @('Connection Lib', 'A3', 'AW-1'), @('Connection Lib', 'B3', $awk),
         @($awk, 'A6', 'AW-1'), @($awk, 'B6', 42), @($awk, 'D6', 7),
-        @('Model Config', 'F4', 'AW-1')
+        @('Model Config', 'H4', 'AW-1')
     )
     $o = Invoke-CfCli check -Workbook $filled3
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
@@ -419,7 +419,7 @@ Test 'a value typed for an input of another sheet of the calc reaches that sheet
     Save-Cells $wb4 $filled4 @(
         @('Connection Lib', 'A3', 'SC-1'), @('Connection Lib', 'B3', $tab),
         @($tab, 'A6', 'SC-1'), @($tab, ((Get-Col $b $tab 'Input: Width (in)' 5) + '6'), 12), @($tab, ((Get-Col $b $tab 'Shared: Es (ksi)' 5) + '6'), 30000), @($tab, ((Get-Col $b $tab 'Limit' 5) + '6'), 4),
-        @('Model Config', 'F4', 'SC-1')
+        @('Model Config', 'H4', 'SC-1')
     )
     Assert-Equal $b.Sheet('Outputs').Text($orow - 1, 1) 'Y' 'the one governing DCR of the calc is chosen'
     $o = Invoke-CfCli check -Workbook $filled4

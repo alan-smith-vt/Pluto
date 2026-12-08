@@ -130,7 +130,7 @@ Test 'the Start tab has Write models, Manual to start with; the Templates tab ha
     $mm = Get-Col $b 'Templates' 'Model macro' 2
     $heads = @(0..40 | ForEach-Object { $b.Sheet('Templates').Text(1, $_).Trim() })
     Assert-Equal ([Array]::IndexOf($heads, 'Model macro')) ([Array]::IndexOf($heads, 'Makes a model') + 1) 'beside Makes a model'
-    Set-Cells @(@('Connection Lib', 'A3', 'BP-1'), @('Connection Lib', 'B3', $t), @('Connection Lib', 'A4', 'BP-2'), @('Connection Lib', 'B4', $t), @('Model Config', 'F4', 'BP-1'), @('Model Config', 'F5', 'BP-2'),
+    Set-Cells @(@('Connection Lib', 'A3', 'BP-1'), @('Connection Lib', 'B3', $t), @('Connection Lib', 'A4', 'BP-2'), @('Connection Lib', 'B4', $t), @('Model Config', 'H4', 'BP-1'), @('Model Config', 'H5', 'BP-2'),
         @($t, 'A6', 'BP-1'), @($t, 'A7', 'BP-2'), @('Templates', ((Get-Col $b 'Templates' 'Makes a model' 2) + '3'), 'Y'), @('Templates', ($mm + '3'), 'Module1.WriteModel'))
     $o = Invoke-CfCli refresh -Workbook $wb
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
