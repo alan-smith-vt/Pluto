@@ -217,7 +217,8 @@ Test 'new on templates with yellow cells: a tab holds the cells typed once, then
     Assert-Equal (& $headsOf $b 'T002 Clip-Batch') 'Girder<Typed here | Post<Typed here | Stiffened?<Typed per beam end | Beam #<Beam number | Node #<Node | FX (kip)<Fx | FY (kip)<Fy | FZ (kip)<Fz | MX (kip-in)<Mx | MY (kip-in)<My | MZ (kip-in)<Mz'
     # a template whose only yellow cells are its table still shows what it takes: the table's headings, each with what fills it
     Assert-Equal (& $headsOf $b 'T001 Brace-Batch') 'Shape<Typed per beam end | Grade<Typed per beam end | Slotted?<Typed per beam end | Span (in)<Typed per beam end | Member #<Beam number | Axial (kip)<Fx'
-    Assert-Match $b.Sheet('T001 Brace-Batch').Text(0, 0) '^This template is a table of load rows: a mark is ONE copy of it'
+    Assert-Match @($b.TableRows('tblHelp') | Where-Object { $_['Tab'] -eq 'T001 Brace-Batch' })[0]['In full'] '^This template is a table of load rows: a mark is ONE copy of it'
+    Assert-Match $b.Sheet('T001 Brace-Batch').Text(0, 0) '^One row per connection that uses this template\. The tool writes a row of the template''s table for each beam end'
     Assert-Equal (& $headsOf $b 'T003 Plate') 'Bolt pattern<Typed here | Mark<Typed here | Joint<Node | Face<Typed here | left (in)<Typed here | right (in)<Typed here | t<Typed here | d<Typed here | Fy<Typed here | Twice t<Template''s own value | LC<Load case | Fx (kip)<Fx | Fy (kip)<Fy | Mz (kip-ft)<Mz'
     # a column of the table has its unit and the template's own first value above its heading, like any other
     $bs = $b.Sheet('T001 Brace-Batch')
@@ -240,7 +241,7 @@ Set-Cells $wb @(
     @('Connection Lib', 'A3', 'CL-1'), @('Connection Lib', 'B3', 'T002 Clip-Batch'), @('Connection Lib', 'A4', 'BR-1'), @('Connection Lib', 'B4', 'T001 Brace-Batch'), @('Connection Lib', 'A5', 'PL-1'), @('Connection Lib', 'B5', 'T003 Plate'),
     @('T002 Clip-Batch', 'A6', 'CL-1'), @('T001 Brace-Batch', 'A6', 'BR-1'), @('T003 Plate', 'A6', 'PL-1'), @('T003 Plate', ((Get-Col $b0 'T003 Plate' 't' 5) + '6'), 1),
     # the clip at beam 2 end I and beam 5 end J, the brace at beam 4 end I, the plate under column 1
-    @('Model Config', 'F4', 'CL-1'), @('Model Config', 'G7', 'CL-1'), @('Model Config', 'F6', 'BR-1'), @('Model Config', 'F3', 'PL-1'),
+    @('Model Config', 'H4', 'CL-1'), @('Model Config', 'I7', 'CL-1'), @('Model Config', 'H6', 'BR-1'), @('Model Config', 'H3', 'PL-1'),
     @('Templates', "$loadsCol$braceRow", 'Largest of each force')
 )
 
@@ -421,19 +422,19 @@ Test 'a large library: every template is listed, and a tab is made only for the 
     Assert-Equal $bigExit 0 ($oBig -join "`n")
     $b = [CalcFlow.Xlsx]::Read($wbBig)
     Assert-Equal @($b.TableRows('tblConfigTemplates')).Count 23
-    Assert-Equal (@($b.Sheets | ForEach-Object { $_.Name }) -join '|') 'Start|Model Config|Connection Lib|Templates|Template Sheets|Template Cells|Outputs|Sign Maps|Load Cases'
+    Assert-Equal (@($b.Sheets | ForEach-Object { $_.Name }) -join '|') 'Start|Connection Lib|Model Config|Load Cases|Templates|Outputs|Sign Maps|Help|Template Sheets|Template Cells'
     Assert-Match @($b.TableRows('tblTemplateSheets'))[4]['Says'] '^A calc of its own, with no tab yet: it is made when a mark on Connection Lib uses template T005 T05\.'
     Assert-True (@($oBig | Where-Object { $_ -like 'sheets *23 sheets in the template workbooks: 0 with a calc tab, 23 whose tab is made when a mark on Connection Lib uses the template*' }).Count -eq 1) ($oBig -join "`n")
     Assert-True (@($oBig | Where-Object { $_ -like 'inputs *23 template workbook(s) read from their coloured cells, 0 with none*' }).Count -eq 1) ($oBig -join "`n")
     # a mark on a template with no tab yet: check says what to do, and Refresh config makes the tab
-    Set-Cells $wbBig @(@('Connection Lib', 'A3', 'M-5'), @('Connection Lib', 'B3', 'T005 T05'), @('Model Config', 'F4', 'M-5'))
+    Set-Cells $wbBig @(@('Connection Lib', 'A3', 'M-5'), @('Connection Lib', 'B3', 'T005 T05'), @('Model Config', 'H4', 'M-5'))
     $o = Invoke-CfCli check -Workbook $wbBig
     Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
     Assert-Match ($o -join "`n") '\[fix  \] Connection Lib: connection M-5 uses template T005 T05, which has no tab yet: run Refresh config to make it'
     $o = Invoke-CfCli refresh -Workbook $wbBig -NoWait -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     $b = [CalcFlow.Xlsx]::Read($wbBig)
-    Assert-Equal (@($b.Sheets | ForEach-Object { $_.Name }) -join '|') 'Start|Model Config|Connection Lib|Templates|Template Sheets|T005 T05|Template Cells|Outputs|Sign Maps|Load Cases'
+    Assert-Equal (@($b.Sheets | ForEach-Object { $_.Name }) -join '|') 'Start|Connection Lib|Model Config|Load Cases|Templates|Outputs|Sign Maps|T005 T05|Help|Template Sheets|Template Cells'
     Assert-Equal (& $headsOf $b 'T005 T05') 'Width (in)<Typed here | Fx (kip)<Fx' 'a lone yellow cell headed Fx takes the force'
     Assert-Equal (@($b.TableRows('tblConfigOutputs') | ForEach-Object { "$($_['Template']):$($_['Result']):$($_['Use'])" }) -join ' ') 'T005 T05:Governing DCR:Y'
     # the mark gets its row, and the calc is ready: one template of the twenty-two in play
@@ -447,9 +448,9 @@ Test 'a large library: every template is listed, and a tab is made only for the 
     $o = Invoke-CfCli refresh -Workbook $wbBig -NoWait -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     $b = [CalcFlow.Xlsx]::Read($wbBig)
-    Assert-Equal (@($b.Sheets | ForEach-Object { $_.Name }) -join '|') 'Start|Model Config|Connection Lib|Templates|Template Sheets|T005 T05|T023 Z-Braces|T023 Z-Braces ends|Template Cells|Outputs|Sign Maps|Load Cases'
+    Assert-Equal (@($b.Sheets | ForEach-Object { $_.Name }) -join '|') 'Start|Connection Lib|Model Config|Load Cases|Templates|Outputs|Sign Maps|T005 T05|T023 Z-Braces|T023 Z-Braces ends|Help|Template Sheets|Template Cells'
     Assert-Equal (& $headsOf $b 'T023 Z-Braces') 'Shape<Typed per beam end | Grade<Typed per beam end | Slotted?<Typed per beam end | Span (in)<Typed per beam end | Member #<Beam number | Axial (kip)<Fx'
-    Assert-Match $b.Sheet('T023 Z-Braces').Text(0, 0) '^This template is a table of load rows: a mark is ONE copy of it, and the tool writes a row for each beam end that calls the mark'
+    Assert-Match @($b.TableRows('tblHelp') | Where-Object { $_['Tab'] -eq 'T023 Z-Braces' })[0]['In full'] '^This template is a table of load rows: a mark is ONE copy of it, and the tool writes a row for each beam end that calls the mark'
     Assert-Match @($b.TableRows('tblTemplateSheets') | Where-Object { $_['File'] -eq 'Z Braces.xlsx' })[0]['Says'] 'It is a table of load rows \(from A6, 3 rows\)'
 }
 
@@ -498,7 +499,7 @@ Test 'the colours of what is still needed: no rule fires in a finished project, 
     $own = "Template's own value"
     # 1. things missing or misplaced, each at the first cell of a rule's range
     Save-Cells $wb $v1 @(
-        @('Connection Lib', 'A6', 'CL-1'), @('Connection Lib', 'B6', 'T002 Clip-Batch'), @('Model Config', 'F3', 'ZZ-9'),
+        @('Connection Lib', 'A6', 'CL-1'), @('Connection Lib', 'B6', 'T002 Clip-Batch'), @('Model Config', 'H3', 'ZZ-9'),
         @('T002 Clip-Batch', 'B2', $own), @('T002 Clip-Batch', 'D2', 'Typed here'), @('T002 Clip-Batch', 'D6', ''), @('T002 Clip-Batch', 'A6', 'BR-1'), @('T002 Clip-Batch', 'A7', 'BR-1'),
         @('T001 Brace-Batch', 'B2', 'Fx'), @('T001 Brace-Batch', 'B3', ''), @('T001 Brace-Batch', 'F2', 'Typed per beam end'), @('T001 Brace-Batch', 'A6', ''), @('T001 Brace-Batch', 'B6', 'x'), @('T001 Brace-Batch ends', 'E3', ''),
         @('Outputs', 'B3', 'N'), @('Templates', ((Get-Col $b 'Templates' 'Max rows' 2) + '3'), ''),
@@ -533,10 +534,10 @@ Test 'the colours of what is still needed: no rule fires in a finished project, 
         'Connection Lib!A3:A2000 AND($A3<>"",$B3<>"",IFERROR(COUNTIF(INDIRECT("''"&$B3&"''!$A$6:$A$2000"),$A3),1)=0)',
         'Connection Lib!A3:A2000 AND($A3<>"",COUNTIF($A$3:$A$2000,$A3)>1)',
         'Load Cases!D3:D2000 AND($A3<>"",COUNTIF($D$3:$D$2000,"Y*")=0)',
-        'Model Config!F3:G2000 AND(F3<>"",COUNTIF(INDIRECT("''Connection Lib''!$A$3:$A$2000"),F3)=0)',
+        'Model Config!H3:I2000 AND(H3<>"",COUNTIF(INDIRECT("''Connection Lib''!$A$3:$A$2000"),H3)=0)',
         'Outputs!B3:B2000 AND($A3<>"",COUNTIFS($A$3:$A$2000,$A3,$B$3:$B$2000,"Y*")=0,COUNTIF(INDIRECT("''Connection Lib''!$B$3:$B$2000"),$A3)>0)',
         'T003 Plate!L6:O2000 AND($A6<>"",L$2<>"Typed here")',
-        'Templates!O3:O2000 AND($M3<>"",O3="")') | Sort-Object) -join "`n")
+        'Templates!M3:M2000 AND($K3<>"",M3="")') | Sort-Object) -join "`n")
     # (the row of CL-1 on its template's tab turns red with it: CL-1 is no longer a mark of that template)
     $orphan = 'T002 Clip-Batch!A6:A2000 AND($A6<>"",COUNTIFS(INDIRECT("''Connection Lib''!$A$3:$A$2000"),$A6,INDIRECT("''Connection Lib''!$B$3:$B$2000"),"T002 Clip-Batch")=0)'
     Assert-Equal ((& $asks 'no-mark.xlsx') -join "`n") ((@(
@@ -618,7 +619,7 @@ Test 'a label the template works out: the result beside it is found and the labe
 }
 
 Test 'such a label holds when the template is saved again reading another text, and fails when its formula changes' {
-    Set-Cells $wbLab @(@('Connection Lib', 'A3', 'MT-1'), @('Connection Lib', 'B3', 'T002 Mode-Table'), @('Model Config', 'F4', 'MT-1'), @('T002 Mode-Table', 'A6', 'MT-1'))
+    Set-Cells $wbLab @(@('Connection Lib', 'A3', 'MT-1'), @('Connection Lib', 'B3', 'T002 Mode-Table'), @('Model Config', 'H4', 'MT-1'), @('T002 Mode-Table', 'A6', 'MT-1'))
     $o = Invoke-CfCli check -Workbook $wbLab
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     # the same template, saved while it showed the other failure modes: every heading reads otherwise now
@@ -686,7 +687,7 @@ Test 'each calc sheet of a template file is a template of its own: an ID and a s
         'T003 Variant Can Turn=T003/Variant Can Turn/Detail A - Size Two.xlsx/Variant Can Turn/A31',
         'T004 Variant Cannot Turn=T004/Variant Cannot Turn/Detail A - Size Two.xlsx/Variant Cannot Turn/A31') -join "`n")
     $b = [CalcFlow.Xlsx]::Read($wbTwin)
-    Assert-Equal (@($b.Sheets | ForEach-Object { $_.Name }) -join '|') 'Start|Model Config|Connection Lib|Templates|Template Sheets|T001 Variant Can Turn|T002 Variant Cannot Turn|T003 Variant Can Turn|T004 Variant Cannot Turn|Template Cells|Outputs|Sign Maps|Load Cases'
+    Assert-Equal (@($b.Sheets | ForEach-Object { $_.Name }) -join '|') 'Start|Connection Lib|Model Config|Load Cases|Templates|Outputs|Sign Maps|T001 Variant Can Turn|T002 Variant Cannot Turn|T003 Variant Can Turn|T004 Variant Cannot Turn|Help|Template Sheets|Template Cells'
     # a tab holds its own sheet's input and table, and nothing of the sheet beside it
     foreach ($t in 'T001 Variant Can Turn', 'T002 Variant Cannot Turn', 'T004 Variant Cannot Turn') { Assert-Equal (& $headsOf $b $t) $loadHeads $t }
     # and reads back its own sheet's ratio only; each row says its file
@@ -695,7 +696,7 @@ Test 'each calc sheet of a template file is a template of its own: an ID and a s
         'T003 Variant Can Turn|Variant Can Turn!I31|Y|Detail A - Size Two.xlsx', 'T004 Variant Cannot Turn|Variant Cannot Turn!I31|Y|Detail A - Size Two.xlsx') -join "`n")
     Assert-Equal ([CalcFlow.XlsxCheck]::Tables($wbTwin) + [CalcFlow.XlsxCheck]::Validations($wbTwin) + [CalcFlow.XlsxCheck]::FormatRules($wbTwin)).Count 0
     # the sheet whose name ends in a space is written and read as that sheet
-    Set-Cells $wbTwin @(@('Connection Lib', 'A3', 'V-1'), @('Connection Lib', 'B3', 'T001 Variant Can Turn'), @('Model Config', 'F4', 'V-1'), @('T001 Variant Can Turn', 'A6', 'V-1'), @('T001 Variant Can Turn', 'B6', 14))
+    Set-Cells $wbTwin @(@('Connection Lib', 'A3', 'V-1'), @('Connection Lib', 'B3', 'T001 Variant Can Turn'), @('Model Config', 'H4', 'V-1'), @('T001 Variant Can Turn', 'A6', 'V-1'), @('T001 Variant Can Turn', 'B6', 14))
     $o = Invoke-CfCli check -Workbook $wbTwin
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-True (@($o | Where-Object { $_ -like 'check *1 of 1 connection calcs are ready: 0 error(s)*' }).Count -eq 1) ($o -join "`n")
@@ -747,9 +748,10 @@ Test 'a workbook from before templates had IDs: Refresh config numbers them, kee
     $b = [CalcFlow.Xlsx]::Read($wOld)
     # as it was: tabs and templates named by their sheets (the second file's with a number), no ID, no short name
     $was = [ordered]@{ 'T001 Variant Can Turn' = 'Variant Can Turn'; 'T002 Variant Cannot Turn' = 'Variant Cannot Turn'; 'T003 Variant Can Turn' = 'Variant Can Turn 2'; 'T004 Variant Cannot Turn' = 'Variant Cannot Turn 2' }
-    $edits = @(@('Templates', 'B2', 'Was B'), @('Templates', 'C2', 'Was C'), @('Connection Lib', 'A3', 'V-2'), @('Connection Lib', 'B3', 'Variant Cannot Turn 2'), @('Model Config', 'F4', 'V-2'),
+    $idc = Get-Col $b 'Templates' 'ID' 2; $snc = Get-Col $b 'Templates' 'Short name' 2
+    $edits = @(@('Templates', "${idc}2", 'Was B'), @('Templates', "${snc}2", 'Was C'), @('Connection Lib', 'A3', 'V-2'), @('Connection Lib', 'B3', 'Variant Cannot Turn 2'), @('Model Config', 'H4', 'V-2'),
         @('T004 Variant Cannot Turn', 'A6', 'V-2'), @('T004 Variant Cannot Turn', 'B6', 9))
-    $n = 3; foreach ($k in $was.Keys) { $edits += , @('Templates', "A$n", $was[$k]); $edits += , @('Templates', "B$n", ''); $edits += , @('Templates', "C$n", ''); $edits += , @('Outputs', "A$n", $was[$k]); $n++ }
+    $n = 3; foreach ($k in $was.Keys) { $edits += , @('Templates', "A$n", $was[$k]); $edits += , @('Templates', "$idc$n", ''); $edits += , @('Templates', "$snc$n", ''); $edits += , @('Outputs', "A$n", $was[$k]); $n++ }
     Set-Cells $wOld $edits
     Edit-ZipText $wOld 'xl/workbook.xml' { param($x) foreach ($k in $was.Keys) { $x = $x.Replace("name=`"$k`"", "name=`"$($was[$k])`"") }; $x }
     Assert-True ([CalcFlow.Xlsx]::Read($wOld).Sheet('Variant Cannot Turn 2') -ne $null) 'the workbook as an earlier version left it'
@@ -776,7 +778,7 @@ Test 'what a calculated label reads in a calc comes back with the ratio: in the 
     $wm = Join-Path $pm 'CalcFlow.xlsx'
     $b = [CalcFlow.Xlsx]::Read($wm)
     # the template was saved reading its narrow modes; the mark's width makes it read the wide ones
-    Set-Cells $wm @(@('Connection Lib', 'A3', 'MT-1'), @('Connection Lib', 'B3', 'T002 Mode-Table'), @('Model Config', 'F4', 'MT-1'), @('T002 Mode-Table', 'A6', 'MT-1'),
+    Set-Cells $wm @(@('Connection Lib', 'A3', 'MT-1'), @('Connection Lib', 'B3', 'T002 Mode-Table'), @('Model Config', 'H4', 'MT-1'), @('T002 Mode-Table', 'A6', 'MT-1'),
         @('T002 Mode-Table', ((Get-Col $b 'T002 Mode-Table' 'Width (in)' 5) + '6'), 8))
     $o = Invoke-CfCli calcs -Workbook $wm -Engine libreoffice
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
@@ -842,7 +844,7 @@ Test 'a base plate workbook of three sheets is one calc: its tab is the sheet wi
 Test 'the plate workbook is filled in and calculated like any calc: the model sheet''s choices are written, the anchor ratios come back, the filled-in copy is kept' {
     if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
     $b = [CalcFlow.Xlsx]::Read($wbPlate)
-    Set-Cells $wbPlate @(@('Connection Lib', 'A3', 'BP-1'), @('Connection Lib', 'B3', $pt), @('Model Config', 'F4', 'BP-1'), @($pt, 'A6', 'BP-1'),
+    Set-Cells $wbPlate @(@('Connection Lib', 'A3', 'BP-1'), @('Connection Lib', 'B3', $pt), @('Model Config', 'H4', 'BP-1'), @($pt, 'A6', 'BP-1'),
         @($pt, ((Get-Col $b $pt 'Plate thickness (in)' 5) + '6'), 1), @($pt, ((Get-Col $b $pt 'Loads for the plate' 5) + '6'), 'Envelope'))
     $o = Invoke-CfCli calcs -Workbook $wbPlate -Engine libreoffice
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
@@ -924,7 +926,7 @@ Test 'the models a project''s calcs write: Run calcs says which wait and the sum
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     $b = [CalcFlow.Xlsx]::Read($wm)
     $tabs = @($b.Sheets | ForEach-Object { $_.Name })
-    Assert-Equal ($tabs[([Array]::IndexOf($tabs, 'Connection Lib') + 1)]) 'Models'
+    Assert-Equal ($tabs[([Array]::IndexOf($tabs, 'Help') - 1)]) 'Models' 'after the template tabs, before Help'
     $m = @($b.TableRows('tblModels'))
     Assert-Equal $m.Count 1
     Assert-Equal "$($m[0]['Connection'])|$($m[0]['Template'])|$($m[0]['Filled-in copy'])|$($m[0]['Save the model as'])|$($m[0]['Folder'])|$($m[0]['Note'])" "BP-1|$pt|${pt}_BP-1.xlsx|${pt}_BP-1.std|STD Models|"
@@ -1028,7 +1030,7 @@ Test 'a cell that holds a formula, left to the template, is not written; turned 
     $w = Join-Path $p 'CalcFlow.xlsx'
     $b = [CalcFlow.Xlsx]::Read($w)
     $dc = Get-Col $b $bt 'Depth d1 (in)' 5
-    Set-Cells $w @(@('Connection Lib', 'A3', 'BK-1'), @('Connection Lib', 'B3', $bt), @('Model Config', 'F4', 'BK-1'), @($bt, 'A6', 'BK-1'), @($bt, ((Get-Col $b $bt 'Leg length (in)' 5) + '6'), 5))
+    Set-Cells $w @(@('Connection Lib', 'A3', 'BK-1'), @('Connection Lib', 'B3', $bt), @('Model Config', 'H4', 'BK-1'), @($bt, 'A6', 'BK-1'), @($bt, ((Get-Col $b $bt 'Leg length (in)' 5) + '6'), 5))
     $o = Invoke-CfCli check -Workbook $w
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-True (@($o | Where-Object { $_ -like '*FORMULA*' }).Count -eq 0) ($o -join "`n")
@@ -1224,7 +1226,7 @@ Test 'the label of a table with a title is the title and its cell (Template Cell
     Copy-Item -LiteralPath $projTitled -Destination $p -Recurse
     $w = Join-Path $p 'CalcFlow.xlsx'
     $b = [CalcFlow.Xlsx]::Read($w)
-    Set-Cells $w @(@('Connection Lib', 'A3', 'RL-1'), @('Connection Lib', 'B3', $rl), @('Model Config', 'F4', 'RL-1'), @($rl, 'A6', 'RL-1'), @($rl, ((Get-Col $b $rl 'Clip rows' 5) + '6'), '6, 2.5; 7, 3'))
+    Set-Cells $w @(@('Connection Lib', 'A3', 'RL-1'), @('Connection Lib', 'B3', $rl), @('Model Config', 'H4', 'RL-1'), @($rl, 'A6', 'RL-1'), @($rl, ((Get-Col $b $rl 'Clip rows' 5) + '6'), '6, 2.5; 7, 3'))
     $o = Invoke-CfCli check -Workbook $w
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-True (@($o | Where-Object { $_ -like '*GUARD*' }).Count -eq 0) ($o -join "`n")

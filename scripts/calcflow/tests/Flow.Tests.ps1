@@ -213,7 +213,7 @@ Test 'the first run writes the .std from the frame workbook, runs STAAD, reads t
 
 Test 'the second run, with a connection chosen, brings its template''s tab up, does none of the other steps that are done and runs the calcs; a third finds nothing due' {
     if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
-    Set-Cells $wb @(@('Connection Lib', 'A3', 'TC-1'), @('Connection Lib', 'B3', 'T001 Tie-Check'), @('Model Config', 'F4', 'TC-1'), @('T001 Tie-Check', 'A6', 'TC-1'))
+    Set-Cells $wb @(@('Connection Lib', 'A3', 'TC-1'), @('Connection Lib', 'B3', 'T001 Tie-Check'), @('Model Config', 'H4', 'TC-1'), @('T001 Tie-Check', 'A6', 'TC-1'))
     $t0 = [IO.File]::GetLastWriteTimeUtc($std)
     $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")

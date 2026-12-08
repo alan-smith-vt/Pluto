@@ -85,6 +85,27 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **Not opened in Excel.** The written workbooks pass the Open XML check and open in LibreOffice.
 > - Tests: `tests/TemplateTabs.Tests.ps1`; Setup's in `tests/Setup.Tests.ps1`.
 
+> [!info]- The workbook by role: tabs shown by what they are for, rarely used columns folded, one line of help (2026-12-08)
+> The first two parts of the cleanup the engineer chose from previews ([[vault/decisions/2026-12-08-calcflow-cleanup|2026-12-08-calcflow-cleanup]], Layout B). The tabs keep their names until the part that renames them.
+> - **The order of the tabs is the order of the work:** Connection Lib, Model Config, Load Cases, then the set-up tabs (Templates, Outputs, Sign Maps), the template tabs with their beam-end tabs, Models, Help, and last the tool's own (`ProjectBook.ByRole`).
+> - **Shown or hidden by role:**
+>   - the tool's own tabs (Template Sheets, Template Cells, Lists) are always hidden: the tool reads them, a person rarely does;
+>   - a workbook with no model (a master) holds Model Config and Load Cases hidden: they are filled from a model;
+>   - a project holds the set-up tabs hidden when its Start tab says `Set-up tabs` = Hidden. Setup from a master writes Hidden, since that is set up in the master; any other new workbook starts as Shown, being set up in itself. A workbook saved before the setting was there shows them.
+> - **Tab colours:** yellow for a tab the engineer fills in, teal for a set-up tab.
+> - **Folded behind a `+`** (Excel's outline; a click opens it, and the next refresh closes it again):
+>   - Model Config: Node I, Node J, Shape, Frames into I, Frames into J. Its columns were reordered so that these sit together: Connection I and J are columns H and I now. The group is open when a template's Source reads the framed-into member.
+>   - Templates: the advanced ones (Load table at, Load table columns, Max rows, Input cells, Left out cells, Result cells), and where the template is (ID, File, Sheet, Sha256, Beam ends tab), each a group of its own.
+>   - Outputs: Sheet, Cell, Label cell, Label, File.
+>   - Models: Save the model as, Full path to paste, Folder. Open while `Write models` is Manual.
+>   - A template's tab: the Source, Unit and Template value rows, and the columns of its table that the tool fills. Closed where the set-up tabs are hidden, open where the template is set up in the workbook itself.
+> - **A folded column is a column like any other:** found by its heading, read, checked and kept.
+> - **One line at the top of each tab** says what to do on it (`ProjectBook.Brief`). What the tab said there at length is on the `Help` tab, a row a tab, in short and in full. A tab on which no input was found still says so first.
+> - **The writer** (`cs/Xlsx.cs`): `XOutSheet.GroupCols` and `GroupRows` write the outline level, the hidden state of a closed group, and the closed mark on the column after it or the row under it.
+> - **Found while building:** the Start tab's settings table had a fixed number of rows, so a setting added in the middle pushed the last one out of the table and it read as blank. It now reaches the last setting written.
+> - **Not opened in Excel.** LibreOffice shows the groups closed and the hidden tabs hidden; the written workbooks pass the Open XML check.
+> - Tests: `tests/TemplateTabs.Tests.ps1`.
+
 > [!info]- Notes beside the cells, and what stays in view
 > - **Notes (2026-11-25):** selecting a cell shows a note beside it: what the cell is and what is expected in it. Every column of every tab has one, on its heading too, and so have the Start tab's settings and the Source and Unit rows of a schedule tab. A schedule column's note names its template cell and the template's own value. They are the input messages of data validations, as in the pipe-review workbooks: a column with a drop-down carries its note on the drop-down (`cs/Hints.cs`).
 > - **Frozen (2026-11-25):** every tab keeps its heading rows in view, and the leading columns that say what the row is: the template on Templates, the mark on a schedule tab, the beam on Model Config, the case and its title on Load Cases, the member and its end in Model_Data.xlsx. At most four columns, and no wider together than leaves room to scroll.

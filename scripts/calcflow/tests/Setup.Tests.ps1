@@ -283,7 +283,7 @@ Test 'a master made from a project''s workbook has everything set up in it and n
     # the project of the test above, with a connection chosen at a beam end and a choice on Load Cases
     $from = Join-Path $tmp 'proj-b/CalcFlow.xlsx'
     $b = [CalcFlow.Xlsx]::Read($from)
-    Set-Cells $from @(@('Model Config', 'F3', 'TC-1'), @('Model Config', 'F4', 'TC-1'), @('Load Cases', ((Get-Col $b 'Load Cases' 'Basis' 2) + '3'), 'LRFD'))
+    Set-Cells $from @(@('Model Config', 'H3', 'TC-1'), @('Model Config', 'H4', 'TC-1'), @('Load Cases', ((Get-Col $b 'Load Cases' 'Basis' 2) + '3'), 'LRFD'))
     Assert-Equal ([CalcFlow.ProjectBook]::MarkedEnds($from)) 2
     $was = [CalcFlow.SharedFile]::Sha256($from)
     $central2 = Join-Path $tmp 'central-2'
@@ -470,7 +470,7 @@ Test 'a project from that master runs to the end: the mark and its value come wi
     $b = [CalcFlow.Xlsx]::Read($wb)
     Assert-Equal "$($b.Sheet('Connection Lib').Text(2, 0))|$($b.Sheet($t).Text(5, 0))|$($b.Sheet($t).Text(5, [Array]::IndexOf(@(0..9 | ForEach-Object { $b.Sheet($t).Text(4, $_) }), 'Grade')))" 'AB-1|AB-1|A572' 'the master''s mark and its value'
     # the mark chosen at two beam ends
-    Set-Cells $wb @(@('Model Config', 'F4', 'AB-1'), @('Model Config', 'G7', 'AB-1'))
+    Set-Cells $wb @(@('Model Config', 'H4', 'AB-1'), @('Model Config', 'I7', 'AB-1'))
     # Run all lists the two beam ends itself (no Refresh config by hand), and waits once for their rows
     $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen -StaadProgram $engine
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")

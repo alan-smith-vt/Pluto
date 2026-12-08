@@ -893,6 +893,13 @@ namespace CalcFlow
         public readonly Dictionary<int, double> ColWidths = new Dictionary<int, double>();
         public readonly Dictionary<int, double> RowHeights = new Dictionary<int, double>();   // row index -> points
         public readonly HashSet<int> HiddenCols = new HashSet<int>();
+        // Columns and rows folded behind a + (Excel's outline: Data, Group). A group is a run of adjacent columns or
+        // rows; closed, they are not shown until the + is clicked (above the column after the group, beside the row
+        // under it). Each: first, last (0-based, inclusive), 1 closed / 0 open.
+        public readonly List<int[]> ColGroups = new List<int[]>();
+        public readonly List<int[]> RowGroups = new List<int[]>();
+        public void GroupCols(int first, int last, bool closed) { if (last >= first && first >= 0) ColGroups.Add(new[] { first, last, closed ? 1 : 0 }); }
+        public void GroupRows(int first, int last, bool closed) { if (last >= first && first >= 0) RowGroups.Add(new[] { first, last, closed ? 1 : 0 }); }
         public int FreezeRows, FreezeCols;
         public string AutoFilter;
         public readonly List<string> Merges = new List<string>();
@@ -1280,21 +1287,48 @@ namespace CalcFlow
                 sb.Append("<selection pane=\"").Append(pane).Append("\" activeCell=\"").Append(tl).Append("\" sqref=\"").Append(tl).Append("\"/>");
             }
             sb.Append("</sheetView></sheetViews>");
-            sb.Append("<sheetFormatPr defaultRowHeight=\"15\"/>");
-            if (s.ColWidths.Count > 0 || s.HiddenCols.Count > 0)
+            sb.Append("<sheetFormatPr defaultRowHeight=\"15\"");
+            if (s.RowGroups.Count > 0) sb.Append(" outlineLevelRow=\"1\"");
+            if (s.ColGroups.Count > 0) sb.Append(" outlineLevelCol=\"1\"");
+            sb.Append("/>");
+            // a folded group: its columns carry the outline level (hidden when it is closed), and the column after it
+            // says that it is closed
+            var inColGroup = new Dictionary<int, bool>();       // column -> its group is closed
+            var afterClosed = new HashSet<int>();
+            foreach (int[] g in s.ColGroups)
+            {
+                for (int c = g[0]; c <= g[1]; c++) inColGroup[c] = g[2] == 1;
+                if (g[2] == 1) afterClosed.Add(g[1] + 1);
+            }
+            if (s.ColWidths.Count > 0 || s.HiddenCols.Count > 0 || inColGroup.Count > 0)
             {
                 sb.Append("<cols>");
                 var cols = new SortedSet<int>(s.ColWidths.Keys);
                 foreach (int h in s.HiddenCols) cols.Add(h);
+                foreach (int c in inColGroup.Keys) cols.Add(c);
+                foreach (int c in afterClosed) cols.Add(c);
                 foreach (int c in cols)
                 {
                     double w;
-                    if (!s.ColWidths.TryGetValue(c, out w)) w = 9.140625;
-                    sb.Append("<col min=\"").Append(c + 1).Append("\" max=\"").Append(c + 1).Append("\" width=\"").Append(w.ToString("R", CultureInfo.InvariantCulture)).Append("\" customWidth=\"1\"");
-                    if (s.HiddenCols.Contains(c)) sb.Append(" hidden=\"1\"");
+                    bool own = s.ColWidths.TryGetValue(c, out w);
+                    if (!own) w = 9.140625;
+                    sb.Append("<col min=\"").Append(c + 1).Append("\" max=\"").Append(c + 1).Append("\" width=\"").Append(w.ToString("R", CultureInfo.InvariantCulture)).Append("\"");
+                    if (own || s.HiddenCols.Contains(c)) sb.Append(" customWidth=\"1\"");
+                    bool closed;
+                    bool grouped = inColGroup.TryGetValue(c, out closed);
+                    if (s.HiddenCols.Contains(c) || (grouped && closed)) sb.Append(" hidden=\"1\"");
+                    if (grouped) sb.Append(" outlineLevel=\"1\"");
+                    if (afterClosed.Contains(c) && !grouped) sb.Append(" collapsed=\"1\"");
                     sb.Append("/>");
                 }
                 sb.Append("</cols>");
+            }
+            var inRowGroup = new Dictionary<int, bool>();       // row -> its group is closed
+            var underClosed = new HashSet<int>();
+            foreach (int[] g in s.RowGroups)
+            {
+                for (int r = g[0]; r <= g[1]; r++) inRowGroup[r] = g[2] == 1;
+                if (g[2] == 1) underClosed.Add(g[1] + 1);
             }
             sb.Append("<sheetData>");
             var added = new int[1];     // shared strings used (a lambda cannot take the ref parameter)
@@ -1349,10 +1383,15 @@ namespace CalcFlow
                         cells.Append("><v>").Append(Num(d)).Append("</v></c>");
                     }
                 }
-                if (cells.Length == 0) return;
+                bool rowClosed;
+                bool rowGrouped = inRowGroup.TryGetValue(r, out rowClosed);
+                if (cells.Length == 0 && !rowGrouped && !underClosed.Contains(r)) return;
                 double ht;
                 sb.Append("<row r=\"").Append(r + 1).Append("\"");
                 if (s.RowHeights.TryGetValue(r, out ht)) sb.Append(" ht=\"").Append(ht.ToString("R", CultureInfo.InvariantCulture)).Append("\" customHeight=\"1\"");
+                if (rowGrouped && rowClosed) sb.Append(" hidden=\"1\"");
+                if (rowGrouped) sb.Append(" outlineLevel=\"1\"");
+                if (underClosed.Contains(r) && !rowGrouped) sb.Append(" collapsed=\"1\"");
                 sb.Append(">").Append(cells).Append("</row>");
                 if (sb.Length > (1 << 20)) Flush(sb, output);
             };
