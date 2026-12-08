@@ -31,8 +31,17 @@ $wb = Join-Path $proj 'CalcFlow.xlsx'
 $clip = 'T001 Clip-Check'; $lug = 'T002 Lug-Check'; $seat = 'T003 Seat-Check'; $shelf = 'T004 Shelf-Batch'
 $said = { param($o, $like) @($o | Where-Object { $_ -like $like }).Count }
 function Set-Cells([string]$File, [object[]]$Cells) { $t = $File + '.tmp'; Save-Cells $File $t $Cells; Move-Item -LiteralPath $t -Destination $File -Force }
-# the tabs a workbook holds hidden, in its order
-function Get-Hidden([string]$File) { return (@([CalcFlow.Xlsx]::Read($File).Sheets | Where-Object { $_.Hidden } | ForEach-Object { $_.Name }) -join ' | ') }
+# the template tabs a workbook holds hidden, in its order; and its other hidden tabs
+function Get-Hidden([string]$File) { return (@([CalcFlow.Xlsx]::Read($File).Sheets | Where-Object { $_.Hidden -and $_.Name -like 'T0*' } | ForEach-Object { $_.Name }) -join ' | ') }
+function Get-HiddenOther([string]$File) { return (@([CalcFlow.Xlsx]::Read($File).Sheets | Where-Object { $_.Hidden -and $_.Name -notlike 'T0*' } | ForEach-Object { $_.Name }) -join ' | ') }
+# the colour of a tab, as its sheet holds it ('' none)
+function Get-TabColour([string]$File, [string]$Tab) {
+    $names = @([CalcFlow.Xlsx]::Read($File).Sheets | ForEach-Object { $_.Name })
+    $zip = [IO.Compression.ZipFile]::OpenRead($File)
+    try { $r = New-Object IO.StreamReader ($zip.GetEntry("xl/worksheets/sheet$([Array]::IndexOf($names, $Tab) + 1).xml").Open()); $x = $r.ReadToEnd(); $r.Dispose() }
+    finally { $zip.Dispose() }
+    return [regex]::Match($x, '<tabColor rgb="([0-9A-F]+)"').Groups[1].Value
+}
 
 Test 'a new project''s workbook holds its template tabs hidden, none being in use yet; every other tab is shown, and the workbook opens on Start' {
     $o = Invoke-CfCli new -Out $proj -Anl $anl -Templates $lib
@@ -50,8 +59,32 @@ Test 'a new project''s workbook holds its template tabs hidden, none being in us
         $r = New-Object IO.StreamReader ($zip.GetEntry('xl/workbook.xml').Open()); $x = $r.ReadToEnd(); $r.Dispose()
     }
     finally { $zip.Dispose() }
-    Assert-Equal ([regex]::Matches($x, 'state="hidden"').Count) 5
+    Assert-Equal ([regex]::Matches($x, 'state="hidden"').Count) 7 'the five template tabs, and the tool''s own two'
     Assert-True ($x -like '*activeTab="0"*') $x
+}
+
+Test 'the tabs are in the order a job is worked, coloured and shown by what they are for: yours, set-up, the tool''s own' {
+    $b = [CalcFlow.Xlsx]::Read($wb)
+    Assert-Equal (@($b.Sheets | ForEach-Object { $_.Name }) -join ' | ') "Start | Connection Lib | Model Config | Load Cases | Templates | Outputs | Sign Maps | $clip | $lug | $seat | $shelf | $shelf ends | Template Sheets | Template Cells"
+    # the tool's own tabs are always hidden; a workbook made new is set up in itself, so its set-up tabs are shown
+    Assert-Equal (Get-HiddenOther $wb) 'Template Sheets | Template Cells'
+    Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings($wb)['Set-up tabs']) 'Shown'
+    Assert-Equal "$(Get-TabColour $wb 'Connection Lib')|$(Get-TabColour $wb 'Model Config')|$(Get-TabColour $wb 'Load Cases')|$(Get-TabColour $wb $lug)|$(Get-TabColour $wb "$shelf ends")" 'FFD9A400|FFD9A400|FFD9A400|FFD9A400|FFD9A400' 'yours'
+    Assert-Equal "$(Get-TabColour $wb 'Templates')|$(Get-TabColour $wb 'Outputs')|$(Get-TabColour $wb 'Sign Maps')|$(Get-TabColour $wb 'Start')|$(Get-TabColour $wb 'Template Cells')" 'FF1F6F78|FF1F6F78|FF1F6F78||' 'set-up is teal; the others have none'
+    # Set-up tabs = Hidden on Start, as in a project made from a master: the next refresh hides them; Shown brings them back
+    $st = $b.Sheet('Start')
+    $row = @(0..60 | Where-Object { $st.Text($_, 0) -eq 'Set-up tabs' })[0] + 1
+    Set-Cells $wb @(, @('Start', "B$row", 'Hidden'))
+    $o = Invoke-CfCli refresh -Workbook $wb -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (Get-HiddenOther $wb) 'Templates | Outputs | Sign Maps | Template Sheets | Template Cells' ($o -join "`n")
+    Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings($wb)['Set-up tabs']) 'Hidden' 'the setting is kept'
+    # (a hidden set-up tab is read all the same)
+    Assert-Equal @([CalcFlow.Xlsx]::Read($wb).TableRows('tblConfigTemplates')).Count 4
+    Set-Cells $wb @(, @('Start', "B$row", 'Shown'))
+    $o = Invoke-CfCli refresh -Workbook $wb -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (Get-HiddenOther $wb) 'Template Sheets | Template Cells' ($o -join "`n")
 }
 
 Test 'a mark typed on Connection Lib brings its template''s tab up at the next refresh, for its row; the others stay hidden' {
@@ -89,17 +122,19 @@ Test 'a mark chosen at a beam end shows its template''s tab, and the tab of beam
     Assert-Equal "$($b.Sheet($lug).Text(5, 1))|$($b.Sheet($shelf).Text(5, 0))|$($b.Sheet($shelf).Text(5, [Array]::IndexOf(@(0..9 | ForEach-Object { $b.Sheet($shelf).Text(4, $_) }), 'Grade')))" '45|SB-1|G2' 'the marks'' rows are kept on the hidden tabs'
 }
 
-Test 'a workbook with no model shows every tab: a master, and its refresh with marks in it' {
+Test 'a workbook with no model shows every template tab and its set-up tabs, and holds the model''s two tabs hidden: a master, and its refresh with marks in it' {
     $central = Join-Path $dir 'central'
     $o = Invoke-CfCli master -Out $central -Templates $lib
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     $m = Join-Path $central 'CalcFlow.xlsx'
     Assert-Equal (Get-Hidden $m) '' ($o -join "`n")
+    Assert-Equal (Get-HiddenOther $m) 'Model Config | Load Cases | Template Sheets | Template Cells' 'nothing to fill on them without a model'
     Assert-Equal (& $said $o 'tabs     *') 0 ($o -join "`n")
     Set-Cells $m @(@('Connection Lib', 'A3', 'LG-1'), @('Connection Lib', 'B3', $lug), @($lug, 'A6', 'LG-1'), @($lug, 'B6', 45))
     $o = Invoke-CfCli refresh -Workbook $m -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-Equal (Get-Hidden $m) '' ($o -join "`n")
+    Assert-Equal (Get-HiddenOther $m) 'Model Config | Load Cases | Template Sheets | Template Cells' ($o -join "`n")
     Assert-Equal (& $said $o 'tabs     *') 0 ($o -join "`n")
 }
 

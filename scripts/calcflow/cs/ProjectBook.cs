@@ -405,6 +405,14 @@ namespace CalcFlow
         // checked and used like any other.
         public static List<XOutSheet> Sheets(AnalysisPackage pkg, HarvestResult harvest, XWorkbook old, string templatesDir, List<string> notes, bool withoutModel, bool project)
         {
+            return Sheets(pkg, harvest, old, templatesDir, notes, withoutModel, project, true);
+        }
+
+        // setupShown: a project's workbook shows the tabs where a template is set up once (Templates, Outputs, Sign
+        // Maps); false: it holds them hidden, as a project made from a master does, where that is set up in the
+        // master (the Start tab's "Set-up tabs"). A workbook with no model shows them whatever this says.
+        public static List<XOutSheet> Sheets(AnalysisPackage pkg, HarvestResult harvest, XWorkbook old, string templatesDir, List<string> notes, bool withoutModel, bool project, bool setupShown)
+        {
             if (notes == null) notes = new List<string>();
             var sheets = new List<XOutSheet>();
             var names = new HashSet<string>(Reserved, StringComparer.OrdinalIgnoreCase);
@@ -1124,7 +1132,44 @@ namespace CalcFlow
             Needs.LoadCases(lc, Array.IndexOf(CaseCols, "Use"));
             sheets.Add(lc);
             if (_lists.Count > 0) sheets.Add(ListsSheet());
-            return sheets;
+            return ByRole(sheets, schedules, project, setupShown, project || pkg != null || beams.Count > 0 || cases.Count > 0);
+        }
+
+        // ================================================================= the tabs by role
+
+        public const string YoursTab = "FFD9A400";      // the colour of a tab the engineer fills in (a set-up tab is teal)
+
+        // The tabs in the order a job is worked, coloured and shown by what they are for:
+        //   yours     Connection Lib, Model Config, Load Cases, the template tabs and their tabs of beam ends
+        //   set-up    Templates, Outputs, Sign Maps: once per template. A project that is set up in a master holds
+        //             them hidden (setupShown false)
+        //   Models    a list for reference
+        //   the tool's own   Template Sheets, Template Cells, Lists: always hidden (read by the tool, for troubleshooting)
+        // A workbook with no model (a master) holds Model Config and Load Cases hidden: they are filled from a model.
+        // A hidden tab is a full tab: kept, checked and used; in Excel, right-click a tab and choose Unhide.
+        static List<XOutSheet> ByRole(List<XOutSheet> sheets, List<XOutSheet> schedules, bool project, bool setupShown, bool hasModel)
+        {
+            var order = new List<string> { ConnectionLib, ModelConfig, LoadCases, TemplatesTab, OutputsTab, SignMaps };
+            order.AddRange(schedules.Select(x => x.Name));
+            order.AddRange(new[] { ModelsTab, SheetsTab, CellsTab, ListsTab });
+            var sorted = new List<XOutSheet>();
+            foreach (string n in order)
+            {
+                XOutSheet s = sheets.FirstOrDefault(x => Same(x.Name, n));
+                if (s != null && !sorted.Contains(s)) sorted.Add(s);
+            }
+            sorted.AddRange(sheets.Where(x => !sorted.Contains(x)));
+            foreach (XOutSheet s in sorted)
+            {
+                bool setup = Same(s.Name, TemplatesTab) || Same(s.Name, OutputsTab) || Same(s.Name, SignMaps);
+                bool tool = Same(s.Name, SheetsTab) || Same(s.Name, CellsTab) || Same(s.Name, ListsTab);
+                bool model = Same(s.Name, ModelConfig) || Same(s.Name, LoadCases);
+                bool yours = Same(s.Name, ConnectionLib) || model || schedules.Contains(s);
+                if (tool || (setup && project && !setupShown) || (model && !hasModel)) s.Hidden = true;
+                if (setup) s.TabColor = Palette.Teal;
+                else if (yours) s.TabColor = YoursTab;
+            }
+            return sorted;
         }
 
         // a tab of the saved workbook as rows by heading (none when there is no saved workbook, or no such tab)
