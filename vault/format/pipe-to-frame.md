@@ -90,8 +90,8 @@ How the seed is written and used:
 
 > [!info]- Editing the seed and sending it to SAP
 > The overall flow and its commands: [[vault/arms/pipe-and-frame-workflow|pipe-and-frame-workflow]]. What a seed adds:
-> - **Work in `job_sap.xlsx`** with its launchers (preview, s2k, open in SAP, std), as in any frame workbook
->   ([[vault/arms/frame-workbook|frame-workbook]]).
+> - **Work in `job_sap.xlsx`** with its menu (`job_sap.cmd`: the .std, STAAD, the .s2k, SAP, the viewer), as in any
+>   frame workbook ([[vault/arms/frame-workbook|frame-workbook]]).
 > - **Re-seeding asks before it loses edits** (2026-11-21). `-Xlsx` replaces a workbook it wrote that nobody has
 >   saved since (its stamp records the file's fingerprint). One with edits asks "Overwrite the workbook?" (Keep by
 >   default) and keeps the old one as `job_sap.xlsx.bak`. A run with no one to ask (`-NonInteractive`) stops: `-Force`

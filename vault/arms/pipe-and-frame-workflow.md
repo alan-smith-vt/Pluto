@@ -59,8 +59,9 @@ spreadsheets) is not part of this pipeline; see STAAD in the [[vault/arms/Arms m
 >
 > A workbook written with `-Xlsx` (or `-NewWorkbook`) gets launchers beside it, linked from its Start sheet:
 > - CAESAR workbook: `<base> - preview.cmd` (`-Preview -Watch`) and `<base> - cii.cmd` (`-Cii -Preview`);
-> - frame workbook: `<base> - preview.cmd`, `<base> - s2k.cmd`, `<base> - open in SAP.cmd`, `<base> - std.cmd` and
->   `<base> - run STAAD.cmd` (writes the `.std` and runs STAAD's analysis on it, [[vault/arms/staad-run|staad-run]]).
+> - frame workbook: one launcher, `<base>.cmd`, a menu (2026-12-08; [[vault/arms/frame-workbook|frame-workbook]]):
+>   the `.std` and STAAD's analysis on it ([[vault/arms/staad-run|staad-run]]), the `.s2k` and SAP opened on it, the
+>   viewer files and the 3D viewer opened with them (`-View`).
 
 > [!info]- Edit an existing CAESAR job, and send it back
 > 1. `... scripts\caesar\Build-Pipe.ps1 -In "<project dir>\job.cii" -Xlsx`. The import checks that writing the model
@@ -107,8 +108,8 @@ spreadsheets) is not part of this pipeline; see STAAD in the [[vault/arms/Arms m
 > 3. **Edit in the frame workbook,** `job_sap.xlsx`: steel, extra supports, cases. New frames and nonlinear cases take
 >    the seed's SAP settings. The seed is made once: seeding again starts over from the pipe, and asks before it
 >    replaces a workbook with edits (the old one kept as `.bak`).
-> 4. **To SAP:** the `open in SAP` launcher, or `-S2k -Open`, imports it on the production machine. Run every case:
->    with nonlinear supports, SUS runs first and each OPE continues from its end state.
+> 4. **To SAP:** the menu's "Write it and open SAP2000", or `-S2k -Open`, imports it on the production machine. Run
+>    every case: with nonlinear supports, SUS runs first and each OPE continues from its end state.
 >
 > ```mermaid
 > flowchart TD
@@ -122,8 +123,9 @@ spreadsheets) is not part of this pipeline; see STAAD in the [[vault/arms/Arms m
 > [!info]- A SAP2000 frame model: rack, duct, steel
 > 1. In SAP: File > Export > SAP2000 `.s2k`. Then `... Build-Frame.ps1 -In "<project dir>\rack.s2k" -Xlsx`. The read
 >    checks that writing the model back gives the `.s2k` byte for byte.
-> 2. Edit `rack.xlsx`, with the preview launcher running (`-Preview -Watch`).
-> 3. `-S2k` (or the `s2k` launcher) for SAP; `-Open` imports it in a SAP of its own and compares the object counts.
+> 2. Edit `rack.xlsx`. Its menu (`rack.cmd`) shows it in the 3D viewer after a save (`-View`); `-Preview -Watch`
+>    rebuilds the viewer files on every save.
+> 3. `-S2k` (or the menu) for SAP; `-Open` imports it in a SAP of its own and compares the object counts.
 > 4. `-Std` for STAAD.Pro. It is exact or refused: a nonlinear link, a zero-length tie or a partly rigid end zone
 >    refuses the file, every item named ([[vault/format/frame-to-staad|frame-to-staad]]).
 > 5. **Back from STAAD.** After edits in STAAD, `... Build-Frame.ps1 -In "<project dir>\rack.std" -Xlsx -S2k` reads the
