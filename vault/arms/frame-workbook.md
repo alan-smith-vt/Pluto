@@ -13,8 +13,9 @@ mirroring pipe-stress features: gap, hook and friction links, springs, linear an
 the CAESAR [[vault/arms/pipe-workbook|pipe-workbook]]:
 - edit in Excel;
 - every save rebuilds the viewer preview (supports, pinned ends, links, loads);
-- a launcher writes the `.s2k` for SAP, another the `.std` for STAAD.Pro;
-- a launcher opens the model in SAP, another runs STAAD's analysis on it ([[vault/arms/staad-run|staad-run]]);
+- one launcher beside it opens a menu (2026-12-08): the `.std` for STAAD.Pro and STAAD's analysis run on it
+  ([[vault/arms/staad-run|staad-run]]), the `.s2k` for SAP and SAP opened on it, the viewer files and the 3D viewer
+  opened with them;
 - an existing SAP model round-trips through it.
 
 The model: [[vault/format/frame-model|frame-model]]. The decision: [[vault/decisions/2026-11-05-frame-model|2026-11-05-frame-model]].
@@ -91,8 +92,8 @@ The whole picture, CAESAR and STAAD included, with the commands for each job:
 > modifiers preset no sheet has; frames from a joint to itself; labels used twice; links with an unknown joint or
 > property; loads naming an unknown pattern; loads on a frame no sheet has; joints nothing uses (amber); copied Ids
 > (amber). Above 5,000 frames the quadratic counts are off
-> ("light"). The run block's **Name check** says when the workbook was saved under another name (its launchers still
-> build the old one: run Refresh on it).
+> ("light"). The run block's **Name check** says when the workbook was saved under another name (its launcher still
+> builds the old one: run Refresh on it).
 >
 > **Refresh** writes the workbook in this version's layout from its own base, every typed cell back where it was, so
 > the next read gives the same model.
@@ -327,20 +328,51 @@ The whole picture, CAESAR and STAAD included, with the commands for each job:
 >   The file it writes holds the comments and the job information of the model's own `.std`, each comment above
 >   the line of the item it stood before ([[vault/format/frame-to-staad|frame-to-staad]], "The comments of a model").
 >   The workbook shows none of them: they ride in its hidden base.
-> - `-Xlsx`: writes `<base>.xlsx` and its launchers. **An existing `<base>.xlsx`** is replaced when this runner wrote
+> - `-Xlsx`: writes `<base>.xlsx` and its launcher. **An existing `<base>.xlsx`** is replaced when this runner wrote
 >   it and nobody has saved it since (the stamp's `xlsx` part holds its fingerprint). One with edits asks first:
 >   "Overwrite the workbook?", Keep by default; Overwrite keeps the old one as `<base>.xlsx.bak`. A run with no one to
 >   ask (`-NonInteractive`) stops: `-Force` replaces it, with the `.bak`, and `-Out` writes elsewhere (2026-11-21).
->   - `<base> - preview.cmd` (`-Preview -Watch`);
->   - `<base> - s2k.cmd` (`-S2k -Preview`);
->   - `<base> - open in SAP.cmd` (`-S2k -Preview -Open`);
->   - `<base> - std.cmd` (`-Std`);
->   - `<base> - run STAAD.cmd` (`-Std -RunStaad`, 2026-12-03).
 >
->   The Start sheet links them and gives each command.
-> - `-Launchers` (with `-In <x>.xlsx`, 2026-12-07): writes the workbook's five launchers again beside it and leaves the
->   workbook as it is. For a workbook brought into a folder without them, or a repo that moved. Their outputs take
->   the workbook's name. CalcFlow's Setup (branch `CalcFlow`) uses it for a frame workbook that has no launchers.
+>   **One launcher, a menu** (2026-12-08): `<base>.cmd` beside the workbook runs `-In <base>.xlsx -Menu`, and the
+>   Start sheet's one link ("Open the menu") opens it. The Start sheet still gives each step's command.
+>   - Until then there were five launchers, one per step (`<base> - preview.cmd`, `- s2k.cmd`, `- open in SAP.cmd`,
+>     `- std.cmd`, `- run STAAD.cmd`). They are no longer written and never deleted: the ones in a folder still
+>     work, and stay until they are removed by hand.
+>   - A `<base>.cmd` this runner did not write (no `rem Pluto:` line) is left as it is, with a warning.
+> - `-Menu` (with `-In <x>.xlsx`, 2026-12-08): the menu. It asks for a number until Q:
+>
+>   | Choice | Step | The runner's switches |
+>   |---|---|---|
+>   | 1 | Write the STAAD model (.std) | `-Std` |
+>   | 2 | Write it and run STAAD | `-Std -RunStaad` |
+>   | 3 | Write the SAP2000 file (.s2k) | `-S2k -Preview` |
+>   | 4 | Write it and open SAP2000 | `-S2k -Preview -Open` |
+>   | 5 | Write the viewer files | `-Preview` |
+>   | 6 | Write them and open the 3D viewer | `-View` |
+>
+>   - Each choice is the runner again in a process of its own, with the menu's `-In` and `-Out`. Its report shows in
+>     the window, and its own questions are asked there (`-Std`'s "Write over `<name>.std`?").
+>   - The menu then says how the step ended, by its exit code, and comes back.
+>   - Q ends it with exit code 0. So does the end of a piped input, where a step that needs a yes ends with exit
+>     code 3 and nothing written.
+> - `-View` (2026-12-08): writes `-Preview`'s two files, then opens Pluto's viewer with that model loaded.
+>   - A page opened as a file may not read the files beside it. So the runner serves the repo's `viewer\` folder and
+>     the model's two files (no other file of its folder) at `http://localhost:<a free port>/`, to this machine
+>     only, and opens the browser at `index.html?bin=model/<base>.bin&features=model/<base>.features.json`.
+>   - It serves until Enter is pressed in its window. The viewer's Reload and Auto-reload work while it serves.
+>   - **Where the listener cannot start** (access denied, the port taken), it says so in one line, opens
+>     `viewer\index.html` as a file and the model's folder, and names the two files to choose there.
+>   - `-NoOpen` opens nothing and serves all the same. For a test, `-ViewSeconds <n>` stops after n seconds (60 by
+>     default where there is no window to press Enter in) and `-ViewPort <n>` takes that port.
+>   - Not with `-Watch`.
+> - `-MenuLauncher <file>` (with `-Xlsx`, `-NewWorkbook`, `-Refresh` or `-Launchers`, 2026-12-08): for a host project
+>   that has a menu of its own (CalcFlow: `-MenuLauncher CalcFlow.cmd`). No launcher is written, and the Start
+>   sheet's one link opens that file. The workbook's Refresh command carries the switch, so a refresh keeps the link.
+> - `-Launchers` (with `-In <x>.xlsx`, 2026-12-07): writes the workbook's launcher (`<x>.cmd`, its menu) again beside
+>   it and leaves the workbook as it is. For a workbook brought into a folder without it, or a repo that moved. Its
+>   outputs take the workbook's name. CalcFlow's Setup (branch `CalcFlow`) uses it for a frame workbook that has no
+>   launcher. With `-MenuLauncher` it writes nothing: the link inside a workbook is changed by
+>   `-Refresh -MenuLauncher <file>`.
 > - `-Json`: writes `<base>.frame.json`.
 > - `-Preview`: writes `<base>.bin` and `<base>.features.json` for the viewer, drawn from the very document `-S2k`
 >   writes (`SapToPluto.Export(S2kDoc, …, FramePreview)`). Section outlines come from `<input>.outlines.txt` when
@@ -363,7 +395,7 @@ The whole picture, CAESAR and STAAD included, with the commands for each job:
 >   build leaves the last good outputs. Every input is opened shared: Excel keeps an open workbook locked for writing,
 >   and the first production run's live preview failed on it ("being used by another process", 2026-11-05) because
 >   the input's fingerprint used a plain `OpenRead`.
-> - `-NewWorkbook -Out <name>.xlsx [-Units "Kip, in, F"] [-SapVersion 22.0.0]`: an empty model's workbook and launchers.
+> - `-NewWorkbook -Out <name>.xlsx [-Units "Kip, in, F"] [-SapVersion 22.0.0]`: an empty model's workbook and launcher.
 >   An existing workbook as for `-Xlsx`.
 > - `-Refresh -In <x>.xlsx`: the workbook in this version's layout over itself, edits kept; the previous file is
 >   `<x>.xlsx.bak`.

@@ -116,9 +116,13 @@ public class WbRun
     }
 
     // the command that brings this workbook to the layout of the Pluto that runs it, over itself (-Refresh)
-    public string RefreshFormula()
+    public string RefreshFormula() { return RefreshFormula(null); }
+
+    // the same with more switches after -Refresh (a quote in them is doubled here, as the formula's text needs)
+    public string RefreshFormula(string more)
     {
         const string q = "\"\"";
-        return "\"powershell.exe -NoProfile -ExecutionPolicy Bypass -File " + q + Script.Replace("\"", "") + q + " -In " + q + "\"&" + BookFormula() + "&\"" + q + " -Refresh\"";
+        return "\"powershell.exe -NoProfile -ExecutionPolicy Bypass -File " + q + Script.Replace("\"", "") + q + " -In " + q + "\"&" + BookFormula() + "&\"" + q + " -Refresh" +
+               (string.IsNullOrEmpty(more) ? "" : " " + more.Replace("\"", q)) + "\"";
     }
 }
