@@ -107,16 +107,19 @@ Test 'the Start tab has the three settings of STAAD, Manual to start with; the l
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     $set = [CalcFlow.EngineerWorkbook]::Settings($wb)
     Assert-Equal "$($set['Run STAAD'])|$($set['STAAD program'])|$($set['STAAD options'])" 'Manual||/s'
-    Assert-True (-not (Test-Path -LiteralPath (Join-Path $proj 'Run STAAD.cmd'))) 'no template makes a model yet: no launcher for STAAD'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $proj 'Run STAAD.cmd'))) 'the one launcher is the menu'
     $b = [CalcFlow.Xlsx]::Read($wb)
     Set-StaadCells @(@('Connection Lib', 'A3', 'BP-1'), @('Connection Lib', 'B3', $t), @('Connection Lib', 'A4', 'BP-2'), @('Connection Lib', 'B4', $t), @('Model Config', 'H4', 'BP-1'), @('Model Config', 'H5', 'BP-2'),
         @($t, 'A6', 'BP-1'), @($t, 'A7', 'BP-2'), @('Templates', ((Get-Col $b 'Templates' 'Makes a model' 2) + '3'), 'Y'))
     $o = Invoke-CfCli refresh -Workbook $wb
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
-    $cmd = [IO.File]::ReadAllText((Join-Path $proj 'Run STAAD.cmd'))
-    Assert-Match $cmd 'CalcFlow\.ps1" staad -Workbook "%~dp0CalcFlow\.xlsx"'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $proj 'Run STAAD.cmd'))) 'no launcher of its own: it is on the menu'
     $st = [CalcFlow.TemplateBook]::Open($wb).Sheet('Start')
-    Assert-True (@($st.Cells.Values | Where-Object { $_.IsFormula -and $_.Formula -like 'HYPERLINK("Run STAAD.cmd"*' }).Count -eq 1) 'the step that runs STAAD, on the Start tab'
+    Assert-True (@($st.Cells.Values | Where-Object { $_.IsFormula -and $_.Formula -like 'HYPERLINK("CalcFlow.cmd"*Run STAAD*' }).Count -eq 1) 'the step that runs STAAD, on the Start tab'
+    # the menu lists it once a template makes a model, and its choice runs the staad verb
+    $m = @('6', 'Q' | & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $script:CalcFlow 'CalcFlow.ps1') menu -Workbook $wb 2>&1 | ForEach-Object { "$_" })
+    Assert-Equal (& $said $m '  6  Run STAAD on the plate models*') 2 ($m -join "`n")
+    Assert-Equal (& $said $m 'menu     Run STAAD on the plate models: *') 1 ($m -join "`n")
     Assert-Equal ([CalcFlow.XlsxCheck]::Tables($wb) + [CalcFlow.XlsxCheck]::Validations($wb)).Count 0
 }
 

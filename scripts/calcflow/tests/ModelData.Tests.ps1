@@ -11,16 +11,16 @@ Test 'new: the workbook (Start tab, a link cell to the launcher, the settings ta
     $o = Invoke-CfCli new -Out $proj
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-True (Test-Path -LiteralPath $wbPath) 'the workbook'
-    $cmd = Join-Path $proj 'Post-process ANL.cmd'
+    $cmd = Join-Path $proj 'CalcFlow.cmd'
     $text = [IO.File]::ReadAllText($cmd)
-    Assert-Match $text 'CalcFlow\.ps1" post-process -Workbook "%~dp0CalcFlow\.xlsx"'
-    Assert-Match $text "`r`npause`r`n$"
+    Assert-Match $text 'CalcFlow\.ps1" menu -Workbook "%~dp0CalcFlow\.xlsx"'
+    Assert-Match $text "`r`nif not %errorlevel%==0 pause`r`n$"
     Assert-True ($text.IndexOf('powershell.exe" -NoProfile -ExecutionPolicy Bypass -File') -gt 0) 'runs Windows PowerShell'
     $b = [CalcFlow.TemplateBook]::Open($wbPath)
-    # (the row under Run all and the first step, which is done in STAAD)
-    $link = $b.Sheet('Start').Get(6, 1)
-    Assert-Match $link.Formula '^HYPERLINK\("Post-process ANL\.cmd",".*Post-process \.ANL"\)$'
-    Assert-Match $link.Value 'Post-process \.ANL$' 'the link shows its label before Excel calculates'
+    # (the first row of steps: the menu, whose first choice is Run all)
+    $link = $b.Sheet('Start').Get(4, 1)
+    Assert-Match $link.Formula '^HYPERLINK\("CalcFlow\.cmd",".*Run all"\)$'
+    Assert-Match $link.Value 'Run all$' 'the link shows its label before Excel calculates'
     $set = [CalcFlow.EngineerWorkbook]::Settings($wbPath)
     Assert-True ($set.ContainsKey('Anl file')) 'tblStart has the Anl file setting'
     Assert-Equal $set['Anl file'] ''

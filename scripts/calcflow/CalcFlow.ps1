@@ -3,9 +3,21 @@
   CalcFlow: set up, plan and run the connection calcs from one STAAD analysis package (vault/calcflow/CalcFlow map.md).
 
 .DESCRIPTION
-  The front door (2026-11-24) is a workbook: its Start tab links to launchers that run the verbs for you.
+  The front door (2026-11-24) is a workbook, and one launcher beside it: "CalcFlow.cmd", a numbered menu that runs the
+  verbs for you (2026-12-08; the Start tab's links open it).
+    menu            what CalcFlow.cmd runs: -Workbook <CalcFlow.xlsx>. It asks for a number until Q, and Enter alone
+                    takes the first:
+                      1  Run all                         all
+                      2  Refresh the workbook            refresh
+                      3  Check only                      check
+                      4  Write the STAAD model           the frame workbook's runner, -Std (asks before it writes over)
+                      5  View the model in 3D            the frame workbook's runner, -View
+                      6  Run STAAD on the plate models   staad (listed when a template makes a model)
+                    4 and 5 are listed when the Start tab names a frame workbook. A workbook with no model (a master)
+                    has Refresh the workbook only. Each choice is a process of its own in the same window, so its
+                    report shows and its questions are asked there; then the menu comes back.
     all             every step that is due, in order, stopping where the engineer is needed (cs\Flow.cs has the
-                    rules): -Workbook <CalcFlow.xlsx>. The launcher "Run all.cmd" runs it.
+                    rules): -Workbook <CalcFlow.xlsx>. The menu's first choice.
                     With "Frame workbook" on the Start tab (Pluto's frame workbook, the .xlsx the model is kept in):
                     its .std is written when the workbook changed (scripts\frame\Build-Frame.ps1 -Std, a process of
                     its own), checked for the prints CalcFlow reads, and analysed by STAAD when its results are
@@ -33,13 +45,14 @@
                     2. CalcFlow.xlsx: written from the master with "Frame workbook" set, its template tabs hidden until
                        a connection of theirs is in use (later changes to the master do not reach it); with no master,
                        made from -Templates as new makes it;
-                    3. the launchers: CalcFlow's (Run all.cmd among them) and the frame workbook's own.
+                    3. the one launcher, CalcFlow.cmd (the menu). The frame workbook gets none of its own in a
+                       CalcFlow project: its Start sheet's link opens CalcFlow.cmd (-MenuLauncher).
     new             the engineer's workbook and its launchers, once: -Out <project folder> [-Anl <file>]
                     [-Templates <folder>] [-InputFill <colour>: the fill of the cells to fill in when it is not yellow]
                     -> CalcFlow.xlsx: Start (the steps as link cells, the settings), Model Config (one row per beam of
                     the .anl, a connection mark at each end), Connection Lib (the marks), Templates, a schedule tab per
                     template found in -Templates (one row per mark, one column per input), Outputs, Sign Maps, Load
-                    Cases; and the launchers "Post-process ANL.cmd", "Check.cmd", "Run calcs.cmd"
+                    Cases; and the launcher "CalcFlow.cmd" (the menu)
     check           reads the saved workbook and the model and lists what is missing or does not fit, tab by tab:
                     -Workbook <CalcFlow.xlsx>. Writes the calc library text, a register and the plan under
                     <workbook folder>\calcflow\ (all generated). Nothing is calculated.
@@ -52,7 +65,7 @@
     staad           STAAD on the models that are written and have no results yet, or older ones (a template that
                     makes a model; cs\Models.cs), then the summary: -Workbook <CalcFlow.xlsx>
                     [-StaadProgram <SProStaad.exe>] [-StaadOptions /s] [-StaadSeconds 1800]. The launcher
-                    "Run STAAD.cmd" runs it. Run calcs does the same when Run STAAD on the Start tab is Automatic.
+                    The menu's 6 runs it. Run calcs does the same when Run STAAD on the Start tab is Automatic.
     post-process    reads the STAAD .anl and tabulates it: -Workbook <CalcFlow.xlsx> [-Anl <file>] [-NoOpen]
                     The .anl is -Anl, else the workbook's "Anl file" setting, else you are asked for it (a file dialog).
                     -> the analysis package in <workbook folder>\calcflow\package\<anl name>\ and Model_Data.xlsx
@@ -111,7 +124,7 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory, Position = 0)][ValidateSet('all', 'master', 'setup', 'new', 'post-process', 'refresh', 'launchers', 'check', 'calcs', 'excel-check', 'map', 'harvest', 'library-new', 'library-export', 'register-new', 'plan', 'run', 'summary', 'staad')][string]$Verb,
+    [Parameter(Mandatory, Position = 0)][ValidateSet('all', 'menu', 'master', 'setup', 'new', 'post-process', 'refresh', 'launchers', 'check', 'calcs', 'excel-check', 'map', 'harvest', 'library-new', 'library-export', 'register-new', 'plan', 'run', 'summary', 'staad')][string]$Verb,
     [string[]]$Templates,
     [string]$Library,
     [string]$Harvest,
@@ -676,7 +689,7 @@ switch ($Verb) {
                     if ($yes) { $code = Invoke-CfFrame -In $fwb -Out $base -Std -Force }
                     elseif ($null -eq $yes) {
                         Write-CfAll ("waits for you: writing over {0} needs your yes, and there is no window here to ask in." -f $stdName) 'Yellow'
-                        Write-Host '         Run all asks in its own window (Run all.cmd); from a script, add -OverwriteModel.'
+                        Write-Host '         Run all asks in its own window (CalcFlow.cmd); from a script, add -OverwriteModel.'
                         exit 0
                     }
                     else {
@@ -1005,7 +1018,7 @@ switch ($Verb) {
                 Write-Host ("stopped  a folder named {0} is here, where the frame workbook's files would be named. Rename one of the two, then run Setup again." -f [IO.Path]::GetFileName($ownBase)) -ForegroundColor Red
                 exit 1
             }
-            if ((Invoke-CfFrame -In $stds[0] -Xlsx -Out $ownBase) -ne 0) {
+            if ((Invoke-CfFrame -In $stds[0] -Xlsx -Out $ownBase -MenuLauncher ([CalcFlow.EngineerWorkbook]::MenuLauncher)) -ne 0) {
                 Write-Host ("stopped  the frame workbook was not written from {0}: the lines above say what in the model it cannot take." -f $stdName) -ForegroundColor Red
                 exit 1
             }
@@ -1018,17 +1031,11 @@ switch ($Verb) {
             Write-Host ("frame    {0}: the model from here on. {1} is left as it is until the workbook changes." -f $frameName, $stdName)
             Write-Host ("         Run all then asks before it writes {0} from the workbook, every time, and keeps a dated copy of a model the tool did not write." -f $stdName)
         }
-        # its own launchers, where it has none (a workbook brought here without them): the workbook is not touched
+        # (a frame workbook needs no launcher of its own here: CalcFlow.cmd writes its STAAD model and shows it in 3D.
+        # One brought into the folder keeps the launchers it came with, and its Start sheet's links as they are.)
         $framePath = $frameName
         if ($framePath -and -not [IO.Path]::IsPathRooted($framePath)) { $framePath = Join-Path $folder $framePath }
-        if ($framePath -and (Test-Path -LiteralPath $framePath -PathType Leaf)) {
-            $stdCmd = Join-Path ([IO.Path]::GetDirectoryName($framePath)) ([IO.Path]::GetFileNameWithoutExtension($framePath) + ' - std.cmd')
-            if (-not (Test-Path -LiteralPath $stdCmd)) {
-                Write-Host ("frame    {0} has no launchers beside it: writing them" -f [IO.Path]::GetFileName($framePath))
-                if ((Invoke-CfFrame -In $framePath -Launchers) -ne 0) { Write-Host '[note ] its launchers were not written (the lines above say why): its Start sheet has a Refresh command that writes them.' -ForegroundColor Yellow }
-            }
-        }
-        elseif ($framePath) { Write-Host ("[note ] {0} is not there: Run all will say so. Put the frame workbook here, or correct the setting." -f $framePath) -ForegroundColor Yellow }
+        if ($framePath -and -not (Test-Path -LiteralPath $framePath -PathType Leaf)) { Write-Host ("[note ] {0} is not there: Run all will say so. Put the frame workbook here, or correct the setting." -f $framePath) -ForegroundColor Yellow }
 
         # ---- 2. CalcFlow.xlsx: written from the master, never over one that is here
         if (Test-Path -LiteralPath $wb) {
@@ -1060,9 +1067,9 @@ switch ($Verb) {
 
         # ---- 4. what to do next
         Write-Host ''
-        Write-Host ("next     1. Open {0} and finish the model there (its Start sheet has its own steps and links)." -f $frameName)
-        Write-Host ("         2. Double-click {0}, or click Run all on {1}'s Start tab: it writes the STAAD model, runs STAAD," -f [CalcFlow.EngineerWorkbook]::AllLauncher, $name)
-        Write-Host '            reads the results, brings the workbook up to date, and stops for you to choose a connection at the beam ends.'
+        Write-Host ("next     1. Open {0} and finish the model there." -f $frameName)
+        Write-Host ("         2. Double-click {0} and press Enter for Run all (or click the link on {1}'s Start tab): it writes the STAAD model," -f [CalcFlow.EngineerWorkbook]::MenuLauncher, $name)
+        Write-Host '            runs STAAD, reads the results, brings the workbook up to date, and stops for you to choose a connection at the beam ends.'
         Write-Host '         3. Choose them on Model Config, mark the load cases, and run Run all again: it carries on to the calcs.'
         exit 0
     }
@@ -1247,6 +1254,101 @@ switch ($Verb) {
             Write-Host ("repaired {0} change(s) by Excel in the tables of {1}" -f $changed.Count, $rp)
         }
         if ($found.Count -gt 0) { exit 1 }
+        exit 0
+    }
+    'menu' {
+        Need 'Workbook' $Workbook
+        $wb = Get-CfFull $Workbook
+        if (-not (Test-Path -LiteralPath $wb)) { Stop-CfArgs "No such workbook: $wb" }
+        $dir = Split-Path -Parent $wb
+        $exe = (Get-Process -Id $PID).Path
+        $runner = Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'frame') 'Build-Frame.ps1'
+        $piped = $false
+        try { $piped = [Console]::IsInputRedirected } catch { }
+        # what the menu was given goes to every step
+        $pass = @()
+        if ($PSBoundParameters.ContainsKey('Engine')) { $pass += @('-Engine', $Engine) }
+        if ($PSBoundParameters.ContainsKey('RunStaad')) { $pass += @('-RunStaad', $RunStaad) }
+        if ($StaadProgram) { $pass += @('-StaadProgram', $StaadProgram) }
+        if ($StaadOptions) { $pass += @('-StaadOptions', $StaadOptions) }
+        if ($PSBoundParameters.ContainsKey('StaadSeconds')) { $pass += @('-StaadSeconds', "$StaadSeconds") }
+        if ($PSBoundParameters.ContainsKey('WriteModels')) { $pass += @('-WriteModels', $WriteModels) }
+        if ($PSBoundParameters.ContainsKey('ModelSeconds')) { $pass += @('-ModelSeconds', "$ModelSeconds") }
+        if ($ModelWriter) { $pass += @('-ModelWriter', $ModelWriter) }
+        if ($NoOpen) { $pass += '-NoOpen' }
+        if ($OverwriteModel) { $pass += '-OverwriteModel' }
+        while ($true) {
+            # what the workbook is, as it is saved now: a project's (tied to a model) or a master's; its frame workbook;
+            # whether a template of it makes a STAAD model
+            $set = [CalcFlow.EngineerWorkbook]::Settings($wb)
+            $project = [CalcFlow.EngineerWorkbook]::IsProject($set) -or (Test-Path -LiteralPath (Join-Path (Join-Path $dir 'calcflow') 'current-package.txt'))
+            $frameKey = [CalcFlow.EngineerWorkbook]::FrameSetting
+            $fwb = ''
+            if ($set.ContainsKey($frameKey)) { $fwb = "$($set[$frameKey])".Trim() }
+            if ($fwb -and -not [IO.Path]::IsPathRooted($fwb)) { $fwb = Join-Path $dir $fwb }
+            $models = $false
+            try { $models = $null -ne [CalcFlow.Xlsx]::Read($wb, 2).Sheet([CalcFlow.ProjectBook]::ModelsTab) } catch { $models = $false }
+            # key, name, what it does, the step (a verb of this tool, or the frame workbook's runner with a switch)
+            $items = @()
+            if ($project) {
+                $items += , @('1', 'Run all', 'every step that is due, from the model to the summary', 'verb', 'all')
+                $items += , @('2', 'Refresh the workbook', 'rebuilds it around the model and the templates, keeping what you filled in', 'verb', 'refresh')
+                $items += , @('3', 'Check only', 'lists what is missing or does not fit; calculates nothing', 'verb', 'check')
+                if ($fwb) {
+                    $items += , @('4', 'Write the STAAD model', ('writes the .std from {0} (asks before it writes over one)' -f [IO.Path]::GetFileName($fwb)), 'frame', '-Std')
+                    $items += , @('5', 'View the model in 3D', 'writes the Pluto files and opens the viewer with them', 'frame', '-View')
+                }
+                if ($models) { $items += , @('6', 'Run STAAD on the plate models', 'analyses each model that is written and has no results yet', 'verb', 'staad') }
+            }
+            else { $items += , @('2', 'Refresh the workbook', 'rebuilds it around the templates folder, keeping what you set up', 'verb', 'refresh') }
+            Write-Host ''
+            Write-Host ('CalcFlow  ' + [IO.Path]::GetFileName($dir)) -ForegroundColor White
+            Write-Host ('  in  ' + $dir) -ForegroundColor DarkGray
+            if (-not $project) { Write-Host '  a workbook with no model (a master): its projects are set up with Setup.cmd' -ForegroundColor DarkGray }
+            Write-Host ''
+            foreach ($it in $items) {
+                Write-Host ('  {0}  ' -f $it[0]) -NoNewline -ForegroundColor Cyan
+                Write-Host ('{0,-30}' -f $it[1]) -NoNewline -ForegroundColor White
+                Write-Host $it[2] -ForegroundColor DarkGray
+            }
+            Write-Host '  Q  ' -NoNewline -ForegroundColor Cyan
+            Write-Host 'Quit' -ForegroundColor White
+            Write-Host ''
+            Write-Host ('Type a number, then Enter (Enter alone: {0}, {1}): ' -f $items[0][0], $items[0][1]) -NoNewline
+            $answer = [Console]::In.ReadLine()
+            if ($null -eq $answer) { Write-Host ''; break }      # the input ended: no one to choose
+            if ($piped) { Write-Host $answer }                    # (a piped answer does not show by itself)
+            $answer = $answer.Trim()
+            if ($answer -match '^(q|quit|exit)$') { break }
+            if (-not $answer) { $answer = $items[0][0] }
+            $pick = $null
+            foreach ($it in $items) { if ($it[0] -eq $answer) { $pick = $it } }
+            if (-not $pick) { Write-Host ('"{0}" is not on the menu.' -f $answer) -ForegroundColor Yellow; continue }
+            Write-Host ''
+            Write-Host ('{0}  {1}' -f $pick[0], $pick[1]) -ForegroundColor White
+            # the step takes this window: its report shows as it comes, and it asks its own questions here
+            $code = 1
+            try {
+                if ($pick[3] -eq 'verb') { $stepArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, $pick[4], '-Workbook', $wb) + $pass }
+                else {
+                    if (-not (Test-Path -LiteralPath $fwb -PathType Leaf)) { throw ("the frame workbook is not there: {0} (Start tab, `"{1}`")" -f $fwb, $frameKey) }
+                    $stepArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $runner, '-In', $fwb, '-Out', [CalcFlow.Flow]::FrameBase($fwb), $pick[4])
+                    if ($NoOpen -and $pick[4] -eq '-View') { $stepArgs += '-NoOpen' }
+                }
+                if ($piped) { $null | & $exe @stepArgs } else { & $exe @stepArgs }
+                $code = $LASTEXITCODE
+            }
+            catch { Write-Host ('The step did not start: {0}' -f $_.Exception.Message) -ForegroundColor Red }
+            Write-Host ''
+            # how the step ended, by its exit code; what it did is in its own lines, above
+            if ($code -eq 0) { Write-Host ('menu     {0}: ended without an error.' -f $pick[1]) -ForegroundColor Green }
+            elseif ($code -eq 3 -and $pick[3] -eq 'frame') { Write-Host ('menu     {0}: nothing written. It needs your yes, and there was no window to ask in.' -f $pick[1]) -ForegroundColor Yellow }
+            else { Write-Host ('menu     {0}: stopped (exit code {1}). Its lines above say why.' -f $pick[1], $code) -ForegroundColor Red }
+            if (-not $piped) {
+                Write-Host 'Press Enter to go back to the menu. ' -NoNewline -ForegroundColor DarkGray
+                if ($null -eq [Console]::In.ReadLine()) { break }
+            }
+        }
         exit 0
     }
     'launchers' {

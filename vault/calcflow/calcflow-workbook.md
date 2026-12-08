@@ -14,10 +14,36 @@ The code is `scripts/calcflow/cs/Workbook.cs`, `ProjectBook.cs` and `ModelData.c
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out "<project dir>" -Anl "<model>.anl" -Templates "<templates folder>"
-# then open <project dir>\CalcFlow.xlsx and click "Post-process .ANL" on Start (or double-click "Post-process ANL.cmd")
+# then double-click <project dir>\CalcFlow.cmd (the menu) and press Enter for Run all, or use the link on the workbook's Start tab
 ```
 
+> [!info]- One launcher, a numbered menu: CalcFlow.cmd (2026-12-08)
+> Part 3 of the cleanup ([[vault/decisions/2026-12-08-calcflow-cleanup|2026-12-08-calcflow-cleanup]]). A project's folder held eleven launchers: six of CalcFlow's and the frame workbook's five. It holds one.
+> - **`CalcFlow.cmd`** runs `CalcFlow.ps1 menu -Workbook "%~dp0CalcFlow.xlsx"`. The menu asks for a number until Q, and Enter alone takes its first choice:
+>
+>   | Key | Step | Runs |
+>   |---|---|---|
+>   | 1 | Run all | `all` |
+>   | 2 | Refresh the workbook | `refresh` |
+>   | 3 | Check only | `check` |
+>   | 4 | Write the STAAD model | the frame workbook's runner, `-Std` (it asks before it writes over a `.std`) |
+>   | 5 | View the model in 3D | the frame workbook's runner, `-View`: the Pluto files written, the viewer opened with them |
+>   | 6 | Run STAAD on the plate models | `staad` |
+>
+>   - 4 and 5 are listed when the Start tab names a frame workbook, 6 when a template makes a model.
+>   - **A workbook with no model (a master)** lists Refresh the workbook only, so nothing on its menu can wait for a model.
+>   - Each choice is a process of its own in the same window: its report shows there and its questions are asked there. The menu then says how it ended, and comes back after Enter.
+>   - What the menu is given (`-Engine`, `-StaadProgram`, `-NoOpen` ...) goes to every step.
+> - **The Start tab's links open the menu.** A link in a workbook cannot choose a step, so its text says which key to press. The Start tab is rebuilt as a checklist in the next part.
+> - **The frame workbook has no launcher of its own in a CalcFlow project.** Setup writes it with `-MenuLauncher CalcFlow.cmd`, so its Start sheet's one link opens the project's menu ([[vault/arms/frame-workbook|frame-workbook]]). On its own, a frame workbook has its own menu launcher, `<name>.cmd`. One brought into a project's folder keeps what it came with.
+> - **Where the frame workbook's `.std` goes** (`Flow.FrameBase`): under the workbook's own name, unless a launcher of the frame workbook beside it names another (`<name>.cmd` today, `<name> - std.cmd` before).
+> - **The launchers of before are never deleted** (the engineer's word): `Run all.cmd`, `Refresh config.cmd`, `Check.cmd`, `Run calcs.cmd`, `Post-process ANL.cmd`, `Run STAAD.cmd` and the frame workbook's five stay in a folder already set up, and still work, since the verbs they run are unchanged. They are no longer written.
+> - **The workbook as it was before a refresh** goes to `calcflow\backups` (it was beside the workbook, one more file per refresh). None is ever deleted; the ones already beside a workbook stay there.
+> - **Not run:** a real console window, the menu under Windows PowerShell 5.1, the viewer opened from choice 5 (its two files cannot be written under the PowerShell used here).
+> - Tests: `tests/Setup.Tests.ps1` (the menu on a project and on a master), `tests/Staad.Tests.ps1` (choice 6), `tests/Flow.Tests.ps1`.
+
 > [!info]- The engineer's workbook and its launcher
+> **Since 2026-12-08 the one launcher is `CalcFlow.cmd`, a menu (the section above).** What follows is how the launchers were first built.
 > - **`new -Out <folder>`** writes `CalcFlow.xlsx` and `Post-process ANL.cmd`, once. An existing workbook is never overwritten: once saved it is the engineer's, and only Excel writes it.
 > - **Start** lists the steps. Step 2 is a link cell, `=HYPERLINK("Post-process ANL.cmd", ...)`, relative to the workbook's folder. Excel asks before it opens a launcher; where links to files are blocked, the launcher is double-clicked.
 > - **Settings** (`tblStart`): `Anl file`, the `.anl` to read. A name without a folder is looked for beside the workbook. Blank means a file dialog asks for it each time. A step reads the saved file, so save before running one.
@@ -342,7 +368,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 >      - Several frame workbooks, several `.std`, or neither: Setup stops, says which, and sets nothing up.
 >      - A frame workbook is told by its sheets (`Flow.IsFrameWorkbook`); `CalcFlow.xlsx`, `Model_Data.xlsx` and their copies are not looked at.
 >   2. **`CalcFlow.xlsx`.** Written from the master as it is saved at that moment (read also while Excel has it open), with `Frame workbook` typed in on Start (`EngineerWorkbook.CopyFromMaster`). The master is not changed, and **later changes to it do not reach the project**. **Since 2026-12-08 it is written the way a refresh writes a workbook** (through `ProjectBook.Sheets`, the templates folder not read), not copied byte for byte, so that the one rule for the template tabs applies from the start: they are hidden, none being in use yet. Every tab and cell of the master comes across, with its drop-downs and cell notes (tested cell for cell). What a refresh does not keep is left behind at Setup, where it used to go at the first Run all: a column width changed by hand, and a tab that is not CalcFlow's, which is said. A `CalcFlow.xlsx` that is there is kept; if its `Frame workbook` is blank, Setup says what to type.
->   3. **The launchers:** CalcFlow's, `Run all.cmd` among them. A frame workbook brought into the folder without its own gets them (`Build-Frame.ps1 -Launchers`, which leaves the workbook as it is); one that has them keeps them.
+>   3. **The launcher:** `CalcFlow.cmd`, the menu (2026-12-08; six launchers before, and the frame workbook's five). The frame workbook Setup writes gets none of its own: its Start sheet's link opens the menu. One brought into the folder keeps what it came with.
 >   4. **What to do next,** in three lines: finish the model in the frame workbook, Run all, choose the connections.
 > - **Then Run all** does the rest: the first run reads the model, refreshes the workbook (Model Config and Load Cases filled from the model, the master's marks kept) and stops for the connections at the beam ends.
 > - **A project from a master runs to the end (2026-12-07).** A master lists a template's inputs as any workbook does: `Typed here`, or `Typed per beam end`; no Source starts differently in a master (the engineer's word). What is typed per mark comes with the master. What is typed per beam end waits for the project's model:

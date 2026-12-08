@@ -149,7 +149,7 @@ $refExit = $LASTEXITCODE
 
 Test 'refresh: the new template gets its tab, the model its beams, and everything filled in is carried over' {
     Assert-Equal $refExit 0 ($ref -join "`n")
-    $kept = @(Get-ChildItem -LiteralPath $proj -Filter 'CalcFlow (before refresh *).xlsx')
+    $kept = @(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/backups') -Filter 'CalcFlow (before refresh *).xlsx')
     Assert-Equal $kept.Count 2 'the workbook as it was is kept (and the one from before the tabs came up)'
     Assert-True (@($ref | Where-Object { $_ -like '*new template: T008 Beam-Shear-Batch (Beam Shear Batch.xlsx, sheet Calc)*' }).Count -eq 1) ($ref -join "`n")
     Assert-True (@($ref | Where-Object { $_ -like '*1 beam(s) of the model are new on Model Config: 7' }).Count -eq 1) ($ref -join "`n")
@@ -180,8 +180,8 @@ Test 'refresh: the new template gets its tab, the model its beams, and everythin
     Assert-Equal @($b.TableRows('tblConfigCases') | Where-Object { $_['LC'] -eq '3' })[0]['Use'] 'N'
     $set = [CalcFlow.EngineerWorkbook]::Settings($wbPath)
     Assert-Equal "$($set['DCR limit'])|$($set['Anl file'])|$($set['Templates folder'])" "0.9|frame-demo.anl|$tdir"
-    Assert-True (Test-Path -LiteralPath (Join-Path $proj 'Refresh config.cmd')) 'the launcher'
-    Assert-Match ([IO.File]::ReadAllText((Join-Path $proj 'Refresh config.cmd'))) 'CalcFlow\.ps1" refresh -Workbook "%~dp0CalcFlow\.xlsx"'
+    Assert-True (Test-Path -LiteralPath (Join-Path $proj 'CalcFlow.cmd')) 'the launcher'
+    Assert-Match ([IO.File]::ReadAllText((Join-Path $proj 'CalcFlow.cmd'))) 'CalcFlow\.ps1" menu -Workbook "%~dp0CalcFlow\.xlsx"'
 }
 
 Test 'after the refresh check finds the same three calcs ready, and asks for no refresh' {

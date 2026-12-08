@@ -110,6 +110,12 @@ Test 'the frame workbook''s outputs go where its own launcher writes them: its n
     Assert-Equal ([CalcFlow.Flow]::FrameBase($x)) (Join-Path $d 'Pipe Rack')
     [IO.File]::WriteAllText((Join-Path $d 'Pipe Rack - std.cmd'), "@echo off`r`n""powershell.exe"" -File ""x\Build-Frame.ps1"" -In ""%~dp0Pipe Rack.xlsx"" -Out ""%~dp0Pipe Rack_edit"" -Std`r`n")
     Assert-Equal ([CalcFlow.Flow]::FrameBase($x)) (Join-Path $d 'Pipe Rack_edit')
+    # the frame workbook's one launcher of today, its menu, says the name the same way
+    $d2 = Join-Path $dir 'base2'
+    New-Item -ItemType Directory -Force -Path $d2 | Out-Null
+    $x2 = Join-Path $d2 'Pipe Rack.xlsx'
+    [IO.File]::WriteAllText((Join-Path $d2 'Pipe Rack.cmd'), "@echo off`r`nrem Pluto: the menu`r`n""powershell.exe"" -File ""x\Build-Frame.ps1"" -In ""%~dp0Pipe Rack.xlsx"" -Out ""%~dp0Pipe Rack_two"" -Menu`r`n")
+    Assert-Equal ([CalcFlow.Flow]::FrameBase($x2)) (Join-Path $d2 'Pipe Rack_two')
 }
 
 Test 'what a refresh did not settle is kept, so the same notes do not start another; nothing left clears it' {
@@ -166,11 +172,14 @@ Test 'the Start tab names the frame workbook and has Run all at the top of its s
     $set = [CalcFlow.EngineerWorkbook]::Settings($wb)
     Assert-True $set.ContainsKey('Frame workbook') 'the setting is on the Start tab'
     Assert-Equal "$($set['Frame workbook'])|$($set['Anl file'])" '|'
-    $cmd = [IO.File]::ReadAllText((Join-Path $proj 'Run all.cmd'))
-    Assert-Match $cmd 'CalcFlow\.ps1" all -Workbook "%~dp0CalcFlow\.xlsx"'
+    # one launcher, the menu: Run all is its first choice, and the first link of the Start tab opens it
+    Assert-Equal (@(Get-ChildItem -LiteralPath $proj -Filter '*.cmd' | ForEach-Object { $_.Name }) -join ' | ') 'CalcFlow.cmd'
+    $cmd = [IO.File]::ReadAllText((Join-Path $proj 'CalcFlow.cmd'))
+    Assert-Match $cmd 'CalcFlow\.ps1" menu -Workbook "%~dp0CalcFlow\.xlsx"'
     $st = [CalcFlow.TemplateBook]::Open($wb).Sheet('Start')
     $links = @($st.Cells.Values | Where-Object { $_.IsFormula -and $_.Formula -like 'HYPERLINK(*' } | ForEach-Object { $_.Formula })
-    Assert-Match $links[0] '^HYPERLINK\("Run all\.cmd"' 'Run all is the first link of the tab'
+    Assert-Match $links[0] '^HYPERLINK\("CalcFlow\.cmd",".*Run all"\)$' 'Run all is the first link of the tab'
+    Assert-Equal @($links | Where-Object { $_ -notlike 'HYPERLINK("CalcFlow.cmd"*' -and $_ -notlike 'HYPERLINK("#*' }).Count 0 'every link to a file opens the menu'
     Assert-Equal ([CalcFlow.XlsxCheck]::Tables($wb) + [CalcFlow.XlsxCheck]::Validations($wb)).Count 0
 }
 
@@ -205,7 +214,8 @@ Test 'the first run writes the .std from the frame workbook, runs STAAD, reads t
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $proj 'calcflow/reports'))) 'no summary before the calcs'
     Assert-Equal (& $runs) 1 'STAAD ran once'
     foreach ($f in 'rack.std', 'rack.anl', 'Model_Data.xlsx') { Assert-True (Test-Path -LiteralPath (Join-Path $proj $f)) "$f is beside the workbooks" }
-    Assert-Equal @(Get-ChildItem -LiteralPath $proj -Filter 'CalcFlow (before refresh *).xlsx').Count 1 'the workbook as it was is kept'
+    Assert-Equal @(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/backups') -Filter 'CalcFlow (before refresh *).xlsx').Count 1 'the workbook as it was is kept, in calcflow\backups'
+    Assert-Equal @(Get-ChildItem -LiteralPath $proj -Filter 'CalcFlow (before refresh *).xlsx').Count 0 'and not in the project''s folder'
     $beams = @([CalcFlow.Xlsx]::Read($wb).TableRows('tblModelConfig') | Where-Object { $_['Beam ID'] })
     Assert-True ($beams.Count -gt 0) 'Model Config lists the model''s beams'
     Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings($wb)['Frame workbook']) 'rack.xlsx' 'the refresh keeps the setting'
@@ -229,7 +239,7 @@ Test 'the second run, with a connection chosen, brings its template''s tab up, d
     Assert-Equal (& $said $o 'all      done:*') 1 ($o -join "`n")
     Assert-Equal (& $runs) 1 'STAAD did not run again'
     Assert-Equal ([IO.File]::GetLastWriteTimeUtc($std)) $t0 'the .std was not written again'
-    Assert-Equal @(Get-ChildItem -LiteralPath $proj -Filter 'CalcFlow (before refresh *).xlsx').Count 2 'one refresh more, for the tab'
+    Assert-Equal @(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/backups') -Filter 'CalcFlow (before refresh *).xlsx').Count 2 'one refresh more, for the tab'
     Assert-True (@(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/reports') -Filter 'Design_Summary_*.xlsx').Count -ge 1) 'the summary'
     $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
