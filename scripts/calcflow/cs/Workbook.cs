@@ -82,25 +82,41 @@ namespace CalcFlow
             return files.ToArray();
         }
 
-        // A project's workbook as a copy of the master (a CalcFlow.xlsx with no model, whose templates and marks are
-        // set up once for every project), with its Frame workbook setting typed in. The master is read as it was last
-        // saved, also while Excel has it open, and is not changed. Never over an existing workbook.
-        public static string CopyFromMaster(string master, string dir, string frameWorkbook)
+        // A project's workbook written from the master (a CalcFlow.xlsx with no model, whose templates and marks are
+        // set up once for every project), with its Frame workbook setting typed in. It is written the way a refresh
+        // writes a workbook, from what the master holds as it was last saved (read also while Excel has it open), so
+        // everything set up in the master comes across; and, being a project's, it shows the template tabs in use and
+        // holds the others hidden (ProjectBook.InUse): right after Setup none is in use. The templates folder is not
+        // read. The master is not changed. Never over an existing workbook. notes: what did not come across.
+        public static string CopyFromMaster(string master, string dir, string frameWorkbook) { return CopyFromMaster(master, dir, frameWorkbook, null); }
+
+        public static string CopyFromMaster(string master, string dir, string frameWorkbook, List<string> notes)
         {
+            if (notes == null) notes = new List<string>();
             Directory.CreateDirectory(dir);
             string wb = Path.Combine(dir, FileName);
             if (File.Exists(wb)) throw new Exception(wb + " exists: the workbook is yours once written and is never overwritten.");
-            var writes = new List<CellWrite>();
+            XWorkbook old = Xlsx.Read(master, 2048);
+            Dictionary<string, string> settings = Settings(master);
             if (!string.IsNullOrEmpty(frameWorkbook))
             {
-                XSheet start = Xlsx.Read(master, 4).Sheet("Start");
-                int row = -1;
-                for (int r = 0; start != null && r < start.Rows.Count && r < 200; r++)
-                    if (string.Equals(start.Text(r, 0).Trim(), FrameSetting, StringComparison.OrdinalIgnoreCase)) { row = r; break; }
-                if (row < 0) throw new Exception("the master (" + master + ") has no '" + FrameSetting + "' setting on its Start tab: it was made before Run all. Run its Refresh config once, then set the project up again.");
-                writes.Add(new CellWrite("Start", "B" + (row + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), frameWorkbook));
+                if (!settings.ContainsKey(FrameSetting)) throw new Exception("the master (" + master + ") has no '" + FrameSetting + "' setting on its Start tab: it was made before Run all. Run its Refresh config once, then set the project up again.");
+                settings[FrameSetting] = frameWorkbook;
             }
-            XlsxPatch.Write(master, wb, writes, false);
+            string tdir;
+            if (!settings.TryGetValue(TemplatesSetting, out tdir)) tdir = "";
+            List<XOutSheet> tabs = ProjectBook.Sheets(null, null, old, tdir ?? "", notes, false, true);
+            Progress.End("tabs");
+            bool models = tabs.Any(x => x.Name == ProjectBook.ModelsTab);
+            var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models) };
+            sheets.AddRange(tabs);
+            var mine = new HashSet<string>(sheets.Select(s => s.Name), StringComparer.OrdinalIgnoreCase);
+            foreach (XSheet s in old.Sheets)
+                if (!mine.Contains(s.Name) && !ProjectBook.WasRenamed(s.Name) && !string.Equals(s.Name, ProjectBook.ModelsTab, StringComparison.OrdinalIgnoreCase) && !string.Equals(s.Name, ProjectBook.ListsTab, StringComparison.OrdinalIgnoreCase))
+                    notes.Add("tab '" + s.Name + "' of the master is not one of CalcFlow's: it is not in the project's workbook");
+            Progress.Begin("write", "Writing the workbook", sheets.Count);
+            XlsxWriter.Write(wb, sheets, null);
+            Progress.End("write");
             return wb;
         }
 

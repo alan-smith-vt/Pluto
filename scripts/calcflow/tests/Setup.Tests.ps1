@@ -382,7 +382,25 @@ $s2.Set(2, 0, 'Grade:'); $s2.Set(2, 1, (New-Object CalcFlow.XCell 'A36', $y))
 $k = 0; foreach ($h in 'Stiffened?', 'Beam #', 'Node #', 'FX (kip)', 'FY (kip)', 'Shear ratio') { $s2.Set(5, $k, $h); $k++ }
 foreach ($r in 6..11) { foreach ($c in 0..4) { $s2.Set($r, $c, (New-Object CalcFlow.XCell '', $y)) }; $s2.Set($r, 5, (New-Object CalcFlow.XFormula "IF(B$($r + 1)=`"`",`"`",ABS(E$($r + 1))/30)", '')) }
 $s2.Set(6, 0, (New-Object CalcFlow.XCell 'Yes', $y)); $s2.Set(6, 1, (New-Object CalcFlow.XCell 12, $y)); $s2.Set(6, 2, (New-Object CalcFlow.XCell 5, $y)); $s2.Set(6, 3, (New-Object CalcFlow.XCell 3, $y)); $s2.Set(6, 4, (New-Object CalcFlow.XCell 9, $y))
+# (two of its cells have a drop-down)
+$v = New-Object CalcFlow.XValidation; $v.Sqref = 'B3'; $v.List = '"A36,A572"'; $v.Strict = $false; $s2.Validations.Add($v)
+$v = New-Object CalcFlow.XValidation; $v.Sqref = 'A7:A12'; $v.List = '"Yes,No"'; $v.Strict = $false; $s2.Validations.Add($v)
 [CalcFlow.XlsxWriter]::Write((Join-Path $lib2 'Angle Batch.xlsx'), [CalcFlow.XOutSheet[]]@($s2), $null)
+
+# the cells of a tab as text, and the drop-downs and cell notes of a tab as its file holds them
+function Get-TabText($Book, [string]$Tab) {
+    $s = $Book.Sheet($Tab)
+    return (@(0..($s.Rows.Count - 1) | ForEach-Object { $r = $_; (@(0..40 | ForEach-Object { $s.Text($r, $_) }) -join '|').TrimEnd('|') }) -join "`n").TrimEnd()
+}
+function Get-TabLists([string]$File, [string]$Tab) {
+    $names = @([CalcFlow.Xlsx]::Read($File).Sheets | ForEach-Object { $_.Name })
+    $zip = [IO.Compression.ZipFile]::OpenRead($File)
+    try { $r = New-Object IO.StreamReader ($zip.GetEntry("xl/worksheets/sheet$([Array]::IndexOf($names, $Tab) + 1).xml").Open()); $x = $r.ReadToEnd(); $r.Dispose() }
+    finally { $zip.Dispose() }
+    # (a file a cell was written into closes its empty elements with a blank before the slash, and holds a quote in
+    # a list as the character itself: the same thing)
+    return ([regex]::Match($x, '<dataValidations.*</dataValidations>').Value -replace '\s+/>', '/>' -replace '&quot;', '"')
+}
 
 Test 'a master lists a template''s inputs as any workbook does: typed here, or per beam end; what is per beam end waits for a model' {
     $o = Invoke-CfCli master -Out $central3 -Templates $lib2
@@ -400,6 +418,38 @@ Test 'a master lists a template''s inputs as any workbook does: typed here, or p
     Assert-Equal @($b.TableRows('tblEnds1')).Count 0
     # the mark and what is typed per mark, set up in the master
     Set-Cells $m3 @(@('Connection Lib', 'A3', 'AB-1'), @('Connection Lib', 'B3', $t), @($t, 'A6', 'AB-1'), @($t, ((Get-Col $b $t 'Grade' 5) + '6'), 'A572'))
+}
+
+Test 'Setup writes the project''s workbook from the master: tab for tab and cell for cell the master''s, drop-downs and cell notes included, with its template tabs hidden from the start; the master shows them all' {
+    $m3 = Join-Path $central3 'CalcFlow.xlsx'
+    $t = 'T001 Angle-Batch'
+    $proj = Join-Path $tmp 'proj-tabs'
+    New-Item -ItemType Directory -Force -Path $proj | Out-Null
+    Set-Std (Join-Path $proj 'tabs.std')
+    $was = [CalcFlow.SharedFile]::Sha256($m3)
+    $o = Invoke-CfCli setup -Out $proj -Master $m3 -Templates $lib2
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o 'written  *CalcFlow.xlsx: from the master as it is saved now (*), with "Frame workbook" = tabs.xlsx') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'tabs     0 template tab(s) shown, 1 in the workbook and hidden: no beam end calls their connections*') 1 ($o -join "`n")
+    Assert-Equal (& $said $o '`[note `]*') 0 ($o -join "`n")
+    Assert-Equal ([CalcFlow.SharedFile]::Sha256($m3)) $was 'the master is not changed'
+    $wb = Join-Path $proj 'CalcFlow.xlsx'
+    Copy-Item -LiteralPath $wb -Destination (Join-Path $dir 'CalcFlow from master, tabs hidden.xlsx') -Force
+    Copy-Item -LiteralPath $m3 -Destination (Join-Path $dir 'CalcFlow master with a mark.xlsx') -Force
+    $m = [CalcFlow.Xlsx]::Read($m3, 300); $p = [CalcFlow.Xlsx]::Read($wb, 300)
+    Assert-Equal (@($p.Sheets | ForEach-Object { $_.Name }) -join ' | ') (@($m.Sheets | ForEach-Object { $_.Name }) -join ' | ') 'the same tabs, in the same order'
+    Assert-Equal (@($m.Sheets | Where-Object { $_.Hidden } | ForEach-Object { $_.Name }) -join ' | ') '' 'the master shows every tab'
+    Assert-Equal (@($p.Sheets | Where-Object { $_.Hidden } | ForEach-Object { $_.Name }) -join ' | ') "$t | $t ends" 'the project holds the template''s tabs hidden'
+    foreach ($s in $m.Sheets) {
+        if ($s.Name -eq 'Start') { continue }
+        Assert-Equal (Get-TabText $p $s.Name) (Get-TabText $m $s.Name) "the cells of $($s.Name)"
+        Assert-Equal (Get-TabLists $wb $s.Name) (Get-TabLists $m3 $s.Name) "the drop-downs and cell notes of $($s.Name)"
+    }
+    Assert-True ((Get-TabLists $wb $t) -like '*A36,A572*' -and (Get-TabLists $wb "$t ends") -like '*Yes,No*') 'the template''s drop-downs are on its tabs'
+    # Start: the master's settings, with the frame workbook named; the template is not listed there while its tab is hidden
+    $ms = [CalcFlow.EngineerWorkbook]::Settings($m3); $ps = [CalcFlow.EngineerWorkbook]::Settings($wb)
+    Assert-Equal (@($ps.Keys | Sort-Object | ForEach-Object { "$_=$($ps[$_])" }) -join "`n") (@($ms.Keys | Sort-Object | ForEach-Object { if ($_ -eq 'Frame workbook') { "$_=tabs.xlsx" } else { "$_=$($ms[$_])" } }) -join "`n")
+    Assert-Equal ([CalcFlow.XlsxCheck]::Tables($wb) + [CalcFlow.XlsxCheck]::Validations($wb)).Count 0
 }
 
 Test 'a project from that master runs to the end: the mark and its value come with it, the beam ends are listed once the mark is chosen, their own values are typed in the project and reach the calc' {

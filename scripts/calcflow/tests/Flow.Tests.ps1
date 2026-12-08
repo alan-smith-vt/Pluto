@@ -211,7 +211,7 @@ Test 'the first run writes the .std from the frame workbook, runs STAAD, reads t
     Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings($wb)['Frame workbook']) 'rack.xlsx' 'the refresh keeps the setting'
 }
 
-Test 'the second run, with a connection chosen, does none of the steps that are done and runs the calcs; a third finds nothing due' {
+Test 'the second run, with a connection chosen, brings its template''s tab up, does none of the other steps that are done and runs the calcs; a third finds nothing due' {
     if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
     Set-Cells $wb @(@('Connection Lib', 'A3', 'TC-1'), @('Connection Lib', 'B3', 'T001 Tie-Check'), @('Model Config', 'F4', 'TC-1'), @('T001 Tie-Check', 'A6', 'TC-1'))
     $t0 = [IO.File]::GetLastWriteTimeUtc($std)
@@ -220,13 +220,16 @@ Test 'the second run, with a connection chosen, does none of the steps that are 
     Assert-Equal (& $said $o 'all      the STAAD model: rack.std and rack.xlsx are one model, nothing to write') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'all      STAAD: rack.std has its results, not older than it (ended normally,*') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'all      the results: rack.anl is the one read last, unchanged') 1 ($o -join "`n")
-    Assert-Equal (& $said $o 'all      the workbook: it holds the model and the templates as they are') 1 ($o -join "`n")
+    # (the template's tab was in the workbook, hidden: the run's own refresh shows it)
+    Assert-Equal (& $said $o 'all      the workbook: Refresh config (1 thing(s) changed since it was set up)') 1 ($o -join "`n")
+    Assert-Equal (& $said $o '*tab T001 Tie-Check is hidden, and connection TC-1 is chosen at a beam end') 1 ($o -join "`n")
+    Assert-True (-not [CalcFlow.Xlsx]::Read($wb).Sheet('T001 Tie-Check').Hidden) 'the tab is shown'
     Assert-Equal (& $said $o 'all      the calcs: Check, then Run calcs (1 beam end(s) have a connection)') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'run      1 calc steps: 1 OK,*') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'all      done:*') 1 ($o -join "`n")
     Assert-Equal (& $runs) 1 'STAAD did not run again'
     Assert-Equal ([IO.File]::GetLastWriteTimeUtc($std)) $t0 'the .std was not written again'
-    Assert-Equal @(Get-ChildItem -LiteralPath $proj -Filter 'CalcFlow (before refresh *).xlsx').Count 1 'no second refresh'
+    Assert-Equal @(Get-ChildItem -LiteralPath $proj -Filter 'CalcFlow (before refresh *).xlsx').Count 2 'one refresh more, for the tab'
     Assert-True (@(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/reports') -Filter 'Design_Summary_*.xlsx').Count -ge 1) 'the summary'
     $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")

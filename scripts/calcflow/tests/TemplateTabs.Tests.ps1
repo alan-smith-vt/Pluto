@@ -102,3 +102,60 @@ Test 'a workbook with no model shows every tab: a master, and its refresh with m
     Assert-Equal (Get-Hidden $m) '' ($o -join "`n")
     Assert-Equal (& $said $o 'tabs     *') 0 ($o -join "`n")
 }
+
+Test 'Run all, while no beam end has a connection, says how many template tabs are hidden and what brings one up' {
+    # (Run all starts from the .anl named on Start)
+    Copy-Item -LiteralPath $anl -Destination (Join-Path $proj 'frame-demo.anl')
+    $st = [CalcFlow.Xlsx]::Read($wb).Sheet('Start')
+    $row = @(0..60 | Where-Object { $st.Text($_, 0) -eq 'Anl file' })[0] + 1
+    Set-Cells $wb @(, @('Start', "B$row", 'frame-demo.anl'))
+    $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      waits for you: no beam end has a connection yet.') 1 ($o -join "`n")
+    Assert-Equal (& $said $o '         Its template tabs: 0 template tab(s) shown, 4 in the workbook and hidden*') 1 ($o -join "`n")
+    Assert-Equal (& $said $o '         A tab comes up at the next Run all once one of its connections is chosen at a beam end*') 1 ($o -join "`n")
+}
+
+Test 'Run all brings a tab up by itself once its mark is chosen at a beam end, and runs on to the summary' {
+    if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
+    Set-Cells $wb @(, @('Model Config', 'F3', 'LG-1'))
+    $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o "*tab $lug is hidden, and connection LG-1 is chosen at a beam end") 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      the workbook: Refresh config (1 thing(s) changed since it was set up)') 1 ($o -join "`n")
+    Assert-Equal (Get-Hidden $wb) "$clip | $seat | $shelf | $shelf ends" ($o -join "`n")
+    Assert-Equal (& $said $o 'all      done:*') 1 ($o -join "`n")
+    # the next run has nothing to bring up
+    $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      the workbook: it holds the model and the templates as they are') 1 ($o -join "`n")
+}
+
+Test 'a tab that is shown and no longer in use starts no refresh: Run all leaves it as it is, and the next refresh hides it' {
+    if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
+    # a second mark at a beam end: its tab and its tab of beam ends come up, and the run waits once for the beam end's row
+    Set-Cells $wb @(, @('Model Config', 'G4', 'SB-1'))
+    $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o "*tab $shelf is hidden, and connection SB-1 is chosen at a beam end") 1 ($o -join "`n")
+    Assert-Equal (& $said $o "all      waits for you: tab '$shelf ends' now lists 1 beam end(s) with nothing typed yet in Braced?.") 1 ($o -join "`n")
+    Assert-Equal (Get-Hidden $wb) "$clip | $seat" ($o -join "`n")
+    # that beam end cleared: the tab is shown and nothing uses it
+    Set-Cells $wb @(, @('Model Config', 'G4', ''))
+    $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      the workbook: it holds the model and the templates as they are') 1 ($o -join "`n")
+    Assert-Equal (Get-Hidden $wb) "$clip | $seat" 'still shown: no refresh ran'
+    $o = Invoke-CfCli refresh -Workbook $wb -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (Get-Hidden $wb) "$clip | $seat | $shelf | $shelf ends" ($o -join "`n")
+}
+
+Test 'Check says of a line about a hidden tab that the tab is hidden, and how to see it' {
+    # a mark of a template nothing uses, with two rows on its tab
+    Set-Cells $wb @(@('Connection Lib', 'A5', 'CL-1'), @('Connection Lib', 'B5', $clip), @($clip, 'A6', 'CL-1'), @($clip, 'A7', 'CL-1'))
+    $o = Invoke-CfCli check -Workbook $wb
+    Assert-Equal (& $said $o "*$clip`: connection CL-1 has two rows: keep one (this tab is hidden: in Excel, right-click a tab and choose Unhide)") 1 ($o -join "`n")
+    # a line about a tab that is shown says nothing of the kind
+    Assert-Equal (& $said $o "*$lug`:*(this tab is hidden*") 0 ($o -join "`n")
+}
