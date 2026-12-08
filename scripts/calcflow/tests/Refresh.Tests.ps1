@@ -52,8 +52,8 @@ Test 'the Start tab checks the force units as they are typed: Fix with a count, 
     $bk = [CalcFlow.Xlsx]::Read($wbPath)
     Assert-Equal (@((Get-UnitCheck $bk).Keys) -join ' | ') '(no template tab yet)'
     Assert-True ($bk.Sheet($weld).Hidden -and $bk.Sheet($plate).Hidden) 'the template tabs are hidden'
-    # the connections named on Connection Lib: the next refresh brings their templates' tabs up, and Start lists them
-    Save-InPlace $wbPath @(@('Connection Lib', 'A3', 'WELD-A'), @('Connection Lib', 'B3', $weld), @('Connection Lib', 'A4', 'BP-A'), @('Connection Lib', 'B4', $plate))
+    # the connections named on 1 Connections: the next refresh brings their templates' tabs up, and Start lists them
+    Save-InPlace $wbPath @(@('1 Connections', 'A3', 'WELD-A'), @('1 Connections', 'B3', $weld), @('1 Connections', 'A4', 'BP-A'), @('1 Connections', 'B4', $plate))
     $up = Invoke-CfCli refresh -Workbook $wbPath -NoWait -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($up -join "`n")
     $bk = [CalcFlow.Xlsx]::Read($wbPath)
@@ -80,9 +80,9 @@ Test 'the Start tab checks the force units as they are typed: Fix with a count, 
 # ---- what the engineer fills in, saved in the workbook itself
 $b = [CalcFlow.Xlsx]::Read($wbPath)
 $cells = New-Object System.Collections.Generic.List[object]
-$cells.Add(@('Connection Lib', 'A3', 'WELD-A')); $cells.Add(@('Connection Lib', 'B3', $weld)); $cells.Add(@('Connection Lib', 'C3', 'beam end weld'))
-$cells.Add(@('Connection Lib', 'A4', 'WELD-B')); $cells.Add(@('Connection Lib', 'B4', $weld))
-$cells.Add(@('Connection Lib', 'A5', 'BP-A')); $cells.Add(@('Connection Lib', 'B5', $plate))
+$cells.Add(@('1 Connections', 'A3', 'WELD-A')); $cells.Add(@('1 Connections', 'B3', $weld)); $cells.Add(@('1 Connections', 'C3', 'beam end weld'))
+$cells.Add(@('1 Connections', 'A4', 'WELD-B')); $cells.Add(@('1 Connections', 'B4', $weld))
+$cells.Add(@('1 Connections', 'A5', 'BP-A')); $cells.Add(@('1 Connections', 'B5', $plate))
 foreach ($f in 'Fx', 'Fy', 'Fz') { $cells.Add(@($weld, ((Get-Col $b $weld $f 5) + '3'), 'kip')); $cells.Add(@($plate, ((Get-Col $b $plate $f 5) + '3'), 'kip')) }
 foreach ($f in 'Mx', 'My', 'Mz') { $cells.Add(@($weld, ((Get-Col $b $weld $f 5) + '3'), 'kip-in')); $cells.Add(@($plate, ((Get-Col $b $plate $f 5) + '3'), 'kip-ft')) }
 $leg = Get-Col $b $weld 'wleg (in.)' 5
@@ -91,18 +91,18 @@ $cells.Add(@($weld, ($fth + '2'), "Template's own value"))
 $cells.Add(@($weld, 'A6', 'WELD-A')); $cells.Add(@($weld, ($leg + '6'), 0.25))
 $cells.Add(@($weld, 'A7', 'WELD-B')); $cells.Add(@($weld, ($leg + '7'), 0.5))
 $cells.Add(@($plate, 'A6', 'BP-A'))
-$out = $b.Sheet('Outputs')
+$out = $b.Sheet('Setup Results')
 for ($r = 2; $r -lt $out.Rows.Count; $r++) {
     if ($out.Text($r, 0) -eq $plate -and $out.Text($r, 8) -in 'Converged', 'Singular') {
-        $cells.Add(@('Outputs', "B$($r + 1)", 'Y')); $cells.Add(@('Outputs', "D$($r + 1)", 'health'))
-        $cells.Add(@('Outputs', "E$($r + 1)", $(if ($out.Text($r, 8) -eq 'Converged') { 'TRUE' } else { 'FALSE' })))
+        $cells.Add(@('Setup Results', "B$($r + 1)", 'Y')); $cells.Add(@('Setup Results', "D$($r + 1)", 'health'))
+        $cells.Add(@('Setup Results', "E$($r + 1)", $(if ($out.Text($r, 8) -eq 'Converged') { 'TRUE' } else { 'FALSE' })))
     }
 }
-$cells.Add(@('Model Config', 'H4', 'WELD-A')); $cells.Add(@('Model Config', 'I4', 'WELD-B')); $cells.Add(@('Model Config', 'H3', 'BP-A')); $cells.Add(@('Model Config', 'J4', 'check the weld access'))
-$trow = @(2..40 | Where-Object { $b.Sheet('Templates').Text($_, 0) -eq $weld })[0] + 1
-$cells.Add(@('Templates', ((Get-Col $b 'Templates' 'Basis' 2) + $trow), 'LRFD'))
-$lrow = @(2..40 | Where-Object { $b.Sheet('Load Cases').Text($_, 0) -eq '3' })[0] + 1
-$cells.Add(@('Load Cases', "D$lrow", 'N'))
+$cells.Add(@('2 Beam ends', 'H4', 'WELD-A')); $cells.Add(@('2 Beam ends', 'I4', 'WELD-B')); $cells.Add(@('2 Beam ends', 'H3', 'BP-A')); $cells.Add(@('2 Beam ends', 'J4', 'check the weld access'))
+$trow = @(2..40 | Where-Object { $b.Sheet('Setup Templates').Text($_, 0) -eq $weld })[0] + 1
+$cells.Add(@('Setup Templates', ((Get-Col $b 'Setup Templates' 'Basis' 2) + $trow), 'LRFD'))
+$lrow = @(2..40 | Where-Object { $b.Sheet('3 Load cases').Text($_, 0) -eq '3' })[0] + 1
+$cells.Add(@('3 Load cases', "D$lrow", 'N'))
 $st = $b.Sheet('Start')
 $cells.Add(@('Start', ('B' + (@(0..60 | Where-Object { $st.Text($_, 0) -eq 'DCR limit' })[0] + 1)), 0.9))
 $cells.Add(@('Start', ('B' + (@(0..60 | Where-Object { $st.Text($_, 0) -eq 'Anl file' })[0] + 1)), 'frame-demo.anl'))
@@ -114,7 +114,7 @@ $beforeExit = $LASTEXITCODE
 Test 'with the units typed the Start tab says OK; check is quiet about changes when nothing changed' {
     Assert-Equal $beforeExit 0 ($before -join "`n")
     Assert-True (@($before | Where-Object { $_ -like 'check *3 of 3 connection calcs are ready*' }).Count -eq 1) ($before -join "`n")
-    Assert-True (@($before | Where-Object { $_ -like '*Refresh config*' }).Count -eq 0) 'no refresh is asked for'
+    Assert-True (@($before | Where-Object { $_ -cmatch '\bRefresh\b' }).Count -eq 0) 'no refresh is asked for'
     $lo = Get-Recalculated $wbPath
     if (-not $lo) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
     $u = Get-UnitCheck $lo
@@ -122,23 +122,23 @@ Test 'with the units typed the Start tab says OK; check is quiet about changes w
     Assert-Equal "$($u[$weld]) $($u[$plate]) $($u.ContainsKey('T007 I Fillet Weld Group'))" 'OK|0 OK|0 False'
 }
 
-# ---- a template is added to the folder; a beam is missing from Model Config, another is no longer in the model
+# ---- a template is added to the folder; a beam is missing from 2 Beam ends, another is no longer in the model
 $rowsXml = '<sheetData><row r="1">' + (@('Beam', 'Node', 'LC', 'Fx (kip)', 'Fy (kip)', 'Fz (kip)', 'Mx (kip-in)', 'My (kip-in)', 'Mz (kip-in)', 'DCR') | ForEach-Object -Begin { $i = 0 } -Process { $c = [CalcFlow.Xlsx]::ColName($i); $i++; "<c r=`"${c}1`" t=`"inlineStr`"><is><t>$_</t></is></c>" }) -join ''
 $rowsXml += '<c r="M1" t="inlineStr"><is><t>Capacity (kip)</t></is></c><c r="N1"><v>100</v></c></row>'
 for ($r = 2; $r -le 11; $r++) { $rowsXml += "<row r=`"$r`"><c r=`"J$r`"><f>IF(A$r=`"`",`"`",(ABS(D$r)+ABS(E$r)+ABS(F$r))/`$N`$1)</f></c></row>" }
 $rowsXml += '</sheetData>'
 New-MiniXlsx (Join-Path $tdir 'Beam Shear Batch.xlsx') $rowsXml ''
 $b = [CalcFlow.Xlsx]::Read($wbPath)
-$mc = $b.Sheet('Model Config')
+$mc = $b.Sheet('2 Beam ends')
 $r7 = @(2..40 | Where-Object { $mc.Text($_, 0) -eq '7' })[0] + 1
-Save-InPlace $wbPath @(@('Model Config', "A$r7", 99), @('Model Config', "H$r7", 'WELD-A'))
+Save-InPlace $wbPath @(@('2 Beam ends', "A$r7", 99), @('2 Beam ends', "H$r7", 'WELD-A'))
 
 Test 'post-process and check say what changed: a template the workbook does not know, a beam without a row' {
     $o = Invoke-CfCli post-process -Workbook $wbPath -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-True (@($o | Where-Object { $_ -like '*`[note `] the templates folder has a template the workbook does not know: Beam Shear Batch.xlsx' }).Count -eq 1) ($o -join "`n")
-    Assert-True (@($o | Where-Object { $_ -like '*1 beam(s) of the model have no row on Model Config: 7' }).Count -eq 1) ($o -join "`n")
-    Assert-True (@($o | Where-Object { $_ -like '*"Refresh config" brings the workbook up to date and keeps what you have filled in.' }).Count -eq 1) ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like '*1 beam(s) of the model have no row on 2 Beam ends: 7' }).Count -eq 1) ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like '*"Refresh" brings the workbook up to date and keeps what you have filled in.' }).Count -eq 1) ($o -join "`n")
     $c = Invoke-CfCli check -Workbook $wbPath
     Assert-Equal $LASTEXITCODE 1 'beam 99 is not in the model'
     Assert-True (@($c | Where-Object { $_ -like '*template the workbook does not know: Beam Shear Batch.xlsx' }).Count -eq 1) ($c -join "`n")
@@ -152,7 +152,7 @@ Test 'refresh: the new template gets its tab, the model its beams, and everythin
     $kept = @(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/backups') -Filter 'CalcFlow (before refresh *).xlsx')
     Assert-Equal $kept.Count 2 'the workbook as it was is kept (and the one from before the tabs came up)'
     Assert-True (@($ref | Where-Object { $_ -like '*new template: T008 Beam-Shear-Batch (Beam Shear Batch.xlsx, sheet Calc)*' }).Count -eq 1) ($ref -join "`n")
-    Assert-True (@($ref | Where-Object { $_ -like '*1 beam(s) of the model are new on Model Config: 7' }).Count -eq 1) ($ref -join "`n")
+    Assert-True (@($ref | Where-Object { $_ -like '*1 beam(s) of the model are new on 2 Beam ends: 7' }).Count -eq 1) ($ref -join "`n")
     Assert-True (@($ref | Where-Object { $_ -like '*beam 99 is no longer in the model: its row is dropped (it had WELD-A at end I)' }).Count -eq 1) ($ref -join "`n")
     $b = [CalcFlow.Xlsx]::Read($wbPath, 300)
     $tabs = @($b.Sheets | ForEach-Object { $_.Name })
@@ -169,12 +169,12 @@ Test 'refresh: the new template gets its tab, the model its beams, and everythin
     Assert-Equal "$($s.Text(5, 0)) $($s.Text(5, $lc)) | $($s.Text(6, 0)) $($s.Text(6, $lc))" 'WELD-A 0.25 | WELD-B 0.5'
     Assert-Equal "$($s.Text(1, $fc))|$($s.Text(2, $mz))|$($s.Text(1, $mz))" "Template's own value|kip-in|Mz"
     Assert-Equal ([CalcFlow.TemplateBook]::Open($wbPath).Sheet($weld).Get(5, $lc).Type) '' 'a typed number is a number again, not text'
-    # Model Config: the connections and the comment; beam 7 back, beam 99 gone
+    # 2 Beam ends: the connections and the comment; beam 7 back, beam 99 gone
     $mc = @($b.TableRows('tblModelConfig'))
     Assert-Equal (@($mc | ForEach-Object { $_['Beam ID'] }) -join ' ') '1 2 3 4 5 6 7'
     $b2 = @($mc | Where-Object { $_['Beam ID'] -eq '2' })[0]
     Assert-Equal "$($b2['Connection I']) $($b2['Connection J']) $($b2['Comment'])|$(@($mc | Where-Object { $_['Beam ID'] -eq '1' })[0]['Connection I'])" 'WELD-A WELD-B check the weld access|BP-A'
-    # Outputs, Load Cases, the settings
+    # Outputs, 3 Load cases, the settings
     $health = @($b.TableRows('tblConfigOutputs') | Where-Object { $_['Template'] -eq $plate -and $_['Kind'] -eq 'health' -and $_['Use'] -eq 'Y' })
     Assert-Equal (@($health | ForEach-Object { "$(($_['Result'] -split ' ')[0])=$($_['Expect'])" } | Sort-Object) -join ' ') 'Converged=TRUE Singular=FALSE'
     Assert-Equal @($b.TableRows('tblConfigCases') | Where-Object { $_['LC'] -eq '3' })[0]['Use'] 'N'
@@ -188,7 +188,7 @@ Test 'after the refresh check finds the same three calcs ready, and asks for no 
     $c = Invoke-CfCli check -Workbook $wbPath
     Assert-Equal $LASTEXITCODE 0 ($c -join "`n")
     Assert-True (@($c | Where-Object { $_ -like 'check *3 of 3 connection calcs are ready: 0 error(s)*' }).Count -eq 1) ($c -join "`n")
-    Assert-True (@($c | Where-Object { $_ -like '*Refresh config*' }).Count -eq 0) ($c -join "`n")
+    Assert-True (@($c | Where-Object { $_ -cmatch '\bRefresh\b' }).Count -eq 0) ($c -join "`n")
 }
 
 Test 'a schedule column the template no longer has is kept at the end with its values, and said' {
@@ -237,8 +237,8 @@ Test "a template's Input cells and Result cells given by hand become its columns
     $b = [CalcFlow.Xlsx]::Read($w5)
     $s = $b.Sheet($ap)
     Assert-Equal (@(1..6 | ForEach-Object { $s.Text(4, $_) } | Where-Object { $_ }) -join '|') 'Plate width (in)|Plate depth (in)|Fx (kip)' 'what harvest finds: the anchor block is not an input to it'
-    $ic = Get-Col $b 'Templates' 'Input cells' 2; $rc = Get-Col $b 'Templates' 'Result cells' 2
-    Save-InPlace $w5 @(@('Templates', ($ic + '3'), 'B1, B2, B12, Anchors = table A5:B10'), @('Templates', ($rc + '3'), 'E1, E2, E3'))
+    $ic = Get-Col $b 'Setup Templates' 'Input cells' 2; $rc = Get-Col $b 'Setup Templates' 'Result cells' 2
+    Save-InPlace $w5 @(@('Setup Templates', ($ic + '3'), 'B1, B2, B12, Anchors = table A5:B10'), @('Setup Templates', ($rc + '3'), 'E1, E2, E3'))
     $c = Invoke-CfCli check -Workbook $w5
     Assert-True (@($c | Where-Object { $_ -like "*template ${ap}: its 'Input cells' are not the columns of its tab yet*" }).Count -eq 1) ($c -join "`n")
     $o = Invoke-CfCli refresh -Workbook $w5 -NoWait -NoOpen
@@ -258,10 +258,10 @@ Test 'a table typed in one cell fills its block per mark and empties the rest; (
     $b = [CalcFlow.Xlsx]::Read($w5)
     $an = Get-Col $b $ap 'Anchors' 5; $wd = Get-Col $b $ap 'Plate width (in)' 5; $dp = Get-Col $b $ap 'Plate depth (in)' 5
     Save-InPlace $w5 @(
-        @('Connection Lib', 'A3', 'AP-1'), @('Connection Lib', 'B3', $ap), @('Connection Lib', 'A4', 'AP-2'), @('Connection Lib', 'B4', $ap),
+        @('1 Connections', 'A3', 'AP-1'), @('1 Connections', 'B3', $ap), @('1 Connections', 'A4', 'AP-2'), @('1 Connections', 'B4', $ap),
         @($ap, 'A6', 'AP-1'), @($ap, ($an + '6'), '2, 2; 2, 10; 10, 2; 10, 10'),
         @($ap, 'A7', 'AP-2'), @($ap, ($an + '7'), "3, 3`n3, 9"), @($ap, ($wd + '7'), 14), @($ap, ($dp + '7'), '(blank)'),
-        @('Model Config', 'H4', 'AP-1'), @('Model Config', 'I4', 'AP-2')
+        @('2 Beam ends', 'H4', 'AP-1'), @('2 Beam ends', 'I4', 'AP-2')
     )
     $o = Invoke-CfCli calcs -Workbook $w5 -Engine libreoffice
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
@@ -290,16 +290,16 @@ Test "'also' adds the given cells to the ones found; the block's label guards ea
     [void](Invoke-CfCli new -Out $p6 -Anl $fixture -Templates $t5)
     $w6 = Join-Path $p6 'CalcFlow.xlsx'
     $b = [CalcFlow.Xlsx]::Read($w6)
-    Save-InPlace $w6 @(, @('Templates', ((Get-Col $b 'Templates' 'Input cells' 2) + '3'), 'also Anchors = table A5:B10'))
+    Save-InPlace $w6 @(, @('Setup Templates', ((Get-Col $b 'Setup Templates' 'Input cells' 2) + '3'), 'also Anchors = table A5:B10'))
     $o = Invoke-CfCli refresh -Workbook $w6 -NoWait -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     $b = [CalcFlow.Xlsx]::Read($w6)
     $s = $b.Sheet($ap)
     Assert-Equal (@(1..6 | ForEach-Object { $s.Text(4, $_) } | Where-Object { $_ }) -join '|') 'Plate width (in)|Plate depth (in)|Fx (kip)|Anchors' 'the three found, then the block'
     $an = Get-Col $b $ap 'Anchors' 5
-    $outs = $b.Sheet('Outputs'); $orow = 3; while ($outs.Text($orow - 1, 0)) { $orow++ }
-    Save-InPlace $w6 @(@('Connection Lib', 'A3', 'AP-1'), @('Connection Lib', 'B3', $ap), @($ap, 'A6', 'AP-1'), @($ap, ($an + '6'), '-2, 2; 2, 10'), @('Model Config', 'H4', 'AP-1'),
-        @('Outputs', "A$orow", $ap), @('Outputs', "B$orow", 'Y'), @('Outputs', "C$orow", 'DCR'), @('Outputs', "D$orow", 'dcr'), @('Outputs', "G$orow", 'Anchor DCR'), @('Outputs', "H$orow", 'Calc'), @('Outputs', "I$orow", 'E3'))
+    $outs = $b.Sheet('Setup Results'); $orow = 3; while ($outs.Text($orow - 1, 0)) { $orow++ }
+    Save-InPlace $w6 @(@('1 Connections', 'A3', 'AP-1'), @('1 Connections', 'B3', $ap), @($ap, 'A6', 'AP-1'), @($ap, ($an + '6'), '-2, 2; 2, 10'), @('2 Beam ends', 'H4', 'AP-1'),
+        @('Setup Results', "A$orow", $ap), @('Setup Results', "B$orow", 'Y'), @('Setup Results', "C$orow", 'DCR'), @('Setup Results', "D$orow", 'dcr'), @('Setup Results', "G$orow", 'Anchor DCR'), @('Setup Results', "H$orow", 'Calc'), @('Setup Results', "I$orow", 'E3'))
     $c = Invoke-CfCli check -Workbook $w6
     Assert-Equal $LASTEXITCODE 0 ($c -join "`n")
     Assert-True (@($c | Where-Object { $_ -like '*NO_GUARD: input*' }).Count -eq 0) ($c -join "`n")

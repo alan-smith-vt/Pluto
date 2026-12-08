@@ -109,8 +109,8 @@ Test 'the Start tab has the three settings of STAAD, Manual to start with; the l
     Assert-Equal "$($set['Run STAAD'])|$($set['STAAD program'])|$($set['STAAD options'])" 'Manual||/s'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $proj 'Run STAAD.cmd'))) 'the one launcher is the menu'
     $b = [CalcFlow.Xlsx]::Read($wb)
-    Set-StaadCells @(@('Connection Lib', 'A3', 'BP-1'), @('Connection Lib', 'B3', $t), @('Connection Lib', 'A4', 'BP-2'), @('Connection Lib', 'B4', $t), @('Model Config', 'H4', 'BP-1'), @('Model Config', 'H5', 'BP-2'),
-        @($t, 'A6', 'BP-1'), @($t, 'A7', 'BP-2'), @('Templates', ((Get-Col $b 'Templates' 'Makes a model' 2) + '3'), 'Y'))
+    Set-StaadCells @(@('1 Connections', 'A3', 'BP-1'), @('1 Connections', 'B3', $t), @('1 Connections', 'A4', 'BP-2'), @('1 Connections', 'B4', $t), @('2 Beam ends', 'H4', 'BP-1'), @('2 Beam ends', 'H5', 'BP-2'),
+        @($t, 'A6', 'BP-1'), @($t, 'A7', 'BP-2'), @('Setup Templates', ((Get-Col $b 'Setup Templates' 'Makes a model' 2) + '3'), 'Y'))
     $o = Invoke-CfCli refresh -Workbook $wb
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $proj 'Run STAAD.cmd'))) 'no launcher of its own: it is on the menu'

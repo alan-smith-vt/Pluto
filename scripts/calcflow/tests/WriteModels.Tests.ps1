@@ -74,7 +74,7 @@ Test 'a model is either written or left as it was: one that is there is set asid
     Assert-Equal "$($r.Ok)|$(Test-Path -LiteralPath $new)" 'False|False'
 }
 
-Test 'which macro: the one named on the Templates tab, else the one macro the workbook''s buttons call; several, or none, is said with what to do' {
+Test 'which macro: the one named on the Setup Templates tab, else the one macro the workbook''s buttons call; several, or none, is said with what to do' {
     Assert-Equal ((@("'My Book.xlsm'!Module1.WriteModel", 'WriteModel', '[0]!WriteModel', ' Book.xlsm!Sheet1.Go ') | ForEach-Object { Get-CfMacroName $_ }) -join ' | ') 'Module1.WriteModel | WriteModel | WriteModel | Sheet1.Go'
     # a made-up workbook: sheets with shapes (a macro assigned, or none) and command buttons
     function New-Sheet([string]$Name, [object[]]$Shapes, [object[]]$Buttons) {
@@ -87,13 +87,13 @@ Test 'which macro: the one named on the Templates tab, else the one macro the wo
     $p = Select-CfModelMacro -Workbook $one
     Assert-Equal "$($p.Name)|$($p.Sheet)|$($p.Why)" "WriteModel|STAAD Model|the button 'Button 3' on sheet 'STAAD Model'"
     $two = [pscustomobject]@{ Name = 'Plate.xlsm'; Worksheets = @((New-Sheet 'Data' @((& $shape 'Button 1' 'ClearInputs')) @()), (New-Sheet 'STAAD Model' @((& $shape 'Button 3' 'WriteModel')) @([pscustomobject]@{ Name = 'CommandButton1'; progID = 'Forms.CommandButton.1' }))) }
-    Assert-Throws { Select-CfModelMacro -Workbook $two } "^3 macros are on buttons of Plate\.xlsm: ClearInputs, STAADModel\.CommandButton1_Click, WriteModel\. Give the one that writes the model as 'Model macro' on the Templates tab\.$"
+    Assert-Throws { Select-CfModelMacro -Workbook $two } "^3 macros are on buttons of Plate\.xlsm: ClearInputs, STAADModel\.CommandButton1_Click, WriteModel\. Give the one that writes the model as 'Model macro' on the Setup Templates tab\.$"
     $p = Select-CfModelMacro -Workbook $two -Macro 'WriteModel'
-    Assert-Equal "$($p.Name)|$($p.Sheet)|$($p.Why)" "WriteModel|STAAD Model|'Model macro' on the Templates tab"
+    Assert-Equal "$($p.Name)|$($p.Sheet)|$($p.Why)" "WriteModel|STAAD Model|'Model macro' on the Setup Templates tab"
     $p = Select-CfModelMacro -Workbook $two -Macro 'Module9.NotOnAButton'
     Assert-Equal "$($p.Name)|$($p.Sheet)" 'Module9.NotOnAButton|' 'a macro no button calls is run as named, on the sheet the workbook opens on'
     $none = [pscustomobject]@{ Name = 'Plain.xlsx'; Worksheets = @((New-Sheet 'Data' @() @())) }
-    Assert-Throws { Select-CfModelMacro -Workbook $none } "^no button with a macro was found in Plain\.xlsx: give the macro's name as 'Model macro' on the Templates tab$"
+    Assert-Throws { Select-CfModelMacro -Workbook $none } "^no button with a macro was found in Plain\.xlsx: give the macro's name as 'Model macro' on the Setup Templates tab$"
 }
 
 # ---- through the command line: a one-sheet template of a table of forces, marked as making a model
@@ -122,21 +122,21 @@ $at = { param($o, $like) $i = 0; foreach ($l in $o) { if ($l -like $like) { retu
 $modelRows = { @([CalcFlow.Xlsx]::Read(@(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/reports') -Filter 'Design_Summary_*.xlsx' | Sort-Object LastWriteTime)[-1].FullName).TableRows('tblSummaryModels')) }
 $ok = New-FakeWriter 'writer-ok' 'ok'
 
-Test 'the Start tab has Write models, Manual to start with; the Templates tab has Model macro, and what is typed there reaches the model' {
+Test 'the Start tab has Write models, Manual to start with; the Setup Templates tab has Model macro, and what is typed there reaches the model' {
     $o = Invoke-CfCli new -Out $proj -Anl $anl -Templates $lib
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings($wb)['Write models']) 'Manual'
     $b = [CalcFlow.Xlsx]::Read($wb)
-    $mm = Get-Col $b 'Templates' 'Model macro' 2
-    $heads = @(0..40 | ForEach-Object { $b.Sheet('Templates').Text(1, $_).Trim() })
+    $mm = Get-Col $b 'Setup Templates' 'Model macro' 2
+    $heads = @(0..40 | ForEach-Object { $b.Sheet('Setup Templates').Text(1, $_).Trim() })
     Assert-Equal ([Array]::IndexOf($heads, 'Model macro')) ([Array]::IndexOf($heads, 'Makes a model') + 1) 'beside Makes a model'
-    Set-Cells @(@('Connection Lib', 'A3', 'BP-1'), @('Connection Lib', 'B3', $t), @('Connection Lib', 'A4', 'BP-2'), @('Connection Lib', 'B4', $t), @('Model Config', 'H4', 'BP-1'), @('Model Config', 'H5', 'BP-2'),
-        @($t, 'A6', 'BP-1'), @($t, 'A7', 'BP-2'), @('Templates', ((Get-Col $b 'Templates' 'Makes a model' 2) + '3'), 'Y'), @('Templates', ($mm + '3'), 'Module1.WriteModel'))
+    Set-Cells @(@('1 Connections', 'A3', 'BP-1'), @('1 Connections', 'B3', $t), @('1 Connections', 'A4', 'BP-2'), @('1 Connections', 'B4', $t), @('2 Beam ends', 'H4', 'BP-1'), @('2 Beam ends', 'H5', 'BP-2'),
+        @($t, 'A6', 'BP-1'), @($t, 'A7', 'BP-2'), @('Setup Templates', ((Get-Col $b 'Setup Templates' 'Makes a model' 2) + '3'), 'Y'), @('Setup Templates', ($mm + '3'), 'Module1.WriteModel'))
     $o = Invoke-CfCli refresh -Workbook $wb
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     $b = [CalcFlow.Xlsx]::Read($wb)
-    $heads = @(0..40 | ForEach-Object { $b.Sheet('Templates').Text(1, $_).Trim() })
-    Assert-Equal $b.Sheet('Templates').Text(2, [Array]::IndexOf($heads, 'Model macro')) 'Module1.WriteModel' 'a refresh keeps it'
+    $heads = @(0..40 | ForEach-Object { $b.Sheet('Setup Templates').Text(1, $_).Trim() })
+    Assert-Equal $b.Sheet('Setup Templates').Text(2, [Array]::IndexOf($heads, 'Model macro')) 'Module1.WriteModel' 'a refresh keeps it'
     Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings($wb)['Write models']) 'Manual'
     Assert-Equal ([CalcFlow.XlsxCheck]::Tables($wb) + [CalcFlow.XlsxCheck]::Validations($wb)).Count 0
     $o = Invoke-CfCli check -Workbook $wb

@@ -37,6 +37,14 @@ their machine. The aim: a tool that is easy to learn, where a new user sees what
 - **The tool deletes nothing:** old launchers stay and keep working, and backup copies are moved out of sight, not
   pruned.
 - **A group that is opened closes again at the next refresh,** which writes the workbook anew.
+- **The tabs' new names:** `1 Connections`, `2 Beam ends`, `3 Load cases`, `Setup Templates`, `Setup Results`,
+  `Setup Sign maps`. The engineer chose plain words in the order of the work, and that template tabs keep their
+  ID; the words themselves are the builder's.
+- **What waited for a refresh looks as "still needed" does** (orange): Run all refreshes by itself, so a fifth look
+  for it would say nothing a user acts on differently.
+- **A key column that is typed is yellow** (a connection's name), like every cell that is the engineer's to fill.
+- **The refresh step is called Refresh** in the workbook's notes and messages; "Refresh config" was the name of a
+  launcher that is no longer written.
 
 ## How it is built
 

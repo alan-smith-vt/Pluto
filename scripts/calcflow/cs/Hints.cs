@@ -83,7 +83,7 @@ namespace CalcFlow
             return true;
         }
 
-        const string Tool = " Written by the tool: a change here is not read, and the next Refresh config writes it again.";
+        const string Tool = " Written by the tool: a change here is not read, and the next Refresh writes it again.";
 
         static Dictionary<string, string> D(params string[] kv)
         {
@@ -101,25 +101,25 @@ namespace CalcFlow
                 "Node J", "The joint at the member's end (end J)." + Tool,
                 "Section", "The section as the model names it." + Tool,
                 "Shape", "The family of the section (W, HSS, L ...)." + Tool,
-                "Connection I", "Pick the connection at end I: a mark from the Connection Lib tab. Blank = no connection calc at this end.",
-                "Connection J", "Pick the connection at end J: a mark from the Connection Lib tab. Blank = no connection calc at this end.",
+                "Connection I", "Pick the connection at end I: a mark from the 1 Connections tab. Blank = no connection calc at this end.",
+                "Connection J", "Pick the connection at end J: a mark from the 1 Connections tab. Blank = no connection calc at this end.",
                 "Frames into I", "The number of the member that end I connects to (its support). A first guess by the tool: correct it where it is wrong. Blank = it connects to no member, as at a base plate.",
                 "Frames into J", "The number of the member that end J connects to (its support). A first guess by the tool: correct it where it is wrong. Blank = it connects to no member, as at a base plate.",
-                "Comment", "Your own note on this beam. Kept by Refresh config. The calcs do not use it.") },
+                "Comment", "Your own note on this beam. Kept by Refresh. The calcs do not use it.") },
             { "tblConnectionLib", D(
-                "Connection", "A name of your own for one connection design, such as WELD-B1. A mark is one template and one row of values on that template's tab. Model Config picks its marks from this column.",
-                "Template", "Pick the calc template this mark uses: a row of the Templates tab. Then give the mark its row on the tab of that name.",
+                "Connection", "A name of your own for one connection design, such as WELD-B1. A mark is one template and one row of values on that template's tab. 2 Beam ends picks its marks from this column.",
+                "Template", "Pick the calc template this mark uses: a row of the Setup Templates tab. Then give the mark its row on the tab of that name.",
                 "Description", "What the connection is, in your own words. For the reader: the calcs do not use it.") },
             { "tblConfigTemplates", D(
                 "Template", "The template's name, which is also the name of its tab: its ID and its short name." + Tool,
                 "ID", "The template's number in this workbook. It never changes, so a template can be renamed." + Tool,
-                "Short name", "A name of your own for this template, shown after its ID. Edit it, then run Refresh config: the tab and every row that names the template are renamed. An ID and name take 31 characters at most.",
+                "Short name", "A name of your own for this template, shown after its ID. Edit it, then run Refresh: the tab and every row that names the template are renamed. An ID and name take 31 characters at most.",
                 "File", "The template workbook, under the Templates folder set on the Start tab." + Tool,
                 "Sheet", "The sheet of that workbook this calc is named for. The tab may hold inputs of its other sheets too: see the Template Sheets tab." + Tool,
                 "Sha256", "The file's fingerprint when it was learned. Check says when the file has changed since." + Tool,
                 "Loads", "Envelope: the largest and smallest of each force, each with what acts with it. All cases: every load case in use. Largest of each force: one row with the largest of each (not at one time), for a table of one governing row a beam end.",
-                "Basis", "LRFD or ASD when the template takes only one: it then gets only the load cases of that Basis on the Load Cases tab. Blank = every case in use.",
-                "Sign map", "Which member-end force each force of the template is: the name of a row of the Sign Maps tab. IDENTITY = the member end's forces as they are.",
+                "Basis", "LRFD or ASD when the template takes only one: it then gets only the load cases of that Basis on the 3 Load cases tab. Blank = every case in use.",
+                "Sign map", "Which member-end force each force of the template is: the name of a row of the Setup Sign maps tab. IDENTITY = the member end's forces as they are.",
                 "Forces", "Member end forces: of the beam end the mark sits at. Support reaction: the reaction at that beam end's joint, for an anchorage where more than the column lands on the base.",
                 "Makes a model", "Y for a template whose macro writes a model (a STAAD plate model) from its filled-in copy: all its load rows are then kept in one copy, and it needs no result to read back. Blank for an ordinary calc.",
                 "Model macro", "For a template that makes a model, with Write models = Automatic on Start: the macro that writes the model, as its button calls it (WriteModel, or Module1.WriteModel). Blank = the one macro on the workbook's buttons; the run lists them if several.",
@@ -128,10 +128,10 @@ namespace CalcFlow
                 "Max rows", "How many rows the load table holds. More rows than this are calculated in several fills of the template.",
                 "Force unit", "The unit of the forces in the load table, such as kip or kN. Where the template's tab shows the table's columns, it is the Unit row there that counts.",
                 "Moment unit", "The unit of the moments in the load table, such as kip-in or kN-m. Where the template's tab shows the table's columns, it is the Unit row there that counts.",
-                "Input cells", "Only when the inputs found are not the ones wanted: the cells to fill, such as B5:B12, F5 or Anchors = table B37:D44. Start with the word also to add to the ones found. Then run Refresh config.",
-                "Left out cells", "Cells of the template with the input fill that are not inputs (a line of instructions), such as B3 or Notes!C7. Delete a column from the template's tab and Refresh config lists its cell here. Clear a cell from the list to bring its column back.",
-                "Result cells", "Only when the results found are not the ones wanted: the cells to read back, such as H98:H107 or DCR = F44. Then run Refresh config.",
-                "Notes", "Your own note on this template. Kept by Refresh config.",
+                "Input cells", "Only when the inputs found are not the ones wanted: the cells to fill, such as B5:B12, F5 or Anchors = table B37:D44. Start with the word also to add to the ones found. Then run Refresh.",
+                "Left out cells", "Cells of the template with the input fill that are not inputs (a line of instructions), such as B3 or Notes!C7. Delete a column from the template's tab and Refresh lists its cell here. Clear a cell from the list to bring its column back.",
+                "Result cells", "Only when the results found are not the ones wanted: the cells to read back, such as H98:H107 or DCR = F44. Then run Refresh.",
+                "Notes", "Your own note on this template. Kept by Refresh.",
                 "Beam ends tab", "The tab where the values this template takes per beam end are typed (the columns in square brackets of its load table). Blank = it has none." + Tool) },
             { "tblTemplateSheets", D(
                 "*", "What became of this sheet of a template workbook: the inputs and results found on it, and the tab that holds its inputs." + Tool,
@@ -143,9 +143,9 @@ namespace CalcFlow
                 "Full path to paste", "The model's full path, worked out from where this workbook is: copy it into the file name box of the macro's save window." + Tool,
                 "Folder", "The folder the models are saved in, beside the filled-in copies. Run calcs makes it." + Tool) },
             { "tblTemplateCells", D(
-                "*", "Where each column of a template's tab goes in the template workbook. The tool writes this tab and reads it back: leave it as it is. To change the cells, use Input cells on the Templates tab.") },
+                "*", "Where each column of a template's tab goes in the template workbook. The tool writes this tab and reads it back: leave it as it is. To change the cells, use Input cells on the Setup Templates tab.") },
             { "tblConfigOutputs", D(
-                "Template", "The template the result belongs to. For a result you add by hand: the template's name as on the Templates tab.",
+                "Template", "The template the result belongs to. For a result you add by hand: the template's name as on the Setup Templates tab.",
                 "Use", "Y = read this result back after every calc. Blank or N = not read.",
                 "Check", "The column of the summary this result goes in. Results with the same Check count as one check: the largest governs.",
                 "Kind", "dcr: a ratio, judged against the DCR limit. status: OK or NG as text. health: a flag that must equal Expect, else the calc is invalid. value: reported as it is.",
@@ -157,7 +157,7 @@ namespace CalcFlow
                 "Label cell", "The cell that holds the result's label. The tool checks the label before it reads the result, so a cell that moved is caught. Blank = not checked.",
                 "Label", "The label expected in Label cell.") },
             { "tblSignMaps", D(
-                "Frame", "A name of your own for this map: the Sign map column of the Templates tab picks it. IDENTITY always exists and needs no row.",
+                "Frame", "A name of your own for this map: the Sign map column of the Setup Templates tab picks it. IDENTITY always exists and needs no row.",
                 "Fx", "Which member-end force is the template's Fx: +Fx, -Fy, +Fz ... End axes: x along the member away from the joint, y the member's local y, z = x cross y.",
                 "Fy", "Which member-end force is the template's Fy: +Fx, -Fy, +Fz ... End axes: x along the member away from the joint, y the member's local y, z = x cross y.",
                 "Fz", "Which member-end force is the template's Fz: +Fx, -Fy, +Fz ... End axes: x along the member away from the joint, y the member's local y, z = x cross y.",

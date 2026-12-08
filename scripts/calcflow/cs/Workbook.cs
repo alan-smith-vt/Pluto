@@ -43,7 +43,7 @@ namespace CalcFlow
         public const string RunStaadSetting = "Run STAAD", StaadProgramSetting = "STAAD program", StaadOptionsSetting = "STAAD options";
         // the models written by hand (the template's macro, run by the engineer), or by the tool running that macro
         public const string WriteModelsSetting = "Write models";
-        // whether a project's workbook shows the tabs a template is set up on (Templates, Outputs, Sign Maps)
+        // whether a project's workbook shows the tabs a template is set up on (Templates, Outputs, Setup Sign maps)
         public const string SetupTabsSetting = "Set-up tabs";
         // every step that is due, in order (cs/Flow.cs): from the frame workbook the model is kept in, when one is named
         public const string AllLauncher = "Run all.cmd";
@@ -59,7 +59,7 @@ namespace CalcFlow
         public const string SetupLauncher = "Setup.cmd";
 
         // the workbook and its launchers in dir; script: the full path of CalcFlow.ps1. pkg (the model read from the
-        // .anl) fills Model Config and Load Cases, harvest (the templates learned) the schedule tabs; either may be
+        // .anl) fills 2 Beam ends and 3 Load cases, harvest (the templates learned) the schedule tabs; either may be
         // null. Returns the files written.
         public static string[] WriteNew(string dir, string script, AnalysisPackage pkg, HarvestResult harvest, string templatesDir)
         {
@@ -105,11 +105,11 @@ namespace CalcFlow
             Directory.CreateDirectory(dir);
             string wb = Path.Combine(dir, FileName);
             if (File.Exists(wb)) throw new Exception(wb + " exists: the workbook is yours once written and is never overwritten.");
-            XWorkbook old = Xlsx.Read(master, 2048);
+            XWorkbook old = ProjectBook.Open(master, 2048);
             Dictionary<string, string> settings = Settings(master);
             if (!string.IsNullOrEmpty(frameWorkbook))
             {
-                if (!settings.ContainsKey(FrameSetting)) throw new Exception("the master (" + master + ") has no '" + FrameSetting + "' setting on its Start tab: it was made before Run all. Run its Refresh config once, then set the project up again.");
+                if (!settings.ContainsKey(FrameSetting)) throw new Exception("the master (" + master + ") has no '" + FrameSetting + "' setting on its Start tab: it was made before Run all. Run its Refresh once, then set the project up again.");
                 settings[FrameSetting] = frameWorkbook;
             }
             string tdir;
@@ -132,7 +132,7 @@ namespace CalcFlow
         }
 
         // The master made from a project's workbook: everything set up in it that does not depend on a model (the
-        // Templates and Outputs tabs, the marks and their inputs, the sign maps, the settings), without the project's
+        // Setup Templates and Setup Results tabs, the marks and their inputs, the sign maps, the settings), without the project's
         // model (ProjectBook.Sheets, withoutModel) and with no frame workbook or .anl named. The project's workbook is
         // read as it was last saved and is not changed. harvest: the templates as they are now (null: the template tabs
         // as the project has them). notes: what is left behind, and what a refresh would say.
@@ -141,7 +141,7 @@ namespace CalcFlow
             Directory.CreateDirectory(dir);
             string wb = Path.Combine(dir, FileName);
             if (File.Exists(wb)) throw new Exception(wb + " exists: the master is yours once written and is never overwritten.");
-            XWorkbook old = Xlsx.Read(source, 2048);
+            XWorkbook old = ProjectBook.Open(source, 2048);
             Dictionary<string, string> settings = Settings(source);
             settings[FrameSetting] = "";
             settings[AnlSetting] = "";
@@ -206,7 +206,7 @@ namespace CalcFlow
             return settings != null && ((settings.TryGetValue(FrameSetting, out v) && (v ?? "").Trim().Length > 0) || (settings.TryGetValue(AnlSetting, out v) && (v ?? "").Trim().Length > 0));
         }
 
-        // The saved workbook written again around the model (pkg, may be null: Model Config and Load Cases stay as
+        // The saved workbook written again around the model (pkg, may be null: 2 Beam ends and 3 Load cases stay as
         // they are) and the templates (harvest, may be null: the template tabs stay as they are). Everything filled in
         // is carried over; the workbook as it was is kept beside it. Refused while Excel has it open.
         public static RefreshResult Refresh(string workbook, string script, AnalysisPackage pkg, HarvestResult harvest, string templatesDir)
@@ -215,7 +215,7 @@ namespace CalcFlow
             if (SharedFile.IsLocked(workbook)) throw new Exception(Path.GetFileName(workbook) + " is open in Excel: save and close it, then refresh.");
             var res = new RefreshResult();
             res.Workbook = workbook;
-            XWorkbook old = Xlsx.Read(workbook, 2048);
+            XWorkbook old = ProjectBook.Open(workbook, 2048);
             Dictionary<string, string> settings = Settings(workbook);
             List<XOutSheet> tabs = ProjectBook.Sheets(pkg, harvest, old, templatesDir ?? "", res.Notes, false, pkg != null || IsProject(settings), SetupShown(settings), ManualModels(settings));
             Progress.End("tabs");
@@ -353,7 +353,7 @@ namespace CalcFlow
             s.Add(new XCell("", state), new XCell("Give each force its unit", cellB), new XCell("the template tabs (their Unit row)", cellB), new XCell("", cellB));
             int stepBottom = s.Rows.Count;
             Palette.Highlight(s, "A" + stepTop + ":A" + stepBottom, "ok", Palette.Good);
-            Palette.Highlight(s, "A" + stepTop + ":A" + stepBottom, "to do", Palette.Caution);
+            Palette.Highlight(s, "A" + stepTop + ":A" + stepBottom, "to do", Palette.Need);          // the look of a cell that is still needed
             s.Add();
             s.Add("", new XCell(new XFormula("HYPERLINK(\"#" + q(ProjectBook.HelpTab) + "A1\",\"What each tab is for: the Help tab\")", "What each tab is for: the Help tab"), link));
 
@@ -372,8 +372,8 @@ namespace CalcFlow
             setting(TemplatesSetting, saved(TemplatesSetting, ""), "The folder that holds the calc template workbooks.");
             Palette.When(s, "B" + s.Rows.Count, "B" + s.Rows.Count + "=\"\"", Palette.Need);      // no template tab can be made without it
             setting(LimitSetting, saved(LimitSetting, "1.0"), "A DCR above this is flagged in the summary.");
-            setting(FillSetting, saved(FillSetting, ""), "Leave blank when the cells to fill in are yellow in your templates. Else the fill colour that marks them, six hex digits (several: with commas), as CalcFlow.ps1 map lists them on its Fills tab. Then run Refresh config.");
-            setting(SetupTabsSetting, saved(SetupTabsSetting, "Shown"), "The tabs a template is set up on once: Templates, Outputs, Sign Maps. Hidden: in the workbook but not shown, as in a project made from a master. Shown: for a workbook that is set up in itself. Takes effect at the next Refresh config.");
+            setting(FillSetting, saved(FillSetting, ""), "Leave blank when the cells to fill in are yellow in your templates. Else the fill colour that marks them, six hex digits (several: with commas), as CalcFlow.ps1 map lists them on its Fills tab. Then run Refresh.");
+            setting(SetupTabsSetting, saved(SetupTabsSetting, "Shown"), "The tabs a template is set up on once: Setup Templates, Setup Results, Setup Sign maps. Hidden: in the workbook but not shown, as in a project made from a master. Shown: for a workbook that is set up in itself. Takes effect at the next Refresh.");
             XValidation setup = s.Validations.First(x => x.Sqref == "B" + s.Rows.Count);
             setup.List = "\"Shown,Hidden\""; setup.Strict = true;
             setting(WriteModelsSetting, saved(WriteModelsSetting, "Manual"), "For a template that makes a STAAD model. Manual: you open each filled-in copy and run its macro. Automatic: Run calcs does it, in an Excel of its own that you will see: it runs the template's macro on the copy, types the model's place into the macro's Save As window and presses OK on its message. The template is not changed. A window it does not know is not answered: that model is left for you, with a log beside the calc records (calcflow\\data\\models). Needs Excel.");
@@ -409,7 +409,7 @@ namespace CalcFlow
             s.Add();
             s.Add(new XCell("Force units", title), new XCell("tab by tab: each column that takes a force of the model needs its Unit (click the + to open)", Palette.Note()));
             int utop = s.Rows.Count;
-            s.Add(new XCell("", body), new XCell("Checked as you type, for every template a connection uses: each column that takes a force of the model (Source Fx to Mz) needs its Unit, and so does a load table on the Templates tab. The forces are converted from the model's units to the unit you give.", Palette.Note()));
+            s.Add(new XCell("", body), new XCell("Checked as you type, for every template a connection uses: each column that takes a force of the model (Source Fx to Mz) needs its Unit, and so does a load table on the Setup Templates tab. The forces are converted from the model's units to the unit you give.", Palette.Note()));
             int ctop = s.Rows.Count;
             s.Add(new XCell("Units", Palette.Header(ColumnKind.Tool)), new XCell("Template tab", Palette.Header(ColumnKind.Key)), new XCell("Says", Palette.Header(ColumnKind.Tool)), new XCell("Missing", Palette.Header(ColumnKind.Tool)));
             var center = new XStyle(); center.HAlign = "center"; center.Bold = true; center.Border = true;
@@ -418,7 +418,7 @@ namespace CalcFlow
                 int r = s.Rows.Count + 1;
                 string tab = c.Tab.Replace("\"", "\"\"");
                 const string ok = "every force it takes has its unit", unused = "no connection uses this template yet",
-                    fix = " force unit(s) missing: fill the Unit row of the tab, or the Force unit and Moment unit of its row on the Templates tab";
+                    fix = " force unit(s) missing: fill the Unit row of the tab, or the Force unit and Moment unit of its row on the Setup Templates tab";
                 s.Add(new XCell(new XFormula("IF(COUNTIF('" + ProjectBook.ConnectionLib + "'!$B$3:$B$2000,\"" + tab + "\")=0,\"Not used\",IF(D" + r + "=0,\"OK\",\"Fix\"))", !c.Used ? "Not used" : c.Missing == 0 ? "OK" : "Fix"), center),
                     new XCell(new XFormula("HYPERLINK(\"#'" + tab.Replace("'", "''") + "'!A1\",\"" + tab + "\")", c.Tab), link),
                     new XCell(new XFormula("IF(A" + r + "=\"Not used\",\"" + unused + "\",IF(D" + r + "=0,\"" + ok + "\",D" + r + "&\"" + fix + "\"))", !c.Used ? unused : c.Missing == 0 ? ok : c.Missing + fix), body),
@@ -447,6 +447,7 @@ namespace CalcFlow
             }
             s.Width(0, 17); s.Width(1, 64); s.Width(2, 36); s.Width(3, 46);
             s.Landscape = true; s.FitToWidth = true;
+            Palette.OneHeader(s);
             return s;
         }
 

@@ -88,14 +88,14 @@ Test 'master writes a workbook with no model, its launchers, and Setup.cmd with 
     Assert-True (Test-Path -LiteralPath (Join-Path $central 'Setup.cmd'))
 }
 
-Test 'a master kept current: Refresh config on a workbook with no model keeps what is set up in it' {
+Test 'a master kept current: Refresh on a workbook with no model keeps what is set up in it' {
     # a mark and its inputs, set up in the master once for every project
-    Set-Cells $master @(@('Connection Lib', 'A3', 'TC-1'), @('Connection Lib', 'B3', 'T001 Tie-Check'), @('T001 Tie-Check', 'A6', 'TC-1'), @('T001 Tie-Check', 'B6', 45))
+    Set-Cells $master @(@('1 Connections', 'A3', 'TC-1'), @('1 Connections', 'B3', 'T001 Tie-Check'), @('T001 Tie-Check', 'A6', 'TC-1'), @('T001 Tie-Check', 'B6', 45))
     $o = Invoke-CfCli refresh -Workbook $master -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
-    Assert-Equal (& $said $o 'No model has been read yet*Model Config and Load Cases stay as they are.') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'No model has been read yet*2 Beam ends and 3 Load cases stay as they are.') 1 ($o -join "`n")
     $b = [CalcFlow.Xlsx]::Read($master)
-    Assert-Equal "$($b.Sheet('Connection Lib').Text(2, 0))|$($b.Sheet('Connection Lib').Text(2, 1))|$($b.Sheet('T001 Tie-Check').Text(5, 0))|$($b.Sheet('T001 Tie-Check').Text(5, 1))" 'TC-1|T001 Tie-Check|TC-1|45'
+    Assert-Equal "$($b.Sheet('1 Connections').Text(2, 0))|$($b.Sheet('1 Connections').Text(2, 1))|$($b.Sheet('T001 Tie-Check').Text(5, 0))|$($b.Sheet('T001 Tie-Check').Text(5, 1))" 'TC-1|T001 Tie-Check|TC-1|45'
     Assert-Equal ([CalcFlow.XlsxCheck]::Tables($master) + [CalcFlow.XlsxCheck]::Validations($master)).Count 0
 }
 
@@ -127,7 +127,7 @@ Test 'Setup in a folder with the project''s STAAD model: the frame workbook is w
     $set = [CalcFlow.EngineerWorkbook]::Settings($wb)
     Assert-Equal "$($set['Frame workbook'])|$($set['Templates folder'])" "Pipe Rack.xlsx|$lib"
     $b = [CalcFlow.Xlsx]::Read($wb)
-    Assert-Equal "$($b.Sheet('Connection Lib').Text(2, 0))|$($b.Sheet('T001 Tie-Check').Text(5, 1))" 'TC-1|45' 'the master''s marks and their inputs are in the project'
+    Assert-Equal "$($b.Sheet('1 Connections').Text(2, 0))|$($b.Sheet('T001 Tie-Check').Text(5, 1))" 'TC-1|45' 'the master''s marks and their inputs are in the project'
     Assert-Equal ([CalcFlow.XlsxCheck]::Tables($wb) + [CalcFlow.XlsxCheck]::Validations($wb)).Count 0
     Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings($master)['Frame workbook']) '' 'the master is not changed'
     Assert-Equal (& $said $o 'next     1. Open Pipe Rack.xlsx and finish the model there*') 1 ($o -join "`n")
@@ -180,7 +180,7 @@ Test 'the menu, what CalcFlow.cmd runs: a project lists Run all, Refresh, Check,
     Assert-Equal (& $said $o '  2  Refresh the workbook*') 2 ($o -join "`n")
     Assert-Equal (& $said $o '  a workbook with no model (a master)*') 2 ($o -join "`n")
     Assert-Equal (& $said $o 'menu     Refresh the workbook: ended without an error.') 1 ($o -join "`n")
-    Assert-Equal "$([CalcFlow.Xlsx]::Read($master).Sheet('Connection Lib').Text(2, 0))" 'TC-1' 'what is set up in the master is kept'
+    Assert-Equal "$([CalcFlow.Xlsx]::Read($master).Sheet('1 Connections').Text(2, 0))" 'TC-1' 'what is set up in the master is kept'
 }
 
 Test 'after a change in the frame workbook the model is written over only on a yes, every time: with no one to ask nothing is written; on a yes the model as it was is kept as a dated copy, once' {
@@ -270,11 +270,11 @@ Test 'a project from the master keeps its marks through its first model: Run all
     $o = Invoke-CfCli all -Workbook $wb -NoOpen -StaadProgram $engine
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-Equal (& $said $o 'all      the STAAD model: writing rack.std from rack.xlsx (it is not written yet)') 1 ($o -join "`n")
-    Assert-Equal (& $said $o 'all      the workbook: Refresh config (* thing(s) changed since it was set up)') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      the workbook: Refresh (* thing(s) changed since it was set up)') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'all      waits for you: no beam end has a connection yet.') 1 ($o -join "`n")
     $b = [CalcFlow.Xlsx]::Read($wb)
-    Assert-True (@($b.TableRows('tblModelConfig') | Where-Object { $_['Beam ID'] }).Count -gt 0) 'Model Config has the model''s beams now'
-    Assert-Equal "$($b.Sheet('Connection Lib').Text(2, 0))|$($b.Sheet('T001 Tie-Check').Text(5, 0))|$($b.Sheet('T001 Tie-Check').Text(5, 1))" 'TC-1|TC-1|45' 'the marks set up in the master are still there'
+    Assert-True (@($b.TableRows('tblModelConfig') | Where-Object { $_['Beam ID'] }).Count -gt 0) '2 Beam ends has the model''s beams now'
+    Assert-Equal "$($b.Sheet('1 Connections').Text(2, 0))|$($b.Sheet('T001 Tie-Check').Text(5, 0))|$($b.Sheet('T001 Tie-Check').Text(5, 1))" 'TC-1|TC-1|45' 'the marks set up in the master are still there'
     Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings($wb)['Frame workbook']) 'rack.xlsx'
     Copy-Item -LiteralPath $wb -Destination (Join-Path $dir 'CalcFlow with its first model.xlsx') -Force
 }
@@ -301,7 +301,7 @@ Test 'with no master, Setup makes the workbook from the templates folder; in the
     Assert-Equal (& $said $o 'written  *CalcFlow.xlsx: made from the templates folder (no master was given), with "Frame workbook" = frame.xlsx') 1 ($o -join "`n")
     $set = [CalcFlow.EngineerWorkbook]::Settings((Join-Path $proj 'CalcFlow.xlsx'))
     Assert-Equal "$($set['Frame workbook'])|$($set['Templates folder'])" "frame.xlsx|$lib"
-    Assert-Equal ([CalcFlow.Xlsx]::Read((Join-Path $proj 'CalcFlow.xlsx')).Sheet('Connection Lib').Text(2, 0)) '' 'no master: no marks'
+    Assert-Equal ([CalcFlow.Xlsx]::Read((Join-Path $proj 'CalcFlow.xlsx')).Sheet('1 Connections').Text(2, 0)) '' 'no master: no marks'
     $o = Invoke-CfCli setup -Out $central -Master $master -Templates $lib
     Assert-Equal $LASTEXITCODE 2 ($o -join "`n")
     Assert-Equal (& $said $o 'This is the master''s own folder: copy Setup.cmd into a project''s folder and run it there.') 1 ($o -join "`n")
@@ -315,23 +315,23 @@ Test 'with no master, Setup makes the workbook from the templates folder; in the
 }
 
 Test 'a master made from a project''s workbook has everything set up in it and nothing of its model; a project from it gets no connection from the other project''s beams' {
-    # the project of the test above, with a connection chosen at a beam end and a choice on Load Cases
+    # the project of the test above, with a connection chosen at a beam end and a choice on 3 Load cases
     $from = Join-Path $tmp 'proj-b/CalcFlow.xlsx'
     $b = [CalcFlow.Xlsx]::Read($from)
-    Set-Cells $from @(@('Model Config', 'H3', 'TC-1'), @('Model Config', 'H4', 'TC-1'), @('Load Cases', ((Get-Col $b 'Load Cases' 'Basis' 2) + '3'), 'LRFD'))
+    Set-Cells $from @(@('2 Beam ends', 'H3', 'TC-1'), @('2 Beam ends', 'H4', 'TC-1'), @('3 Load cases', ((Get-Col $b '3 Load cases' 'Basis' 2) + '3'), 'LRFD'))
     Assert-Equal ([CalcFlow.ProjectBook]::MarkedEnds($from)) 2
     $was = [CalcFlow.SharedFile]::Sha256($from)
     $central2 = Join-Path $tmp 'central-2'
     $o = Invoke-CfCli master -Out $central2 -From $from
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
-    Assert-Equal (& $said $o '`[note `] * beam(s) of the project''s model are left behind (2 beam end(s) had a connection): Model Config is filled from each project''s own model') 1 ($o -join "`n")
-    Assert-Equal (& $said $o '`[note `] * load case(s) of the project''s model are left behind: Load Cases is filled from each project''s own model') 1 ($o -join "`n")
+    Assert-Equal (& $said $o '`[note `] * beam(s) of the project''s model are left behind (2 beam end(s) had a connection): 2 Beam ends is filled from each project''s own model') 1 ($o -join "`n")
+    Assert-Equal (& $said $o '`[note `] * load case(s) of the project''s model are left behind: 3 Load cases is filled from each project''s own model') 1 ($o -join "`n")
     Assert-Equal ([CalcFlow.SharedFile]::Sha256($from)) $was 'the project''s workbook is not changed'
     $m2 = Join-Path $central2 'CalcFlow.xlsx'
     $mb = [CalcFlow.Xlsx]::Read($m2)
     Assert-Equal @($mb.TableRows('tblModelConfig') | Where-Object { $_['Beam ID'] }).Count 0 'no beam of the project'
     Assert-Equal @($mb.TableRows('tblConfigCases') | Where-Object { $_['LC'] }).Count 0 'no load case of the project'
-    Assert-Equal "$($mb.Sheet('Connection Lib').Text(2, 0))|$($mb.Sheet('Connection Lib').Text(2, 1))|$($mb.Sheet('T001 Tie-Check').Text(5, 0))|$($mb.Sheet('T001 Tie-Check').Text(5, 1))" 'TC-1|T001 Tie-Check|TC-1|45' 'the marks and their inputs'
+    Assert-Equal "$($mb.Sheet('1 Connections').Text(2, 0))|$($mb.Sheet('1 Connections').Text(2, 1))|$($mb.Sheet('T001 Tie-Check').Text(5, 0))|$($mb.Sheet('T001 Tie-Check').Text(5, 1))" 'TC-1|T001 Tie-Check|TC-1|45' 'the marks and their inputs'
     $set = [CalcFlow.EngineerWorkbook]::Settings($m2)
     Assert-Equal "$($set['Frame workbook'])|$($set['Anl file'])|$($set['Templates folder'])" "||$lib" 'no model is named; the templates folder is the project''s'
     Assert-Equal ([CalcFlow.ProjectBook]::MarkedEnds($m2)) 0
@@ -350,7 +350,7 @@ Test 'a master made from a project''s workbook has everything set up in it and n
     Assert-Equal (& $said $o 'all      waits for you: no beam end has a connection yet.') 1 ($o -join "`n")
     $pb = [CalcFlow.Xlsx]::Read((Join-Path $proj 'CalcFlow.xlsx'))
     Assert-True (@($pb.TableRows('tblModelConfig') | Where-Object { $_['Beam ID'] }).Count -gt 0) 'the new model''s beams'
-    Assert-Equal "$([CalcFlow.ProjectBook]::MarkedEnds((Join-Path $proj 'CalcFlow.xlsx')))|$($pb.Sheet('Connection Lib').Text(2, 0))" '0|TC-1' 'the mark is there to choose, and is on no beam'
+    Assert-Equal "$([CalcFlow.ProjectBook]::MarkedEnds((Join-Path $proj 'CalcFlow.xlsx')))|$($pb.Sheet('1 Connections').Text(2, 0))" '0|TC-1' 'the mark is there to choose, and is on no beam'
     # a master that is there is not written over from a project's workbook
     $o = Invoke-CfCli master -Out $central2 -From $from
     Assert-Equal $LASTEXITCODE 2 ($o -join "`n")
@@ -452,7 +452,7 @@ Test 'a master lists a template''s inputs as any workbook does: typed here, or p
     Assert-True ($ends -ne $null) 'the tab of beam ends is there, with its column and no row yet'
     Assert-Equal @($b.TableRows('tblEnds1')).Count 0
     # the mark and what is typed per mark, set up in the master
-    Set-Cells $m3 @(@('Connection Lib', 'A3', 'AB-1'), @('Connection Lib', 'B3', $t), @($t, 'A6', 'AB-1'), @($t, ((Get-Col $b $t 'Grade' 5) + '6'), 'A572'))
+    Set-Cells $m3 @(@('1 Connections', 'A3', 'AB-1'), @('1 Connections', 'B3', $t), @($t, 'A6', 'AB-1'), @($t, ((Get-Col $b $t 'Grade' 5) + '6'), 'A572'))
 }
 
 Test 'Setup writes the project''s workbook from the master: tab for tab and cell for cell the master''s, drop-downs and cell notes included, with its template tabs hidden from the start; the master shows them all' {
@@ -473,8 +473,8 @@ Test 'Setup writes the project''s workbook from the master: tab for tab and cell
     Copy-Item -LiteralPath $m3 -Destination (Join-Path $dir 'CalcFlow master with a mark.xlsx') -Force
     $m = [CalcFlow.Xlsx]::Read($m3, 300); $p = [CalcFlow.Xlsx]::Read($wb, 300)
     Assert-Equal (@($p.Sheets | ForEach-Object { $_.Name }) -join ' | ') (@($m.Sheets | ForEach-Object { $_.Name }) -join ' | ') 'the same tabs, in the same order'
-    Assert-Equal (@($m.Sheets | Where-Object { $_.Hidden } | ForEach-Object { $_.Name }) -join ' | ') 'Model Config | Load Cases | Template Sheets | Template Cells' 'the master shows its set-up tabs and every template tab; the model''s tabs and the tool''s own are hidden'
-    Assert-Equal (@($p.Sheets | Where-Object { $_.Hidden } | ForEach-Object { $_.Name }) -join ' | ') "Templates | Outputs | Sign Maps | $t | $t ends | Template Sheets | Template Cells" 'the project holds the set-up tabs, the unused template''s tabs and the tool''s own hidden'
+    Assert-Equal (@($m.Sheets | Where-Object { $_.Hidden } | ForEach-Object { $_.Name }) -join ' | ') '2 Beam ends | 3 Load cases | Template Sheets | Template Cells' 'the master shows its set-up tabs and every template tab; the model''s tabs and the tool''s own are hidden'
+    Assert-Equal (@($p.Sheets | Where-Object { $_.Hidden } | ForEach-Object { $_.Name }) -join ' | ') "Setup Templates | Setup Results | Setup Sign maps | $t | $t ends | Template Sheets | Template Cells" 'the project holds the set-up tabs, the unused template''s tabs and the tool''s own hidden'
     foreach ($s in $m.Sheets) {
         if ($s.Name -eq 'Start') { continue }
         Assert-Equal (Get-TabText $p $s.Name) (Get-TabText $m $s.Name) "the cells of $($s.Name)"
@@ -503,10 +503,10 @@ Test 'a project from that master runs to the end: the mark and its value come wi
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-Equal (& $said $o 'all      waits for you: no beam end has a connection yet.') 1 ($o -join "`n")
     $b = [CalcFlow.Xlsx]::Read($wb)
-    Assert-Equal "$($b.Sheet('Connection Lib').Text(2, 0))|$($b.Sheet($t).Text(5, 0))|$($b.Sheet($t).Text(5, [Array]::IndexOf(@(0..9 | ForEach-Object { $b.Sheet($t).Text(4, $_) }), 'Grade')))" 'AB-1|AB-1|A572' 'the master''s mark and its value'
+    Assert-Equal "$($b.Sheet('1 Connections').Text(2, 0))|$($b.Sheet($t).Text(5, 0))|$($b.Sheet($t).Text(5, [Array]::IndexOf(@(0..9 | ForEach-Object { $b.Sheet($t).Text(4, $_) }), 'Grade')))" 'AB-1|AB-1|A572' 'the master''s mark and its value'
     # the mark chosen at two beam ends
-    Set-Cells $wb @(@('Model Config', 'H4', 'AB-1'), @('Model Config', 'I7', 'AB-1'))
-    # Run all lists the two beam ends itself (no Refresh config by hand), and waits once for their rows
+    Set-Cells $wb @(@('2 Beam ends', 'H4', 'AB-1'), @('2 Beam ends', 'I7', 'AB-1'))
+    # Run all lists the two beam ends itself (no Refresh by hand), and waits once for their rows
     $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen -StaadProgram $engine
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     $b = [CalcFlow.Xlsx]::Read($wb)
@@ -514,7 +514,7 @@ Test 'a project from that master runs to the end: the mark and its value come wi
     Assert-Equal (& $said $o "*$t ends: 2 beam end(s) that call a connection of this template have no row yet: 2 I, 5 J") 1 ($o -join "`n")
     Assert-Equal (& $said $o "all      waits for you: tab '$t ends' now lists 2 beam end(s) with nothing typed yet in Stiffened?.") 1 ($o -join "`n")
     Assert-Equal (& $said $o 'all      the calcs:*') 0 'no calc is run before the rows could be filled in'
-    Assert-Equal (& $said $o '*run Refresh config*') 0 ($o -join "`n")
+    Assert-Equal (& $said $o '*run Refresh*') 0 ($o -join "`n")
     # run again with the rows left as they are: it goes on, and says what a blank does
     $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen -StaadProgram $engine
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
