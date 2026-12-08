@@ -39,40 +39,61 @@ public sealed class FrameWorkbookResult
     }
 }
 
-// the launchers of a frame workbook (Build-Frame.ps1)
+// the launcher of a frame workbook (Build-Frame.ps1): one file, "<name>.cmd" beside the workbook, which opens the
+// runner's menu (-Menu: the .std, STAAD's run, the .s2k, SAP2000, the viewer files, the 3D viewer). Until 2026-12-08
+// there were five, one per step ("<name> - preview.cmd", "- s2k.cmd", "- open in SAP.cmd", "- std.cmd",
+// "- run STAAD.cmd"): they are no longer written, and the ones in a folder are left where they are.
+// A host project with a menu of its own (Build-Frame.ps1 -MenuLauncher <file>) gets no launcher: the Start sheet's
+// link opens the host's file.
 public sealed class FrameWorkbookRun : WbRun
 {
-    public string PreviewCmd { get { return Name + " - preview.cmd"; } }
-    public string S2kCmd { get { return Name + " - s2k.cmd"; } }
-    public string OpenCmd { get { return Name + " - open in SAP.cmd"; } }
-    public string StdCmd { get { return Name + " - std.cmd"; } }
-    public string RunStaadCmd { get { return Name + " - run STAAD.cmd"; } }
+    public string HostMenu;         // a host project's menu file, as the Start sheet links to it; null = the workbook's own
 
-    public static FrameWorkbookRun For(string xlsxPath, string repoRoot, string sourcePath)
+    public bool OwnMenu { get { return string.IsNullOrEmpty(HostMenu); } }
+    public string MenuCmd { get { return OwnMenu ? Name + ".cmd" : HostMenu; } }
+
+    public static FrameWorkbookRun For(string xlsxPath, string repoRoot, string sourcePath) { return For(xlsxPath, repoRoot, sourcePath, null); }
+
+    public static FrameWorkbookRun For(string xlsxPath, string repoRoot, string sourcePath, string hostMenu)
     {
         var r = new FrameWorkbookRun();
         r.Place(xlsxPath, repoRoot, Path.Combine("scripts", "frame", "Build-Frame.ps1"), sourcePath, ".s2k");
+        r.HostMenu = string.IsNullOrEmpty(hostMenu) ? null : hostMenu;
         return r;
     }
 
+    // the menu's launcher: the runner with -Menu, in a window that closes at Quit and stays when the runner ends in
+    // an error before its menu (a repo that moved, a workbook renamed)
+    public string MenuText()
+    {
+        var sb = new StringBuilder();
+        sb.Append("@echo off\n");
+        sb.Append("rem Pluto: the menu of " + Echo(Name) + ".xlsx, the workbook beside this file (STAAD, SAP2000, the 3D viewer).\n");
+        sb.Append("rem Written by Build-Frame.ps1 with the workbook (-Xlsx, -NewWorkbook, -Refresh or -Launchers writes it again).\n");
+        sb.Append("title Pluto - " + Echo(Name) + "\n");
+        sb.Append("\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -ExecutionPolicy Bypass -File \"" + Bat(Script) +
+                  "\" -In \"%~dp0" + Bat(Name) + ".xlsx\" -Out \"%~dp0" + Bat(Out) + "\" -Menu\n");
+        sb.Append("if not %errorlevel%==0 pause\n");
+        return sb.ToString();
+    }
+
+    // a file of the menu's name that this runner did not write (no "rem Pluto:" line): never written over
+    public bool ForeignMenu()
+    {
+        if (!OwnMenu) return false;
+        string p = Path.Combine(Folder, MenuCmd);
+        if (!File.Exists(p)) return false;
+        try { return File.ReadAllText(p, Encoding.Default).IndexOf("rem Pluto:", StringComparison.OrdinalIgnoreCase) < 0; }
+        catch (IOException) { return true; }
+        catch (UnauthorizedAccessException) { return true; }
+    }
+
+    // the menu's launcher beside the workbook; returns the files written: none for a host project's menu, or where a
+    // file of that name is not this runner's
     public List<string> WriteLaunchers()
     {
         var done = new List<string>();
-        done.Add(WriteLauncher(PreviewCmd, LauncherText("Build-Frame.ps1", "the live viewer preview", "live preview",
-            new[] { "Every save of " + Echo(Name) + ".xlsx rebuilds " + Echo(Out) + ".bin and " + Echo(Out) + ".features.json beside it.",
-                    "Open them in Pluto's viewer (Choose files..., both together) and tick Auto-reload. Close this window to stop." }, "-Preview -Watch", new string[0])));
-        done.Add(WriteLauncher(S2kCmd, LauncherText("Build-Frame.ps1", "the SAP2000 .s2k", "write the .s2k",
-            new[] { "Writing " + Echo(Out) + ".s2k (and the viewer preview) from " + Echo(Name) + ".xlsx ..." }, "-S2k -Preview",
-            new[] { "In SAP2000: File, Import, SAP2000 .s2k, then " + Echo(Out) + ".s2k" })));
-        done.Add(WriteLauncher(OpenCmd, LauncherText("Build-Frame.ps1", "the model opened in SAP2000", "open in SAP",
-            new[] { "Writing " + Echo(Out) + ".s2k from " + Echo(Name) + ".xlsx and importing it in a SAP2000 of its own (stamped for its version, saved as " + Echo(Out) + ".sdb) ..." },
-            "-S2k -Preview -Open", new string[0])));
-        done.Add(WriteLauncher(StdCmd, LauncherText("Build-Frame.ps1", "the STAAD.Pro .std", "write the .std",
-            new[] { "Writing " + Echo(Out) + ".std for STAAD.Pro from " + Echo(Name) + ".xlsx (what STAAD cannot hold exactly is refused, each item named) ..." }, "-Std",
-            new[] { "In STAAD.Pro: File, Open, " + Echo(Out) + ".std" })));
-        done.Add(WriteLauncher(RunStaadCmd, LauncherText("Build-Frame.ps1", "STAAD.Pro's analysis of the model", "run STAAD",
-            new[] { "Writing " + Echo(Out) + ".std from " + Echo(Name) + ".xlsx and running STAAD.Pro's analysis on it (STAAD's own window shows the run and closes at its end) ..." },
-            "-Std -RunStaad", new string[0])));
+        if (OwnMenu && !ForeignMenu()) done.Add(WriteLauncher(MenuCmd, MenuText()));
         return done;
     }
 }
@@ -966,7 +987,7 @@ public static class FrameWorkbook
                 "1   Edit the white cells. A dropdown offers the allowed values; selecting a cell shows a hint; the red corner on a header holds its note.",
                 "2   Red cells will stop the build; amber ones are worth a look. The checks below count them as you type.",
                 "3   Frames take a release preset (Releases sheet), a section (Sections) and optional Kind / Line; loads name their frames by label, range (C1:C9), group:, line:, kind:, section: or all.",
-                "4   Save, then build: the links under Build it from here, or Build-Frame.ps1 -In <this>.xlsx -Preview (the viewer), -S2k (SAP2000) or -Std (STAAD.Pro). -Watch rebuilds on every save.",
+                "4   Save, then build: the menu under Build it from here, or Build-Frame.ps1 -In <this>.xlsx -View (the 3D viewer), -S2k (SAP2000) or -Std (STAAD.Pro). -Preview -Watch rebuilds the viewer files on every save.",
                 "5   Keep the Id column. It ties each row to the model this workbook was written from; leave it blank on a new row.",
             },
             CheckNote = "A check counts cells or rows. Red counts stop the build; amber ones (joints nothing uses, copied Ids) may be fine.",
@@ -1039,23 +1060,18 @@ public static class FrameWorkbook
 
     static int RunBlock(XlsxBookSheet s, WbTheme t, int r, FrameWorkbookRun run)
     {
-        var links = new List<WbLink>
-        {
-            new WbLink(WbRun.Lit(run.PreviewCmd), "\u25B6  Live preview",
-                       "Runs \"" + run.PreviewCmd + "\" beside this workbook: every save (Ctrl+S) rebuilds " + run.Out + ".bin and " + run.Out +
-                       ".features.json for Pluto's viewer (tick Auto-reload there). Close its window to stop."),
-            new WbLink(WbRun.Lit(run.S2kCmd), "\u25B6  Write the .s2k",
-                       "Runs \"" + run.S2kCmd + "\": " + run.Out + ".s2k for SAP2000 (File, Import, SAP2000 .s2k) and the preview with it."),
-            new WbLink(WbRun.Lit(run.OpenCmd), "\u25B6  Open in SAP2000",
-                       "Runs \"" + run.OpenCmd + "\": writes " + run.Out + ".s2k, then imports it in a SAP2000 of its own, stamped for its version, and saves " + run.Out + ".sdb. Its report compares SAP's joint, frame and link counts with the model's."),
-            new WbLink(WbRun.Lit(run.StdCmd), "\u25B6  Write the STAAD .std",
-                       "Runs \"" + run.StdCmd + "\": " + run.Out + ".std for STAAD.Pro (File, Open), Y up. What STAAD cannot hold exactly (nonlinear links, partly rigid end zones ...) is refused, each item named in its window."),
-            new WbLink(WbRun.Lit(run.RunStaadCmd), "\u25B6  Run STAAD",
-                       "Runs \"" + run.RunStaadCmd + "\": writes " + run.Out + ".std, then runs STAAD.Pro's analysis on it and waits (STAAD's own window shows the run and closes at its end). Its report says how the run ended: STAAD's errors and warnings, read from " + run.Out + ".anl."),
-        };
+        // one link: the workbook's own menu ("<name>.cmd", Build-Frame.ps1 -Menu), or a host project's (-MenuLauncher)
+        var links = new List<WbLink>();
+        if (run.OwnMenu)
+            links.Add(new WbLink(WbRun.Lit(run.MenuCmd), "\u25B6  Open the menu",
+                                 "Runs \"" + run.MenuCmd + "\" beside this workbook, a numbered menu: write " + run.Out + ".std for STAAD.Pro (and run STAAD), write " + run.Out +
+                                 ".s2k (and open SAP2000), write the viewer files (and open the 3D viewer). Each step shows its report and comes back to the menu."));
+        else
+            links.Add(new WbLink(WbRun.Lit(run.MenuCmd), "\u25B6  Open the menu",
+                                 "Runs \"" + run.MenuCmd + "\", the project's own menu, which has this model's steps. The commands below build it without the menu."));
         if (run.Viewer != null)
             links.Add(new WbLink(WbRun.Lit(run.Viewer), "Open Pluto's viewer", "Then Choose files... and pick " + run.Out + ".bin and " + run.Out + ".features.json together (Chrome or Edge)."));
-        links.Add(new WbLink(run.FolderFormula(), "Open this folder", "The workbook, the five launchers and what they write."));
+        links.Add(new WbLink(run.FolderFormula(), "Open this folder", run.OwnMenu ? "The workbook, its menu and what the menu writes." : "The workbook and what its steps write."));
         var commands = new List<WbCommand>
         {
             new WbCommand("Preview command", run.CommandFormula("-Preview -Watch"), null),
@@ -1063,7 +1079,7 @@ public static class FrameWorkbook
             new WbCommand("Open in SAP command", run.CommandFormula("-S2k -Preview -Open"), null),
             new WbCommand(".std command", run.CommandFormula("-Std"), null),
             new WbCommand("Run STAAD command", run.CommandFormula("-Std -RunStaad"), null),
-            new WbCommand("Refresh command", run.RefreshFormula(),
+            new WbCommand("Refresh command", run.OwnMenu ? run.RefreshFormula() : run.RefreshFormula("-MenuLauncher \"" + run.HostMenu.Replace("\"", "") + "\""),
                           "Brings this workbook to the newest Pluto's layout, over itself, edits kept; the previous file stays beside it as .xlsx.bak. Close the workbook first: Excel holds it while it is open."),
             new WbCommand("Name check", NameCheck(run.Name + ".xlsx"),
                           "Saved under another name (Save As), the links and commands above still build the workbook they were written for. Run the Refresh command on this file to point them here."),
