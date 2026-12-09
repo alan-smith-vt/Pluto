@@ -103,6 +103,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 >   - A label that is the force's own name (`Fx (kip)`) is taken as before, with nothing to confirm.
 >   - A refresh keeps the cell as it is, confirmed or not. A workbook made before this keeps its `Typed here`.
 > - **Text where the template's cell holds a number** (`half inch`, `0,625`) is said by Check with the connection and the column. A blank keeps the template's value and `(blank)` empties the cell, as before.
+>   - **An input that takes text as well:** type `text` in its column's Unit row (the `+` above the headings opens the row). Check then takes a word or a number there; the word is written into the template's cell as typed. Set in the master, it comes to a project with the set-up. Chosen by the engineer on 2026-12-09, when the check stopped such an input of a real template: until then there was no way to say so.
 > - **A connection with no template** is said once, where it is named.
 > - **One calc that cannot start does not hold up the others.** When the plan finds a calc it cannot make (its template's file gone, a result's cell that moved), Run all runs the ones that are ready, writes the summary with that beam end as Blocked and why, and ends as `DONE IN PART` with the fix. Put right, the next Run all takes only the calc that waited. Check on its own stops and runs nothing.
 >   - A mistake in the workbook itself (Check's own list) still stops every calc: each is listed in the one stop.
@@ -158,6 +159,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **Not opened in Excel.** LibreOffice calculates the counts as the tests expect.
 > - Tests: `tests/TemplateTabs.Tests.ps1` (the counts, calculated by LibreOffice, for a project with known gaps; a master's steps).
 > - **A step that cannot start yet shows a dash** (2026-12-09), with what it waits for in Now: "once a connection is named", "once the model is read". `ok` and `to do` are for steps that can be done. The step for the connections' rows says that Run all brings up the template tabs in use.
+> - **The count of connections with nothing typed read `#VALUE!` in Excel** on the engineer's master (2026-12-09), and the step and its Now cell with it. The formula held `TRANSPOSE` inside a plain formula: LibreOffice, which the tests calculate with, works that out; Excel before 365 does so only in an array formula. The ones it multiplies by are now written out (`{1;1;1}`), and the cell is an array formula of its own (`XFormula.Array`). **A formula that LibreOffice takes is not thereby one Excel takes:** a test holds that no formula of Start uses `TRANSPOSE`.
 
 > [!info]- The engineer's workbook and its launcher
 > **Since 2026-12-08 the one launcher is `CalcFlow.cmd`, a menu (the section above).** What follows is how the launchers were first built.

@@ -107,6 +107,12 @@ Each is built, tested and pushed on its own.
 > - **`ProjectBook.Sheets` is 738 lines, from 960:** the tab of connections, the tab of beam ends, the load cases and the retiring of a template are methods of their own, and its four positional switches are one `SheetsOptions`. The loop over the templates, most of what is left, was not divided: its parts share too much to lift out without a way to run it under Excel.
 > - **No behaviour changed:** the suite is the same tests, and passes.
 
+> [!info]- The first try on the engineer's machine (2026-12-09)
+> The engineer's master, made with the tool from before the redesign, came through its refresh well. Two things did not:
+> - **`#VALUE!` on Start** for "Give each connection its row of values": a formula with `TRANSPOSE` that only LibreOffice works out when it is not an array formula. Corrected ("The Start tab is a checklist" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]]).
+> - **Round 2's check stopped a real input** that takes text though its template value is a number. There was no way to say so. Asked, the engineer chose a switch for the input over a rule that lets words through: **`text` in the column's Unit row.** Not chosen: stopping only on text that reads as a mistyped number; both; never stopping.
+>   - `text` was one of the tool's units already, so nothing downstream changes: the value is written as typed.
+
 > [!info]- Seen while building, not changed
 > - **The dated summary is still what the other tools of the run read** (the plate models' rows, the tests): the latest is a second write of the same sheets.
 > - **A retired calc's copy is moved, not deleted.** Nothing clears `No longer used`; it is the engineer's to empty.

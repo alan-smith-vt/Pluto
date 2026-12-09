@@ -294,8 +294,10 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   the process that checked; one Excel for 200 workbooks (**never run with Excel**). Left: Run all still starts a
   process a step.
   Round 6 is built: dead code out, `New-Master.cmd`, `CalcFlow.ps1` divided into three files (`Console.ps1`,
-  `Steps.ps1`), `ProjectBook.Sheets` shorter with a `SheetsOptions`. **None of the six rounds has run in Excel
-  or under Windows PowerShell 5.1.**
+  `Steps.ps1`), `ProjectBook.Sheets` shorter with a `SheetsOptions`. The user refreshed their real master with
+  it the same day: a `#VALUE!` on Start (a `TRANSPOSE` only LibreOffice works out) is fixed, and an input that
+  takes text where its template value is a number is marked with `text` in its Unit row. **The rest of the six
+  rounds has not run in Excel; a formula the tests calculate in LibreOffice is not proven for Excel.**
   **Not seen in Excel.**
 - **The plate models written by the tool (2026-12-07, increment 3):** with `Write models` = Automatic on Start, the
   run writes each model that waits by running its template's own macro on the mark's filled-in copy, in an Excel
