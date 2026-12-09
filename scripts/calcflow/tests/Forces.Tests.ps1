@@ -107,7 +107,7 @@ Test 'Support reaction: the calc takes the reaction at its joint, in the axes of
     Assert-Near $own[0] 9.5 1e-9
 }
 
-Test 'Member end forces (the default) is unchanged: the same mark takes the column end' {
+Test 'Member end forces (the default) is unchanged: the same connection takes the column end' {
     $ends = Join-Path $proj 'CalcFlow-ends.xlsx'
     Save-Cells $filled $ends @(, @('Setup Templates', "$fcol$prow", 'Member end forces'))
     $o = Invoke-CfCli check -Workbook $ends

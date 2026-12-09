@@ -283,6 +283,8 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   Round 2 is built: a Source read from a column's label (`Fx ?`, `Fy or Fz ?`) waits to be confirmed and Check
   stops on it; Check says text typed where the template holds a number; the calcs that are ready run when the
   plan cannot make another (`DONE IN PART`, exit code 1); a connection with no template is said once.
+  Round 3 is built: a Start step that cannot start shows a dash; `Node I` and `Node J` are shown; the texts say
+  "connection", not "mark" (stored words such as `Mark` in `Load table columns` are kept).
   **Not seen in Excel.**
 - **The plate models written by the tool (2026-12-07, increment 3):** with `Write models` = Automatic on Start, the
   run writes each model that waits by running its template's own macro on the mark's filled-in copy, in an Excel

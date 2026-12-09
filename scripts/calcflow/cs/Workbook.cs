@@ -337,6 +337,9 @@ namespace CalcFlow
             return sb.ToString();
         }
 
+        // what a step of the Start tab shows while it cannot start yet
+        public const string NotYet = "-";
+
         // settings: the values of tblStart to write (a new workbook: the templates folder; a refresh: what was saved).
         // checks: the template tabs whose force units the tab watches
         // The Start tab: a checklist. One link opens the menu (CalcFlow.cmd); under it a row a step, each with where it
@@ -388,28 +391,34 @@ namespace CalcFlow
             string noRow = cnt.NoRow.Count == 0 ? "0" : "SUM($H$1:$H$" + cnt.NoRow.Count + ")";
             string emptyEnds = cnt.EmptyEnds.Count == 0 ? "0" : "SUM($I$1:$I$" + cnt.EmptyEnds.Count + ")";
             // (the units table further down: its Missing column, summed over the tabs a connection uses)
+            // A step that cannot start yet shows a dash, not "ok" (2026-12-09: with nothing named, "every connection has
+            // its row" read as done). can: what the step waits for ("" nothing); wait: what Now says meanwhile.
             var stepRows = new List<object[]>();      // done?, step, where, now
-            Action<string, string, XCell, string, string> stepRow = (done, what, at, now, nowText) =>
-                stepRows.Add(new object[] { new XCell(new XFormula("IF(" + done + ",\"ok\",\"to do\")", "to do"), state), new XCell(what, cellB), at, new XCell(new XFormula(now, nowText), cellB) });
+            Action<string, string, string, string, XCell, string, string> stepRow = (can, wait, done, what, at, now, nowText) =>
+                stepRows.Add(new object[] {
+                    new XCell(new XFormula(can.Length == 0 ? "IF(" + done + ",\"ok\",\"to do\")" : "IF(" + can + ",IF(" + done + ",\"ok\",\"to do\"),\"" + NotYet + "\")", can.Length == 0 ? "to do" : NotYet), state),
+                    new XCell(what, cellB), at,
+                    new XCell(new XFormula(can.Length == 0 ? now : "IF(" + can + "," + now + ",\"" + wait + "\")", can.Length == 0 ? nowText : wait), cellB) });
             if (project)
-                stepRow(cnt.Beams + ">0", "The model is read", new XCell("Run all does it", cellB),
+                stepRow("", "", cnt.Beams + ">0", "The model is read", new XCell("Run all does it", cellB),
                     "IF(" + cnt.Beams + "=0,\"not read yet: Run all\"," + cnt.Beams + "&\" beams, \"&" + cnt.Cases + "&\" load cases\")", "not read yet: Run all");
-            stepRow(cnt.Connections + ">0", "Name your connections, and the template each uses", where(ProjectBook.ConnectionLib),
+            stepRow("", "", cnt.Connections + ">0", "Name your connections, and the template each uses", where(ProjectBook.ConnectionLib),
                 cnt.Connections + "&\" connection(s)\"", "0 connection(s)");
-            stepRow(noRow + "=0", "Give each connection its row of values on its template's tab", new XCell("the template tabs", cellB),
+            stepRow(cnt.Connections + ">0", "once a connection is named", noRow + "=0", "Give each connection its row of values on its template's tab",
+                new XCell(project ? "the template tabs (Run all brings up the ones in use)" : "the template tabs", cellB),
                 "IF(" + noRow + "=0,\"every connection has its row\"," + noRow + "&\" connection(s) still to fill in\")", "every connection has its row");
             XOutSheet setupTab = (tabs ?? new List<XOutSheet>()).FirstOrDefault(x => x.Name == ProjectBook.TemplatesTab);
             if (setupTab != null && !setupTab.Hidden)
-                stepRow("COUNTA(" + q(ProjectBook.TemplatesTab) + "$A$3:$A$2000)>0", "Set up each template once: how it takes its loads, the results to report", where(ProjectBook.TemplatesTab),
+                stepRow("", "", "COUNTA(" + q(ProjectBook.TemplatesTab) + "$A$3:$A$2000)>0", "Set up each template once: how it takes its loads, the results to report", where(ProjectBook.TemplatesTab),
                     "COUNTA(" + q(ProjectBook.TemplatesTab) + "$A$3:$A$2000)&\" template(s)\"", "0 template(s)");
             if (project)
             {
-                stepRow(cnt.Ends + ">0", "Choose a connection at each beam end that needs a calc", where(ProjectBook.ModelConfig),
+                stepRow("AND(" + cnt.Beams + ">0," + cnt.Connections + ">0)", "once the model is read and a connection is named", cnt.Ends + ">0", "Choose a connection at each beam end that needs a calc", where(ProjectBook.ModelConfig),
                     cnt.Ends + "&\" beam end(s) with a connection\"", "0 beam end(s) with a connection");
                 if (cnt.EmptyEnds.Count > 0)
-                    stepRow(emptyEnds + "=0", "Fill in what differs from one beam end to the next", new XCell("the tabs named '... ends'", cellB),
+                    stepRow(cnt.Ends + ">0", "once a beam end has a connection", emptyEnds + "=0", "Fill in what differs from one beam end to the next", new XCell("the tabs named '... ends'", cellB),
                         "IF(" + emptyEnds + "=0,\"nothing empty\"," + emptyEnds + "&\" cell(s) empty\")", "nothing empty");
-                stepRow(cnt.CasesUsed + ">0", "Mark the load cases that count (Use = Y)", where(ProjectBook.LoadCases),
+                stepRow(cnt.Cases + ">0", "once the model is read", cnt.CasesUsed + ">0", "Mark the load cases that count (Use = Y)", where(ProjectBook.LoadCases),
                     cnt.CasesUsed + "&\" of \"&" + cnt.Cases + "&\" in use\"", "0 of 0 in use");
             }
             s.Add(new XCell("", head), new XCell("Your steps", head), new XCell("Where", head), new XCell("Now", head));
@@ -503,8 +512,11 @@ namespace CalcFlow
             s.GroupRows(utop, s.Rows.Count - 1, !(checks ?? new List<ProjectBook.UnitCheck>()).Any(c => c.Used && c.Missing > 0));
             // the units step, now that the table has its rows: what is missing on the tabs a connection uses
             string missing = checks == null || checks.Count == 0 ? "0" : "SUMIF($A$" + (ctop + 2) + ":$A$" + cbottom + ",\"Fix\",$D$" + (ctop + 2) + ":$D$" + cbottom + ")";
-            s.Rows[unitsStep][0] = new XCell(new XFormula("IF(" + missing + "=0,\"ok\",\"to do\")", "ok"), state);
-            s.Rows[unitsStep][3] = new XCell(new XFormula("IF(" + missing + "=0,\"none missing\"," + missing + "&\" unit(s) missing\")", "none missing"), cellB);
+            // (a dash while no connection uses a template: there is no unit to give yet)
+            string inUse = checks == null || checks.Count == 0 ? "0" : "COUNTIF($A$" + (ctop + 2) + ":$A$" + cbottom + ",\"OK\")+COUNTIF($A$" + (ctop + 2) + ":$A$" + cbottom + ",\"Fix\")";
+            bool any = (checks ?? new List<ProjectBook.UnitCheck>()).Any(c => c.Used);
+            s.Rows[unitsStep][0] = new XCell(new XFormula("IF(" + inUse + "=0,\"" + NotYet + "\",IF(" + missing + "=0,\"ok\",\"to do\"))", any ? "ok" : NotYet), state);
+            s.Rows[unitsStep][3] = new XCell(new XFormula("IF(" + inUse + "=0,\"once a connection uses a template\",IF(" + missing + "=0,\"none missing\"," + missing + "&\" unit(s) missing\"))", any ? "none missing" : "once a connection uses a template"), cellB);
             // the helper cells of the counts, in the two hidden columns
             for (int k = 0; k < Math.Max(cnt.NoRow.Count, cnt.EmptyEnds.Count); k++)
             {

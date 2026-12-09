@@ -166,7 +166,7 @@ Test 'Automatic: the models that wait are written from their filled-in copies af
     Assert-Equal (& $said $o 'models   2 model(s): 2 written, 0 not') 1 ($o -join "`n")
     foreach ($mark in 'BP-1', 'BP-2') {
         $text = [IO.File]::ReadAllText((Join-Path $models "${t}_$mark.std"))
-        Assert-Match $text "written from $([regex]::Escape("${t}_$mark"))\.xlsx" 'the writer was given the mark''s own filled-in copy and the model''s own place'
+        Assert-Match $text "written from $([regex]::Escape("${t}_$mark"))\.xlsx" 'the writer was given the connection''s own filled-in copy and the model''s own place'
         $log = [IO.File]::ReadAllText((Join-Path $logs "${t}_$mark.macro.log"))
         Assert-True ($log.Contains("${t}_$mark.std") -and $log.TrimEnd().EndsWith('written')) $log
     }

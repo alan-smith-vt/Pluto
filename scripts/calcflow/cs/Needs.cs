@@ -159,7 +159,7 @@ namespace CalcFlow
             new[] { Palette.PaleYellow, "FF000000", "Yours", "A cell you fill in." },
             new[] { Palette.Need[0], Palette.Need[1], "Still needed", "Needed because of what is chosen elsewhere: a connection with no template or no row on its template's tab, a force with no unit, a value left blank, a template in use with no result to read back. Or it waits for a refresh, which Run all does: a connection whose template has no tab yet." },
             new[] { Palette.Muted[0], Palette.Muted[1], "Filled for you", "Nothing to type here: a column whose Source is the model's or the template's own, or a cell the tool writes." },
-            new[] { Palette.Bad[0], Palette.Bad[1], "Does not fit", "A mark that is not on 1 Connections or belongs to another template, the same mark twice, a template that is not on the Setup Templates tab." }
+            new[] { Palette.Bad[0], Palette.Bad[1], "Does not fit", "A connection that is not on 1 Connections or belongs to another template, the same connection twice, a template that is not on the Setup Templates tab." }
         };
     }
 }

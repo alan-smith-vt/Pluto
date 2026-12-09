@@ -85,7 +85,7 @@ Test 'a note beside every cell to fill says what it is and what is expected: on 
     # a column with a drop-down carries its note on the drop-down; one drop-down over both ends became one an end
     $ci = & $note '2 Beam ends' 'H3:H*'
     Assert-Equal "$($ci.PromptTitle)|$($ci.List)" "Connection I|'1 Connections'!`$A`$3:`$A`$2000"
-    Assert-Match $ci.Prompt '^Pick the connection at end I: a mark from the 1 Connections tab'
+    Assert-Match $ci.Prompt '^Pick the connection at end I: a name from the 1 Connections tab'
     Assert-Match (& $note '2 Beam ends' 'I3:I*').Prompt 'at end J'
     Assert-Match (& $note '2 Beam ends' 'A2').Prompt "^The member's number in the STAAD model\. Written by the tool"
     Assert-Match (& $note 'Setup Templates' 'F3:F*').Prompt '^Member end forces: .* Support reaction: '
@@ -99,10 +99,10 @@ Test 'a note beside every cell to fill says what it is and what is expected: on 
     # a schedule tab: the three rows above the headings, the mark, and each input with its template cell and value
     Assert-Match (& $note $weld 'B2:*').Prompt "^Where this column's value comes from"
     Assert-Match (& $note $weld 'B3:*').Prompt 'needs one, such as kip'
-    Assert-Match (& $note $weld 'A6:*').Prompt '^A mark from the 1 Connections tab whose Template is this tab'
+    Assert-Match (& $note $weld 'A6:*').Prompt '^A name from the 1 Connections tab whose Template is this tab'
     $leg = @($tabs[$weld].Validations | Where-Object { $_.PromptTitle -eq 'wleg (in.)' })
     Assert-Equal (@($leg | ForEach-Object { $_.Sqref }) -join ' ') 'D5 D6:D2000' 'its heading and its cells'
-    Assert-Equal $leg[1].Prompt "Template cell B6. The mark's value for this input, used when Source (row 2) is Typed here. Blank = the template's own value (0.25). (blank) = empty the cell."
+    Assert-Equal $leg[1].Prompt "Template cell B6. The connection's value for this input, used when Source (row 2) is Typed here. Blank = the template's own value (0.25). (blank) = empty the cell."
     $aci = @($tabs[$plate].Validations | Where-Object { $_.PromptTitle -eq 'ACI: +x' })[1]
     Assert-Match $aci.Prompt "^Template cell 'ACI'!C310\. "
     foreach ($s in $tabs.Values) {
@@ -183,7 +183,7 @@ Save-Cells $wbPath $filled $cells.ToArray()
 Test 'check: the tabs become the library text and a register, and every connection calc is ready' {
     $o = Invoke-CfCli check -Workbook $filled
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
-    Assert-True (@($o | Where-Object { $_ -like 'read *3 connection marks on * templates, 3 beam ends with a connection*' }).Count -eq 1) ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like 'read *3 connections on * templates, 3 beam ends with a connection*' }).Count -eq 1) ($o -join "`n")
     Assert-True (@($o | Where-Object { $_ -like 'check *3 of 3 connection calcs are ready: 0 error(s)*' }).Count -eq 1) ($o -join "`n")
     $text = Join-Path $proj 'calcflow/generated/library/text'
     $in = [CalcFlow.Csv]::ReadTable((Join-Path $text 'inputs.csv'))
@@ -204,7 +204,7 @@ Test 'check: the tabs become the library text and a register, and every connecti
     Assert-Equal @($plan | Where-Object { $_['Calc'] -eq 'J2-M2A' -and $_['Cell'] -eq 'F5' }).Count 0 'FEXX is left at the template value'
 }
 
-Test 'check says what to fix, by tab: a mark with no row, a force with no unit, a mark that does not exist, a renamed heading' {
+Test 'check says what to fix, by tab: a connection with no row, a force with no unit, a connection that does not exist, a renamed heading' {
     $b2 = [CalcFlow.Xlsx]::Read($filled)
     # named patched-*: the heading is renamed in its cell only (the test's stand-in for typing in Excel, which would
     # rename the table's column too), so the checks of every written workbook leave this file out
@@ -225,7 +225,7 @@ Test 'check says what to fix, by tab: a mark with no row, a force with no unit, 
     Assert-Match $all '4 thing\(s\) to fix in the workbook'
 }
 
-Test 'calcs: check, then LibreOffice fills and calculates each mark; two marks on one template give their own DCRs' {
+Test 'calcs: check, then LibreOffice fills and calculates each connection; two connections on one template give their own DCRs' {
     if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
     $o = Invoke-CfCli calcs -Workbook $filled -Engine libreoffice
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
@@ -288,7 +288,7 @@ Save-Cells (Join-Path $proj2 'CalcFlow.xlsx') $filled2 @(
     @('Setup Results', "G$orow", 'DCR'), @('Setup Results', "H$orow", 'Calc'), @('Setup Results', "I$orow", 'J2')
 )
 
-Test 'a mark on a load-table template is one calc: its table lists only the beam ends that call it, each with its own cases' {
+Test 'a connection on a load-table template is one calc: its table lists only the beam ends that call it, each with its own cases' {
     $o = Invoke-CfCli check -Workbook $filled2
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-True (@($o | Where-Object { $_ -like 'check *2 of 2 connection calcs are ready: 0 error(s)*' }).Count -eq 1) ($o -join "`n")
@@ -305,7 +305,7 @@ Test 'a mark on a load-table template is one calc: its table lists only the beam
     Assert-Equal "$($fx['Cell'])|$($fx['Unit'])|$($fx['PerCase'])|$($fx['GuardCell'])|$($fx['GuardText'])" 'D2|kip|Y|D1|Fx (kip)'
 }
 
-Test 'calcs on a load table: each row gets its DCR, the unused rows are cleared, each mark keeps its own copy and capacity' {
+Test 'calcs on a load table: each row gets its DCR, the unused rows are cleared, each connection keeps its own copy and capacity' {
     if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
     $o = Invoke-CfCli calcs -Workbook $filled2 -Engine libreoffice
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")

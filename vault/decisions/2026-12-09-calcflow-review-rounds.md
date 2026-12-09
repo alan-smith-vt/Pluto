@@ -40,7 +40,7 @@ Each is built, tested and pushed on its own.
 |---|---|---|
 | 1 | Results that can be checked: the summary in the workbook's words, the forces used, one fixed place linked from Start, what a run dropped | built 2026-12-09 |
 | 2 | Wrong or missing inputs: a Source from the label, text in a number cell caught at Check, the ready calcs run when another is blocked, two open faults | built 2026-12-09 |
-| 3 | The Start tab and the wording: a dash for a step that cannot start, Node I and J shown, "connection" in place of "mark" | |
+| 3 | The Start tab and the wording: a dash for a step that cannot start, Node I and J shown, "connection" in place of "mark" | built 2026-12-09 |
 | 4 | Setting up the master: `Input fill`, a row and a tab for every template, a Check for the master, results, retiring a template, the set-up taken again | |
 | 5 | Speed: a refresh reads only the templates that changed, fewer rewrites, one process for a Run all, one Excel for a run | |
 | 6 | The code: dead code out, a launcher for `master`, the two large files broken up | |
@@ -69,16 +69,28 @@ Each is built, tested and pushed on its own.
 > - **A connection named with no template** is said once, on `1 Connections`, and no longer again as "not on the 1 Connections tab" where it is used.
 > - How each runs: "Wrong or missing inputs" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]].
 
+> [!info]- What was built: round 3
+> - **A step of the Start tab that cannot start yet shows a dash** and says what it waits for (`EngineerWorkbook.StartSheet`, `NotYet`): a connection's row before a connection is named, a beam end's connection before the model is read and a connection named, what differs per beam end before a beam end has a connection, the load cases before the model is read, the units before a connection uses a template. It read `ok` ("every connection has its row") with nothing named.
+>   - The step for the connections' rows says where: "the template tabs (Run all brings up the ones in use)".
+> - **`Node I` and `Node J` are shown on `2 Beam ends`.** Shape and the two Frames into columns stay folded.
+> - **One word, connection.** The cell notes, the help lines, Check's messages and the console said "mark" and "connection mark"; they say "connection" now (about 80 texts).
+>   - A load table column's Source choice `Connection mark` is `Connection name`. A workbook saved with the old word is read as before and written with the new (`ProjectBook.SourceNow`).
+>   - The map's "Typed per mark" is "Typed per connection".
+>   - A beam end's calc is named in the closing block as the workbook names the beam end ("Beam 3, end J"), and the run's count line says beam ends.
+
 > [!info]- Seen while building, not changed
 > - **The dated summary is still what the other tools of the run read** (the plate models' rows, the tests): the latest is a second write of the same sheets.
 > - **A retired calc's copy is moved, not deleted.** Nothing clears `No longer used`; it is the engineer's to empty.
 > - **A workbook made before round 2 keeps its Sources.** A column that says `Typed here` there was written by the tool, not chosen, and cannot be told from one that was: it is not turned back into a reading. The warning for a template that takes no force of the model still covers the worst case.
 > - **A mistake in the workbook itself still stops every calc** (Check's own list: a unit missing, a row missing, text in a number cell). Only the plan's problems, which belong to one calc or one template, let the others run. Each of the first kind is listed in one stop and is quick to put right.
 > - **A column of a template's load table is not checked for text.** The kind of its cells is not kept; only the single cells typed for a connection are.
+> - **Words that are stored stay.** `Mark` in a template's `Load table columns`, `Member end forces` in its Forces column, and the tool's own tables keep their names: a saved workbook holds them. STAAD's own code checks keep STAAD's word, member, on the summary's Members tabs and in `Model_Data.xlsx`.
+> - **The vault's earlier notes still say mark.** They are records of their day.
 > - **The latest summary is not written while it is open in Excel.** The dated one of that run is, under a numbered name if that is open too, and the run says so.
 
 > [!info]- Verification
 > - Strict C# 5 compile of CalcFlow alone and with the lib and arms; the full CalcFlow suite under PowerShell 7 on Linux with LibreOffice as the engine, at each round.
 > - Round 1: `tests/Summary.Tests.ps1` (the columns, the forces tab, the reader's notes, the latest file and its links), `tests/Console.Tests.ps1` (the lines of a run, the folder note, a retired calc, the 20 backups), `tests/TemplateTabs.Tests.ps1` (the Start link).
 > - Round 2: `tests/Inputs.Tests.ps1` (what each label reads as, the Source row of a new workbook, Check on a reading that is not confirmed, text in a number cell, a connection with no template, a run past a calc that cannot start).
+> - Round 3: `tests/TemplateTabs.Tests.ps1` (the Start tab's dashes, calculated by LibreOffice; the folded columns of `2 Beam ends`); the wording is read by the tests that quote it.
 > - **Not run:** Excel (the link from Start, the folded columns, the links from the latest summary), a real console window, Windows PowerShell 5.1.

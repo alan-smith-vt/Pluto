@@ -181,8 +181,14 @@ namespace CalcFlow
             new[] { PerEnd, "" }, new[] { Typed, "" }, new[] { Own, "-" },
             new[] { "Beam number", "Beam" }, new[] { "Node", "Node" }, new[] { "Load case", "LC" }, new[] { "Load case title", "LC title" },
             new[] { "Fx", "Fx" }, new[] { "Fy", "Fy" }, new[] { "Fz", "Fz" }, new[] { "Mx", "Mx" }, new[] { "My", "My" }, new[] { "Mz", "Mz" },
-            new[] { "Beam section", "Section" }, new[] { "Connection id", "Connection" }, new[] { "Connection mark", "Mark" }
+            new[] { "Beam section", "Section" }, new[] { "Connection id", "Connection" }, new[] { ConnectionName, "Mark" }
         };
+        // the connection's name written into a column of a template's table. Until 2026-12-09 the choice read
+        // "Connection mark" (the word is "connection" throughout now); a workbook saved with it is read as before.
+        public const string ConnectionName = "Connection name", ConnectionNameWas = "Connection mark";
+
+        // a Source as it reads now (a choice whose wording changed)
+        public static string SourceNow(string source) { return Same((source ?? "").Trim(), ConnectionNameWas) ? ConnectionName : source ?? ""; }
 
         // a load table field as a Source choice (Beam -> Beam number, [Stiffened?] -> Typed per beam end, - -> the template's own)
         public static string TableSource(string field)
@@ -196,6 +202,7 @@ namespace CalcFlow
         // the field a Source choice stands for in a table column headed heading (null: not a choice)
         public static string TableField(string source, string heading)
         {
+            source = SourceNow(source);
             if (Same(source, PerEnd)) return LoadTable.Typed(heading);
             if (Same(source, Typed)) return LoadTable.MarkTyped(heading);
             string[] k = TableSources.FirstOrDefault(x => Same(x[0], source));
@@ -219,7 +226,8 @@ namespace CalcFlow
         // (the columns a job rarely needs sit together, so that they fold behind one +: ModelFolded, TemplateWhere,
         // TemplateAdvanced, OutputFolded, ModelsFolded)
         static readonly string[] ModelCols = { "Beam ID", "Section", "Node I", "Node J", "Shape", "Frames into I", "Frames into J", "Connection I", "Connection J", "Comment" };
-        static readonly string[] ModelFolded = { "Node I", "Node J", "Shape", "Frames into I", "Frames into J" };
+        // (Node I and Node J are shown since 2026-12-09: the test users looked for a beam's nodes to tell its ends apart)
+        static readonly string[] ModelFolded = { "Shape", "Frames into I", "Frames into J" };
         static readonly string[] LibCols = { "Connection", "Template", "Description" };
         static readonly string[] TemplateCols = { "Template", "Short name", "Loads", "Basis", "Sign map", "Forces", "Makes a model", "Model macro", "Force unit", "Moment unit",
             "Load table at", "Load table columns", "Max rows", "Input cells", "Left out cells", "Result cells", "Notes", "ID", "File", "Sheet", "Sha256", "Beam ends tab" };
@@ -300,7 +308,7 @@ namespace CalcFlow
                 part = rows.Count(r => V(r, "Says").StartsWith("Part of that calc", StringComparison.Ordinal)),
                 none = rows.Count(r => V(r, "Says").StartsWith("Its inputs are on no tab", StringComparison.Ordinal));
             return I(rows.Count) + " sheets in the template workbooks: " + I(own) + " with a calc tab, " +
-                (wait > 0 ? I(wait) + " whose tab is made when a mark on 1 Connections uses the template (then Refresh), " : "") + I(part) + " more whose inputs are on those tabs, " + I(none) +
+                (wait > 0 ? I(wait) + " whose tab is made when a connection on 1 Connections uses the template (then Refresh), " : "") + I(part) + " more whose inputs are on those tabs, " + I(none) +
                 " with inputs on no tab, " + I(rows.Count - own - wait - part - none) + " with no input found (tab " + SheetsTab + " lists each)";
         }
 
@@ -777,7 +785,7 @@ namespace CalcFlow
                             cols.Add(c); cells.Add(c);
                             // a cell that holds a formula, offered since the workbook was saved: said once
                             if (kept != null && wasOn.Count > 0 && V(i, "Formula").Length > 0 && !wasOn.Any(x => Same(V(x, "Sheet"), V(i, "Sheet")) && Same(V(x, "Cell"), V(i, "Cell"))))
-                                notes.Add("tab " + name + ": column '" + col + "' is new: its cell (" + V(i, "Sheet") + "!" + V(i, "Cell") + ") has the input fill and holds a formula (" + V(i, "Formula") + "). It is left to the template; set its Source to '" + Typed + "' to type it for each mark");
+                                notes.Add("tab " + name + ": column '" + col + "' is new: its cell (" + V(i, "Sheet") + "!" + V(i, "Cell") + ") has the input fill and holds a formula (" + V(i, "Formula") + "). It is left to the template; set its Source to '" + Typed + "' to type it for each connection");
                         }
                         // A column whose heading is read differently now (its label was taken from a hidden column)
                         // is the same column: it is known by its cell, and keeps what was typed under its old heading
@@ -917,7 +925,7 @@ namespace CalcFlow
                         var carried = made.Where(m => parts.ContainsKey(m[0]) && parts[m[0]].Any(o => Same(o, sh))).Select(m => m[1]).ToList();
                         string says;
                         if (own.Count > 0 && own.All(x => waiting.Contains(x)))
-                            says = Waiting + ": it is made when a mark on 1 Connections uses template " + own[0] + ". Add the mark there, then run Refresh." + (its == null ? "" : " It is a table of load rows the tool writes.");
+                            says = Waiting + ": it is made when a connection on 1 Connections uses template " + own[0] + ". Add the connection there, then run Refresh." + (its == null ? "" : " It is a table of load rows the tool writes.");
                         else if (own.Count > 0 && carried.Count > 0)
                             says = "Part of that calc: its inputs are columns of tab " + string.Join(", ", carried.ToArray()) + ", headed '" + sh + ": ...'. It also keeps the tab of its own that the workbook had: to drop that tab, delete its row on Setup Templates.";
                         else if (own.Count > 0)
@@ -1008,7 +1016,7 @@ namespace CalcFlow
             }
             else beams.AddRange(oldModel.Select(Strip));
             XOutSheet mc = WorkbookTables.Sheet(ModelConfig, "tblModelConfig", ModelCols, beams,
-                "One row per beam of the model. Choose the connection at each end (a mark from 1 Connections; blank = no calc there). Frames into: the member that end connects to (a first guess; correct it).",
+                "One row per beam of the model. Choose the connection at each end (a name from 1 Connections; blank = no calc there). Frames into: the member that end connects to (a first guess; correct it).",
                 c => c == "Beam ID" ? ColumnKind.Key : (c == "Node I" || c == "Node J" || c == "Section" || c == "Shape") ? ColumnKind.Reference : ColumnKind.Input);
             foreach (string c in new[] { "Beam ID", "Node I", "Node J", "Frames into I", "Frames into J" }) WorkbookTables.Numbers(mc, Array.IndexOf(ModelCols, c), "0");
             int last = 2 + Math.Max(beams.Count, 1) + 2000;
@@ -1022,7 +1030,7 @@ namespace CalcFlow
 
             // ---- 1 Connections
             XOutSheet cl = WorkbookTables.Sheet(ConnectionLib, "tblConnectionLib", LibCols, oldLib.Select(Strip).ToList(),
-                "One row per connection mark: a name of your own, and the template it uses. A mark is one template plus one row of values on that template's tab; two marks may share a template. Add rows below.",
+                "One row per connection: a name of your own, and the template it uses. A connection is one template plus one row of values on that template's tab; two connections may share a template. Add rows below.",
                 c => c == "Connection" ? ColumnKind.Key : ColumnKind.Input);
             Palette.TypedKeyColumn(cl, 0, 2);
             Validate(cl, "B3:B2000", "'" + TemplatesTab + "'!$A$3:$A$500", true);
@@ -1075,7 +1083,7 @@ namespace CalcFlow
                 ek++;
                 var ecols = EndCols.Concat(typed).ToArray();
                 XOutSheet es = WorkbookTables.Sheet(tab, "tblEnds" + I(ek), ecols, erows,
-                    "The values of template " + tname + " that differ from one beam end to the next: one row per beam end that calls one of its marks. Refresh lists the beam ends again from 2 Beam ends and keeps what is typed here. A blank cell leaves the template's cell empty.",
+                    "The values of template " + tname + " that differ from one beam end to the next: one row per beam end that calls one of its connections. Refresh lists the beam ends again from 2 Beam ends and keeps what is typed here. A blank cell leaves the template's cell empty.",
                     c => (c == "Beam" || c == "End") ? ColumnKind.Key : (c == "Node" || c == "Connection") ? ColumnKind.Reference : ColumnKind.Input);
                 foreach (string c in new[] { "Beam", "Node" }) WorkbookTables.Numbers(es, Array.IndexOf(ecols, c), "0");
                 es.FreezeCols = 2;
@@ -1088,7 +1096,7 @@ namespace CalcFlow
                 }
                 for (int c = 0; c < ecols.Length; c++)
                     Hints.Column(es, c, 1, 2, ecols[c], c < EndCols.Length
-                        ? "The beam end this row is for, and its mark, as 2 Beam ends has them. Written by the tool: Refresh lists the beam ends again."
+                        ? "The beam end this row is for, and its connection, as 2 Beam ends has them. Written by the tool: Refresh lists the beam ends again."
                         : "The value of '" + ecols[c] + "' for this beam end: it goes on this beam end's rows of the template's table. Blank = the cell is left empty.");
                 Needs.Ends(es, EndCols.Length, ecols.Length - 1);
                 int at = schedules.FindIndex(x => Same(x.Name, tname));
@@ -1111,7 +1119,7 @@ namespace CalcFlow
 
             // ---- Templates
             XOutSheet tt = WorkbookTables.Sheet(TemplatesTab, "tblConfigTemplates", TemplateCols, templates,
-                "One row per calc template (a tab of a template workbook), each with a schedule tab of the same name (in a library of more than 20, the tab is made when a mark on 1 Connections uses the template: add the mark, then run Refresh). Loads: Envelope (the largest and smallest of each force with what acts with it) or All cases. Basis: LRFD or ASD when the template takes only one. Sign map: a row of Setup Sign maps (IDENTITY = the member end's forces as they are). Forces: Member end forces (of the beam end the mark sits at), or Support reaction (the reaction at that beam end's joint, in the same axes: for an anchorage where more than the column lands on the base; the joint must be a support, with its reactions printed for the cases in use). Load table at: the first cell of the template's table of load rows (blank = none); its columns in order (Beam, Node, LC, LC title, Fx to Mz, Section, Connection, Mark, or - for a column to leave alone); how many rows it holds; the units it takes. Where the template's tab shows the table's columns (the last ones on it), what fills a column and its unit are changed on that tab, in its Source and Unit rows: 'Load table columns' and the two units here are then written by the tool. Input cells / Result cells: only when the columns found for the template are not the ones you want: list its input cells and result cells yourself (B4, B6:B9, Sheet2!C3; 'table B5:C12' for a block typed as one table; 'Anchors = table B5:C12' to name the column; start with the word also to add the cells to the ones found instead of replacing them), then run Refresh. A cell given here is an address: when rows are put into the template or taken out, a refresh follows the label that was beside the cell and corrects the address, and says so. Where it cannot tell where the cell went (the label is gone, or stands in two places) it puts a " + ParkMark + " before the entry and does not use it; check then stops the template's calcs: look at the template, correct the address if the cell has moved, and take the " + ParkMark + " away. The same holds for Left out cells.",
+                "One row per calc template (a tab of a template workbook), each with a schedule tab of the same name (in a library of more than 20, the tab is made when a connection on 1 Connections uses the template: add the connection, then run Refresh). Loads: Envelope (the largest and smallest of each force with what acts with it) or All cases. Basis: LRFD or ASD when the template takes only one. Sign map: a row of Setup Sign maps (IDENTITY = the member end's forces as they are). Forces: Member end forces (of the beam end the connection sits at), or Support reaction (the reaction at that beam end's joint, in the same axes: for an anchorage where more than the column lands on the base; the joint must be a support, with its reactions printed for the cases in use). Load table at: the first cell of the template's table of load rows (blank = none); its columns in order (Beam, Node, LC, LC title, Fx to Mz, Section, Connection, Mark, or - for a column to leave alone); how many rows it holds; the units it takes. Where the template's tab shows the table's columns (the last ones on it), what fills a column and its unit are changed on that tab, in its Source and Unit rows: 'Load table columns' and the two units here are then written by the tool. Input cells / Result cells: only when the columns found for the template are not the ones you want: list its input cells and result cells yourself (B4, B6:B9, Sheet2!C3; 'table B5:C12' for a block typed as one table; 'Anchors = table B5:C12' to name the column; start with the word also to add the cells to the ones found instead of replacing them), then run Refresh. A cell given here is an address: when rows are put into the template or taken out, a refresh follows the label that was beside the cell and corrects the address, and says so. Where it cannot tell where the cell went (the label is gone, or stands in two places) it puts a " + ParkMark + " before the entry and does not use it; check then stops the template's calcs: look at the template, correct the address if the cell has moved, and take the " + ParkMark + " away. The same holds for Left out cells.",
                 c => c == "Template" ? ColumnKind.Key : (c == "ID" || c == "File" || c == "Sheet" || c == "Sha256") ? ColumnKind.Reference : ColumnKind.Input);
             tt.Width(Array.IndexOf(TemplateCols, "Load table columns"), 48);
             tt.Width(Array.IndexOf(TemplateCols, "Input cells"), 40); tt.Width(Array.IndexOf(TemplateCols, "Result cells"), 30); tt.Width(Array.IndexOf(TemplateCols, "Left out cells"), 26);
@@ -1167,7 +1175,7 @@ namespace CalcFlow
                     if (rev.Length == 0) { row["Note"] = "No model is read yet (Run all reads it): the names are given once it is"; paths.Add(new[] { "", "" }); }
                     else if (V(maker, "Load table at").Length == 0)
                     {
-                        row["Note"] = "This template has no table of load rows: it gives a calc, and a model, for each beam end that calls the mark. The summary's Models tab lists each";
+                        row["Note"] = "This template has no table of load rows: it gives a calc, and a model, for each beam end that calls the connection. The summary's Models tab lists each";
                         row["Folder"] = Models.Folder;
                         paths.Add(new[] { "", "" });
                     }
@@ -1182,7 +1190,7 @@ namespace CalcFlow
                     mrows.Add(row);
                 }
                 XOutSheet md = WorkbookTables.Sheet(ModelsTab, "tblModels", ModelsCols, mrows,
-                    "The STAAD models of this project: one for each connection mark whose template makes a model ('Makes a model' = Y on " + TemplatesTab + "). After the calcs have run (Run all): open the mark's filled-in copy, run its macro, and save the model under the name given here, in the folder " + Models.Folder + " (the full path can be pasted into the macro's save box). Run all says which models wait, and the summary's Models tab lists them. Written again by every Refresh: a mark added since is listed at the next one. Nothing here is read back.",
+                    "The STAAD models of this project: one for each connection whose template makes a model ('Makes a model' = Y on " + TemplatesTab + "). After the calcs have run (Run all): open the connection's filled-in copy, run its macro, and save the model under the name given here, in the folder " + Models.Folder + " (the full path can be pasted into the macro's save box). Run all says which models wait, and the summary's Models tab lists them. Written again by every Refresh: a connection added since is listed at the next one. Nothing here is read back.",
                     c => c == "Connection" ? ColumnKind.Key : ColumnKind.Reference);
                 var link = new XStyle(); link.Underline = true; link.Color = "FF0563C1"; link.Border = true;
                 int cCopy = Array.IndexOf(ModelsCols, "Filled-in copy"), cPath = Array.IndexOf(ModelsCols, "Full path to paste"), cDir = Array.IndexOf(ModelsCols, "Folder");
@@ -1729,7 +1737,7 @@ namespace CalcFlow
                     if (h.Length == 0) continue;
                     for (int n = 2; c.Source.ContainsKey(h); n++) h = Xlsx.TableHeading(text, " (" + n.ToString(Inv) + ")");
                     c.Heads.Add(h); at.Add(k);
-                    c.Source[h] = s.Text(SourceRow, k); c.Unit[h] = s.Text(UnitRow, k);
+                    c.Source[h] = SourceNow(s.Text(SourceRow, k)); c.Unit[h] = s.Text(UnitRow, k);
                 }
                 int blank = 0;
                 for (int r = FirstMarkRow; r < s.Rows.Count && blank < 50; r++)
@@ -1801,13 +1809,13 @@ namespace CalcFlow
             // what the tab holds is said first: the note is one long line, and only its start is in view
             int nLoad = cols.Count(c => V(c, "Kind") == LoadKind), nTyped = cols.Count - nLoad;
             string lead = table
-                ? "This template is a table of load rows: a mark is ONE copy of it, and the tool writes a row for each beam end that calls the mark" +
-                    (nLoad > 0 ? ". The last columns are the table's own (behind a + where the template is set up in a master): Source says what the tool writes in each (change it there). Nothing is typed under one, unless its Source is " + Typed + ": then the mark's value goes on every row of its table. " : " (its columns are on the Setup Templates tab). ") +
-                    (nTyped > 0 ? "The other columns are typed once per mark. " : "Give each mark its row. ")
+                ? "This template is a table of load rows: a connection is ONE copy of it, and the tool writes a row for each beam end that calls the connection" +
+                    (nLoad > 0 ? ". The last columns are the table's own (behind a + where the template is set up in a master): Source says what the tool writes in each (change it there). Nothing is typed under one, unless its Source is " + Typed + ": then the connection's value goes on every row of its table. " : " (its columns are on the Setup Templates tab). ") +
+                    (nTyped > 0 ? "The other columns are typed once per connection. " : "Give each connection its row. ")
                 : nTyped == 0
                     ? "NO INPUT WAS FOUND on this sheet of the template: no cell with the input fill that holds a typed value. If its inputs have another colour, give it as Input fill on the Start tab; else list its cells in Input cells on the Setup Templates tab (B4, B6:B9). Then run Refresh. "
                     : "";
-            s.Add(new XCell(lead + "One row per connection mark that uses " + file + ", sheet " + sheet + ". Every input of the template is a column: fill the ones typed here, leave a cell blank to keep the template's own value (" + Blank + " empties the cell). Source says where a column's value comes from; a force needs its Unit. A table column holds a block of the template in one cell: its rows separated by ; and the values of a row by , (1.5, 1.5; 1.5, 10.5).", Palette.Note()));
+            s.Add(new XCell(lead + "One row per connection that uses " + file + ", sheet " + sheet + ". Every input of the template is a column: fill the ones typed here, leave a cell blank to keep the template's own value (" + Blank + " empties the cell). Source says where a column's value comes from; a force needs its Unit. A table column holds a block of the template in one cell: its rows separated by ; and the values of a row by , (1.5, 1.5; 1.5, 10.5).", Palette.Note()));
             var src = new List<object> { new XCell("Source", label) };
             var unit = new List<object> { new XCell("Unit", label) };
             var val = new List<object> { new XCell("Template value", label) };
@@ -1891,8 +1899,8 @@ namespace CalcFlow
                 string run = Xlsx.ColName(a + 1) + (SourceRow + 1) + ":" + Xlsx.ColName(b + 1) + (SourceRow + 1);
                 Validate(s, run, "\"" + string.Join(",", (load ? TableSources : Sources).Select(x => x[0]).ToArray()) + "\"", true);
                 Hints.Range(s, run, "Source", load
-                    ? "What goes in this column of the template's table, on each beam end's row. " + Typed + ": the mark's value, from its row below. " + PerEnd + ": on the tab of beam ends (Refresh makes it). " + Own + ": left alone."
-                    : "Where this column's value comes from. " + Typed + ": the mark's row below. " + Own + ": the template is left as it is. Fx to Mz, Beam number ...: filled in from the model for each calc. A choice ending in ? waits for you to confirm it.");
+                    ? "What goes in this column of the template's table, on each beam end's row. " + Typed + ": the connection's value, from its row below. " + PerEnd + ": on the tab of beam ends (Refresh makes it). " + Own + ": left alone."
+                    : "Where this column's value comes from. " + Typed + ": the connection's row below. " + Own + ": the template is left as it is. Fx to Mz, Beam number ...: filled in from the model for each calc. A choice ending in ? waits for you to confirm it.");
                 a = b + 1;
             }
             Validate(s, "A" + (FirstMarkRow + 1) + ":A2000", "'" + ConnectionLib + "'!$A$3:$A$2000", false);
@@ -1910,17 +1918,17 @@ namespace CalcFlow
             Hints.Range(s, "B" + (UnitRow + 1) + ":" + lastCol + (UnitRow + 1), "Unit",
                 "The unit of this column's values, as the template expects them. A column that takes a force or a moment of the model needs one, such as kip, kN, kip-in, kip-ft or kN-m.");
             Hints.Range(s, "B" + (ValueRow + 1) + ":" + lastCol + (ValueRow + 1), "Template value", "The value the template holds now, for reference. Written by the tool: a change here is not read.");
-            Hints.Column(s, 0, HeaderRow, FirstMarkRow, "Connection", "A mark from the 1 Connections tab whose Template is this tab: one row a mark. The same mark may sit at many beam ends on 2 Beam ends.");
+            Hints.Column(s, 0, HeaderRow, FirstMarkRow, "Connection", "A name from the 1 Connections tab whose Template is this tab: one row a connection. The same connection may sit at many beam ends on 2 Beam ends.");
             for (int i = 0; i < cols.Count; i++)
             {
                 var c = cols[i];
                 string cell = V(c, "Cell"), own = V(c, "Template value");
                 string where = cell.Length == 0 ? "" : "Template cell " + (V(c, "Sheet").Length == 0 || Same(V(c, "Sheet"), sheet) ? "" : "'" + V(c, "Sheet") + "'!") + cell + ". ";
                 string hint = cell.Length == 0 ? "No longer an input of the template. Move its values to the column they belong in, then delete this column."
-                    : V(c, "Kind") == LoadKind ? where.Replace("Template cell", "A column of the template's table, from cell") + "Filled on each beam end's row as Source (row 2) says. Type here only when Source is " + Typed + ": the mark's value, written on every row of its table."
+                    : V(c, "Kind") == LoadKind ? where.Replace("Template cell", "A column of the template's table, from cell") + "Filled on each beam end's row as Source (row 2) says. Type here only when Source is " + Typed + ": the connection's value, written on every row of its table."
                     : V(c, "Kind") == "table" ? TableHint(where, V(c, "Description"))
                     : V(c, "ListDepends").Length > 0 ? DependsHint(where, V(c, "ListDepends"), V(c, "List"))
-                    : where + "The mark's value for this input, used when Source (row 2) is " + Typed + ". Blank = the template's own value" + (own.Length > 0 && own.Length <= 40 ? " (" + own + ")" : "") + ". " + Blank + " = empty the cell.";
+                    : where + "The connection's value for this input, used when Source (row 2) is " + Typed + ". Blank = the template's own value" + (own.Length > 0 && own.Length <= 40 ? " (" + own + ")" : "") + ". " + Blank + " = empty the cell.";
                 Hints.Column(s, i + 1, HeaderRow, FirstMarkRow, V(c, "Column"), hint);
             }
             // what a cell still needs, or that it is not read, as the Source row and the marks are chosen
@@ -1972,7 +1980,7 @@ namespace CalcFlow
         static string DependsHint(string where, string formula, string choices)
         {
             string f = formula.Length > 40 ? formula.Substring(0, 37) + "..." : formula;
-            string head = where + "Type the mark's value: in the template its list depends on other cells (" + f + "), so there is no drop-down here.";
+            string head = where + "Type the connection's value: in the template its list depends on other cells (" + f + "), so there is no drop-down here.";
             string tail = " Blank = the template's own value.";
             const string mid = " As the template stands: ";
             int room = 255 - head.Length - tail.Length - mid.Length - 1;
@@ -2701,7 +2709,7 @@ namespace CalcFlow
             if (missing.Count > 0)
                 res.Warn(ModelConfig, missing.Count + " member(s) of the model have no row (new in this revision?): " + string.Join(", ", missing.Take(15).Select(I).ToArray()) + (missing.Count > 15 ? " ..." : "") + ". Copy them from Model_Data.xlsx, tab Members");
             res.Connections = marked.Count;
-            if (marked.Count == 0) res.Error(ModelConfig, "no beam end has a connection yet: choose a mark in Connection I or Connection J");
+            if (marked.Count == 0) res.Error(ModelConfig, "no beam end has a connection yet: choose a connection in Connection I or Connection J");
 
             // ---- written: the library text and the register
             res.LibraryFolder = Path.Combine(outDir, "library");
@@ -2824,7 +2832,7 @@ namespace CalcFlow
             {
                 string f = fields[k];
                 if (f.Length == 0 || f == "-") continue;
-                if (!onTab && LoadTable.IsMarkTyped(f)) { res.Error(TemplatesTab, "template " + name + ": load table column " + f + " is typed once per mark, which needs the table's columns on the template's tab: run Refresh"); continue; }
+                if (!onTab && LoadTable.IsMarkTyped(f)) { res.Error(TemplatesTab, "template " + name + ": load table column " + f + " is typed once per connection, which needs the table's columns on the template's tab: run Refresh"); continue; }
                 string[] known = LoadTable.IsTyped(f) || LoadTable.IsMarkTyped(f) ? new[] { f, "reg:" + EndColumn(name, f) } : TableFields.FirstOrDefault(x => Same(x[0], f));
                 if (known == null) { res.Error(TemplatesTab, "template " + name + ": load table column '" + f + "' is not one of " + string.Join(", ", TableFields.Select(x => x[0]).ToArray()) + ", or a name of your own in square brackets for a column typed per beam end, like [Stiffened?]"); continue; }
                 bool force = known[1].StartsWith("load:F", StringComparison.Ordinal), moment = known[1].StartsWith("load:M", StringComparison.Ordinal);

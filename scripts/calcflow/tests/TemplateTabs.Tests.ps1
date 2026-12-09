@@ -109,7 +109,7 @@ Test 'the tabs are in the order a job is worked, coloured and shown by what they
 Test 'the columns a job rarely needs sit together behind a +, closed: on 2 Beam ends, Setup Templates and Setup Results; what is typed under them is read as before' {
     $b = [CalcFlow.Xlsx]::Read($wb)
     Assert-Equal (@(0..9 | ForEach-Object { $b.Sheet('2 Beam ends').Text(1, $_) }) -join ' | ') 'Beam ID | Section | Node I | Node J | Shape | Frames into I | Frames into J | Connection I | Connection J | Comment'
-    Assert-Equal (Get-Folds $wb '2 Beam ends') 'cols 3h,4h,5h,6h,7h rows'
+    Assert-Equal (Get-Folds $wb '2 Beam ends') 'cols 5h,6h,7h rows'
     Assert-True ((Get-SheetXml $wb '2 Beam ends') -like '*<col min="8"*collapsed="1"*') 'the column after the closed ones carries the +'
     Assert-Equal (@(0..21 | ForEach-Object { $b.Sheet('Setup Templates').Text(1, $_) }) -join ' | ') 'Template | Short name | Loads | Basis | Sign map | Forces | Makes a model | Model macro | Force unit | Moment unit | Load table at | Load table columns | Max rows | Input cells | Left out cells | Result cells | Notes | ID | File | Sheet | Sha256 | Beam ends tab'
     Assert-Equal (Get-Folds $wb 'Setup Templates') 'cols 11h,12h,13h,14h,15h,16h,18h,19h,20h,21h,22h rows'
@@ -126,11 +126,11 @@ Test 'the framed-into columns of 2 Beam ends open by themselves where a template
     Set-Cells $wb @(, @($lug, "${cap}2", 'Framed-into section'))
     $o = Invoke-CfCli refresh -Workbook $wb -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
-    Assert-Equal (Get-Folds $wb '2 Beam ends') 'cols 3,4,5,6,7 rows' ($o -join "`n")
+    Assert-Equal (Get-Folds $wb '2 Beam ends') 'cols 5,6,7 rows' ($o -join "`n")
     Set-Cells $wb @(, @($lug, "${cap}2", 'Typed here'))
     $o = Invoke-CfCli refresh -Workbook $wb -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
-    Assert-Equal (Get-Folds $wb '2 Beam ends') 'cols 3h,4h,5h,6h,7h rows' ($o -join "`n")
+    Assert-Equal (Get-Folds $wb '2 Beam ends') 'cols 5h,6h,7h rows' ($o -join "`n")
 }
 
 Test 'each tab opens with one line of help; what it said at length is on the Help tab, a row a tab' {
@@ -144,12 +144,12 @@ Test 'each tab opens with one line of help; what it said at length is on the Hel
     Assert-Equal (@($b.TableRows('tblHelp') | ForEach-Object { $_['Tab'] }) -join ' | ') "1 Connections | 2 Beam ends | 3 Load cases | Setup Templates | Setup Results | Setup Sign maps | $clip | $lug | $seat | $shelf | $shelf ends"
     Assert-Equal $help['2 Beam ends']['In short'] $b.Sheet('2 Beam ends').Text(0, 0)
     Assert-Match $help['2 Beam ends']['In full'] '^One row per beam of the model\. Choose the connection at each end'
-    Assert-Match $help[$shelf]['In full'] '^This template is a table of load rows: a mark is ONE copy of it'
+    Assert-Match $help[$shelf]['In full'] '^This template is a table of load rows: a connection is ONE copy of it'
     Assert-Match $help['Setup Templates']['In full'] 'Loads: Envelope'
     Assert-True (-not $b.Sheet('Help').Hidden) 'the Help tab is shown'
 }
 
-Test 'a mark typed on 1 Connections brings its template''s tab up at the next refresh, for its row; the others stay hidden' {
+Test 'a connection typed on 1 Connections brings its template''s tab up at the next refresh, for its row; the others stay hidden' {
     Set-Cells $wb @(@('1 Connections', 'A3', 'LG-1'), @('1 Connections', 'B3', $lug))
     $o = Invoke-CfCli refresh -Workbook $wb -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
@@ -157,7 +157,7 @@ Test 'a mark typed on 1 Connections brings its template''s tab up at the next re
     Assert-Equal (& $said $o 'tabs     1 template tab(s) shown, 3 in the workbook and hidden*') 1 ($o -join "`n")
 }
 
-Test 'once the mark has its row and no beam end calls it, the next refresh hides the tab again and keeps the row' {
+Test 'once the connection has its row and no beam end calls it, the next refresh hides the tab again and keeps the row' {
     Set-Cells $wb @(@($lug, 'A6', 'LG-1'), @($lug, 'B6', 45))
     $o = Invoke-CfCli refresh -Workbook $wb -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
@@ -166,7 +166,7 @@ Test 'once the mark has its row and no beam end calls it, the next refresh hides
     Assert-Equal "$($b.Sheet($lug).Text(5, 0))|$($b.Sheet($lug).Text(5, 1))|$($b.Sheet('1 Connections').Text(2, 0))" 'LG-1|45|LG-1' 'what was typed is on the hidden tab'
 }
 
-Test 'a mark chosen at a beam end shows its template''s tab, and the tab of beam ends with it; the last beam end cleared, the next refresh hides both and keeps what was typed' {
+Test 'a connection chosen at a beam end shows its template''s tab, and the tab of beam ends with it; the last beam end cleared, the next refresh hides both and keeps what was typed' {
     Set-Cells $wb @(@('1 Connections', 'A4', 'SB-1'), @('1 Connections', 'B4', $shelf), @($shelf, 'A6', 'SB-1'), @($shelf, ((Get-Col ([CalcFlow.Xlsx]::Read($wb)) $shelf 'Grade' 5) + '6'), 'G2'),
         @('2 Beam ends', 'H3', 'LG-1'), @('2 Beam ends', 'I4', 'SB-1'))
     $o = Invoke-CfCli refresh -Workbook $wb -NoOpen
@@ -181,10 +181,10 @@ Test 'a mark chosen at a beam end shows its template''s tab, and the tab of beam
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-Equal (Get-Hidden $wb) "$clip | $lug | $seat | $shelf | $shelf ends" ($o -join "`n")
     $b = [CalcFlow.Xlsx]::Read($wb)
-    Assert-Equal "$($b.Sheet($lug).Text(5, 1))|$($b.Sheet($shelf).Text(5, 0))|$($b.Sheet($shelf).Text(5, [Array]::IndexOf(@(0..9 | ForEach-Object { $b.Sheet($shelf).Text(4, $_) }), 'Grade')))" '45|SB-1|G2' 'the marks'' rows are kept on the hidden tabs'
+    Assert-Equal "$($b.Sheet($lug).Text(5, 1))|$($b.Sheet($shelf).Text(5, 0))|$($b.Sheet($shelf).Text(5, [Array]::IndexOf(@(0..9 | ForEach-Object { $b.Sheet($shelf).Text(4, $_) }), 'Grade')))" '45|SB-1|G2' 'the connections'' rows are kept on the hidden tabs'
 }
 
-Test 'a workbook with no model shows every template tab and its set-up tabs, and holds the model''s two tabs hidden: a master, and its refresh with marks in it' {
+Test 'a workbook with no model shows every template tab and its set-up tabs, and holds the model''s two tabs hidden: a master, and its refresh with connections in it' {
     $central = Join-Path $dir 'central'
     $o = Invoke-CfCli master -Out $central -Templates $lib
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
@@ -213,7 +213,7 @@ Test 'Run all, while no beam end has a connection, says how many template tabs a
     Assert-Equal (& $said $o '         A tab comes up at the next Run all once one of its connections is chosen at a beam end*') 1 ($o -join "`n")
 }
 
-Test 'Run all brings a tab up by itself once its mark is chosen at a beam end, and runs on to the summary' {
+Test 'Run all brings a tab up by itself once its connection is chosen at a beam end, and runs on to the summary' {
     if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
     Set-Cells $wb @(, @('2 Beam ends', 'H3', 'LG-1'))
     $o = Invoke-CfCli all -Workbook $wb -Engine libreoffice -NoOpen
@@ -300,12 +300,13 @@ Test 'the Start tab is a checklist: one link, to the menu; a row a step, with wh
     $now = Get-Steps $lo
     Assert-Equal $now['The model is read'] 'ok|7 beams, 5 load cases'
     Assert-Equal $now['Name your connections, and the template each uses'] 'to do|0 connection(s)'
-    Assert-Equal $now['Give each connection its row of values on its template''s tab'] 'ok|every connection has its row'
+    # (a step that cannot start yet shows a dash and what it waits for, not "ok")
+    Assert-Equal $now['Give each connection its row of values on its template''s tab'] '-|once a connection is named'
     Assert-Equal $now['Set up each template once: how it takes its loads, the results to report'] 'ok|4 template(s)'
-    Assert-Equal $now['Choose a connection at each beam end that needs a calc'] 'to do|0 beam end(s) with a connection'
-    Assert-Equal $now['Fill in what differs from one beam end to the next'] 'ok|nothing empty'
+    Assert-Equal $now['Choose a connection at each beam end that needs a calc'] '-|once the model is read and a connection is named'
+    Assert-Equal $now['Fill in what differs from one beam end to the next'] '-|once a beam end has a connection'
     Assert-Match $now['Mark the load cases that count (Use = Y)'] '^ok\|\d of 5 in use$'
-    Assert-Equal $now['Give each force its unit'] 'ok|none missing'
+    Assert-Equal $now['Give each force its unit'] '-|once a connection uses a template'
     # two connections named, one with its row; one beam end, whose own value is not typed yet
     Set-Cells $w2 @(@('1 Connections', 'A3', 'LG-1'), @('1 Connections', 'B3', $lug), @('1 Connections', 'A4', 'SB-1'), @('1 Connections', 'B4', $shelf), @($shelf, 'A6', 'SB-1'), @('2 Beam ends', 'I4', 'SB-1'))
     $o = Invoke-CfCli refresh -Workbook $w2 -NoOpen
@@ -355,7 +356,7 @@ Test 'a workbook saved under the tab names of before (Model Config, Connection L
     Assert-Equal ([CalcFlow.ProjectBook]::MarkedEnds($w3)) 1
     $o = Invoke-CfCli check -Workbook $w3
     Assert-Equal (& $said $o '*the tabs have the names they had before (Model Config, Connection Lib ...): a refresh gives them today''s (2 Beam ends, 1 Connections ...) and keeps what is on them') 1 ($o -join "`n")
-    Assert-Equal (& $said $o 'read     1 connection marks on 1 templates, 1 beam ends with a connection') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'read     1 connections on 1 templates, 1 beam ends with a connection') 1 ($o -join "`n")
     # a refresh writes the names of today, and keeps what is on the tabs
     $o = Invoke-CfCli refresh -Workbook $w3 -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")

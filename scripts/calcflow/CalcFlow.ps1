@@ -33,7 +33,7 @@
                     tool did not write is kept first as "<name> (before <date time>).std"); -OverwriteModel says yes
                     beforehand, and with no window to ask in the run stops there, with exit code 0.
     master          the master workbook, once, in a central folder: -Out <central folder> -Templates <folder>
-                    -> CalcFlow.xlsx with no model (the templates, the connection marks and their inputs, the settings
+                    -> CalcFlow.xlsx with no model (the templates, the connections and their inputs, the settings
                     do not depend on a model: set them up there, once, and keep it current with its Refresh)
                     and Setup.cmd beside it, which holds the paths of this tool, the master and the templates folder.
                     Run again on a master that is there, it writes Setup.cmd and the launchers again.
@@ -55,8 +55,8 @@
     new             the engineer's workbook and its launchers, once: -Out <project folder> [-Anl <file>]
                     [-Templates <folder>] [-InputFill <colour>: the fill of the cells to fill in when it is not yellow]
                     -> CalcFlow.xlsx: Start (the steps as link cells, the settings), 2 Beam ends (one row per beam of
-                    the .anl, a connection mark at each end), 1 Connections (the marks), 3 Load cases, Setup Templates,
-                    a tab per template found in -Templates (one row per mark, one column per input), Setup Results,
+                    the .anl, a connection at each end), 1 Connections (their names), 3 Load cases, Setup Templates,
+                    a tab per template found in -Templates (one row per connection, one column per input), Setup Results,
                     Setup Sign maps; and the launcher "CalcFlow.cmd" (the menu)
     check           reads the saved workbook and the model and lists what is missing or does not fit, tab by tab:
                     -Workbook <CalcFlow.xlsx>. Writes the calc library text, a register and the plan under
@@ -110,7 +110,7 @@
                     libreoffice] [-All] [-Calc <ids>] [-Visible] [-KeepRun]. Due: never run, failed, inputs changed,
                     a record missing, or a new revision (carried forward when its inputs are unchanged). Writes
                     FilledInCalcs\<rev>\ beside the work folder (the filled-in copy that governs each check, named by
-                    its template and mark; its stamp is records\<rev>\<calc>\s<step>....calcflow.json in the work folder),
+                    its template and connection; its stamp is records\<rev>\<calc>\s<step>....calcflow.json in the work folder),
                     data\results\, data\calc-state.csv, then the summary. Refuses a plan whose sources changed.
     summary         reports\Design_Summary_<date>.xlsx from the plan and the last runs (cs\Summary.cs: an Overview,
                     the connections, STAAD's member code checks as read from the frame .anl, the plate models):
@@ -620,7 +620,7 @@ function Write-CfSummary($P) {
     $latest = [CalcFlow.Summary]::WriteLatest($sum, $P.Dir)
     $script:CfSummaryLatest = $latest
     if ($latest) { $script:CfSummaryPath = $latest }
-    Write-Host ("summary  {0}: {1} member ends -- {2} OK, {3} over the limit, {4} invalid, {5} failed, {6} not run, {7} gaps / blocked, {8} excluded" -f $path, $sum.Connections.Count,
+    Write-Host ("summary  {0}: {1} beam ends -- {2} OK, {3} over the limit, {4} invalid, {5} failed, {6} not run, {7} gaps / blocked, {8} excluded" -f $path, $sum.Connections.Count,
         $sum.Count('OK'), $sum.Count('Over limit'), $sum.Count('Invalid'), $sum.Count('Failed'), $sum.Count('Not run'), ($sum.Count('Gaps') + $sum.Count('Blocked')), $sum.Count('Excluded')) -ForegroundColor Green
     if ($latest) { Write-Host ("         the latest is {0}, beside the workbook (the dated copy above is the day's record)" -f [CalcFlow.Summary]::LatestName) }
     elseif (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $P.Work) ([CalcFlow.EngineerWorkbook]::FileName))) {
@@ -892,7 +892,7 @@ function Invoke-CfCheck([string]$Wb) {
         $tag = if ($p[0] -eq 'Error') { '[fix  ]' } else { '[note ]' }
         Write-Host ("{0} {1}: {2}" -f $tag, $p[1], $p[2]) -ForegroundColor $color
     }
-    Write-Host ("read     {0} connection marks on {1} templates, {2} beam ends with a connection" -f $x.Marks, $x.Templates, $x.Connections)
+    Write-Host ("read     {0} connections on {1} templates, {2} beam ends with a connection" -f $x.Marks, $x.Templates, $x.Connections)
     $wbShort = [IO.Path]::GetFileName($Wb)
     $rerun = 'Fix each, save, and run it again.'
     if ($script:CfStepOf -eq 'all') { $rerun = 'Fix each, save, and run Run all again.' }
@@ -1357,7 +1357,7 @@ switch ($Verb) {
             foreach ($n in $notes) { Write-Host "[note ] $n" -ForegroundColor Yellow }
             $line = [CalcFlow.ProjectBook]::SheetsLine($wb); if ($line) { Write-Host "sheets   $line" }
             foreach ($f in $files) { Write-Host "written  $f" -ForegroundColor Green }
-            Write-Host '         The master holds what was set up in the project (templates, results, marks and their inputs, settings), without its model.'
+            Write-Host '         The master holds what was set up in the project (templates, results, connections and their inputs, settings), without its model.'
         }
         else {
             $h = Read-CfTemplates
@@ -1370,12 +1370,12 @@ switch ($Verb) {
         Write-Host ''
         if ($From) {
             Write-Host 'next     1. Open the master and look over what it carried from the project: the Setup Templates and Setup Results tabs, the'
-            Write-Host '            connection marks on 1 Connections and their rows on the template tabs, the settings on Start. It has'
+            Write-Host '            connections on 1 Connections and their rows on the template tabs, the settings on Start. It has'
             Write-Host '            no model: 2 Beam ends, 3 Load cases and the beam-end tabs are filled in each project.'
         }
         else {
             Write-Host 'next     1. Open the master and set up what every project shares: the Setup Templates and Setup Results tabs, the connection'
-            Write-Host '            marks on 1 Connections and their rows on the template tabs, the settings on Start. It has no model:'
+            Write-Host '            connections on 1 Connections and their rows on the template tabs, the settings on Start. It has no model:'
             Write-Host '            2 Beam ends, 3 Load cases and the beam-end tabs are filled in each project.'
         }
         Write-Host ("         2. For a project: copy {0} into the project's folder and double-click it there." -f [CalcFlow.EngineerWorkbook]::SetupLauncher)
@@ -2128,7 +2128,7 @@ switch ($Verb) {
         $notReady = @($P.Set.Calcs | Where-Object { [string]$_['Status'] -ne 'Ready' }).Count
         if ($stuck.Count -gt 0) { Write-Host ("blocked  {0} calc(s) could not start: {1} thing(s) stand in their way (the plan's errors, above the run)" -f $notReady, $stuck.Count) -ForegroundColor Red }
         if ($bad -gt 0) {
-            $items = @($runner.Standing($jobs) | ForEach-Object { @{ Where = ("Calc {0}, step {1} ({2})" -f $_.Calc, $_.Step, $_.Template); What = ("{0}: {1}" -f $_.Result.ToLowerInvariant(), $_.Message); Fix = '' } })
+            $items = @($runner.Standing($jobs) | ForEach-Object { $w = [CalcFlow.RegisterSchema]::IdWords($_.Calc); if ($w -eq $_.Calc) { $w = "Calc $w" } else { $w = $w.Substring(0, 1).ToUpperInvariant() + $w.Substring(1) }; @{ Where = ("{0}, step {1} ({2})" -f $w, $_.Step, $_.Template); What = ("{0}: {1}" -f $_.Result.ToLowerInvariant(), $_.Message); Fix = '' } })
             $do = @('Open the filled-in copy the summary names for each (tab Calcs), put right what the template cannot work out, then run it again.')
             if ($stuck.Count -gt 0) { $do += 'Fix what stands in the way of the calcs that could not start, save, and run it again.' }
             Close-Cf 'stopped' ("{0} calc(s) did not come out; {1}" -f $bad, $head) $tail ($items + $stuckItems) $do
