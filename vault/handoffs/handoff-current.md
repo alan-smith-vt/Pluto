@@ -252,10 +252,17 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   user's try of the workbook and the launcher.
 - **Reviewed by four test users (2026-12-08;
   [[vault/audits/calcflow-test-user-review|calcflow-test-user-review]]).** What worked, the faults and the
-  suggestions are there. Faults that touch a result or its record: a cell given by hand in `Input cells` is not
-  followed when the template's rows move; a batch with more rows than its table holds keeps one filled-in copy;
-  a row of `2 Beam ends` whose beam is not in the model is dropped with its connection. **Nothing of it is built:
-  the user chooses.**
+  suggestions are there. The user took four items, in this order: the faults; the console; fewer runs to a first
+  summary and a warning for a calc that takes nothing from the model; the engine compiled once.
+- **The faults are fixed (2026-12-09;
+  [[vault/decisions/2026-12-09-calcflow-nothing-dropped-unsaid|2026-12-09-calcflow-nothing-dropped-unsaid]]).**
+  A cell given by hand in `Input cells` or `Left out cells` follows its label when the template's rows move, or is
+  set aside with a `?` and stops its template's calcs where the tool cannot tell. Every copy of a batch is kept,
+  and a beam end's Records cell in the summary is a link to a copy that holds its rows. A row of `2 Beam ends`
+  that holds a connection and is no beam of the model stays, red, until it is cleared. A refresh lists apart what
+  it does not carry (cells typed beside a table, a tab that is not the tool's), and Run all stops on it. A calc
+  that stays invalid is said by every run. **Not seen in Excel.** A result's cell that moved is caught by Check as
+  before, not followed.
 - **The plate models written by the tool (2026-12-07, increment 3):** with `Write models` = Automatic on Start, the
   run writes each model that waits by running its template's own macro on the mark's filled-in copy, in an Excel
   of its own with macros on for it only, and answers the macro's Save As window and its one-button message
@@ -274,9 +281,11 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   failed it now says why at once), and the rest of their try of `Setup.cmd`; a first try of `Write models` = Automatic on one
   base plate mark (send the model's `.macro.log` if it is not written); a look at the viewer or a section cut on a
   plate model, since their parser was extended and now passes over echoed comments.
-- **Next:** the user's choice from the review; their try of the whole workbook in Excel and of `CalcFlow.cmd` in a
-  real window; then part 6 of the cleanup (the console);
+- **Next:** the console (part 6 of the cleanup, with the review's points on it); then a refresh that writes each
+  new connection's row, a stop that lists everything Check would, and a warning for a calc that takes nothing from
+  the model; then the engine compiled once. The user's try of the whole workbook in Excel and of `CalcFlow.cmd` in
+  a real window is still open;
   what the second Setup on the user's model shows; what the first try of `Write models` shows. On hold at the user's word: a way to link a related calc
   sheet by hand. Not planned: section dimensions looked up from the shape.
 
-Last sessions: [[vault/handoffs/handoff-2026-12-08|handoff-2026-12-08]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-07|handoff-2026-12-07]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-03|handoff-2026-12-03]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-03b|handoff-2026-12-03b]] (`pipestress`), [[vault/handoffs/handoff-2026-12-02|handoff-2026-12-02]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-01|handoff-2026-12-01]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-30|handoff-2026-11-30]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-25|handoff-2026-11-25]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-24b|handoff-2026-11-24b]] (STAAD results in the viewer), [[vault/handoffs/handoff-2026-11-24|handoff-2026-11-24]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-23|handoff-2026-11-23]] (`pipestress`).
+Last sessions: [[vault/handoffs/handoff-2026-12-09|handoff-2026-12-09]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-08|handoff-2026-12-08]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-07|handoff-2026-12-07]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-03|handoff-2026-12-03]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-03b|handoff-2026-12-03b]] (`pipestress`), [[vault/handoffs/handoff-2026-12-02|handoff-2026-12-02]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-01|handoff-2026-12-01]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-30|handoff-2026-11-30]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-25|handoff-2026-11-25]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-24b|handoff-2026-11-24b]] (STAAD results in the viewer), [[vault/handoffs/handoff-2026-11-24|handoff-2026-11-24]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-23|handoff-2026-11-23]] (`pipestress`).

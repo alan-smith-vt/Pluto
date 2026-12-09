@@ -69,14 +69,20 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 summary -
 >   - the engine and its version;
 >   - the rev, package and input hash;
 >   - the record's case(s) and the checks it governs, with their DCRs.
+> - **A batch keeps every copy** (2026-12-09, [[vault/decisions/2026-12-09-calcflow-nothing-dropped-unsaid|2026-12-09-calcflow-nothing-dropped-unsaid]]). A table of rows the tool writes (one row a beam end and load case) that does not fit one copy of its template is worked out in several. It kept the copy with the governing row only, so a beam end in another copy had none to open, and the summary named the kept copy for it all the same. Now:
+>   - every copy is kept, named by its place: `..._M-1_part1of3.xlsx`;
+>   - each row of the results names the copy that holds it (the `Filled-in copy` column), and a beam end's own check points at the copy with its governing row;
+>   - a rerun that needs fewer copies clears the others away.
+>   - A calc of one beam end worked out once per load case is not a batch: it keeps the copy of the case that governs each check, as above.
 > - An invalid step keeps its first invalid case as `<step>-<template>-invalid.xlsx`, with the reason in its stamp.
+> - **A step that came out invalid is said by every run** (2026-12-09). It is not run again while its inputs are the same, since it would end the same way; the run that has nothing to calculate lists it ("stand as they ended in an earlier run"), and ends with exit code 1 as the first did. It read "every calc step is up to date" before.
 > - A rerun replaces that step's records in the revision's folder; other revisions' folders stay.
 >
 > **Written to `-Work`:**
 >
 > | File | What it holds |
 > |---|---|
-> | `data\results\<calc>__s<step>.csv` | every case: Row, LC, Connection, Calculated, Valid, Why, and each output's value |
+> | `data\results\<calc>__s<step>.csv` | every case: Row, LC, Connection, Calculated, Valid, Why, Filled-in copy (the copy kept that holds the row; blank when it was not kept), and each output's value |
 > | `data\results\<calc>__s<step>.checks.csv` | per check and connection: Max DCR, Status (NG), LC, Row, valid / invalid cases, Record |
 > | `data\calc-state.csv` | per (calc, step): Template, Rev, Engine, Engine Version, Input Hash, Template Sha256, Last Run, Result (OK / INVALID / FAILED), Cases, Invalid, Failed, Seconds, Records, Carried From, Message |
 > | `..\FilledInCalcs\<rev>\...` and `records\<rev>\<calc>\*.calcflow.json` | above |
@@ -117,9 +123,15 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 summary -
 >   - Writing it when the results are read, with the members alone, was built on 2026-12-03 and taken out the same day on the engineer's word: a second write of the same file in one process brings a numbered copy when the first is open in Excel, and open files holding up the process.
 > - **Connections:** one row per member end with a Type, and every Excluded one.
 >   - Columns: Connection, Joint, Member, End, Type, Calc, Group, Disposition, Status, Max DCR, Governing Check, Governing Case, Step, **one column per check**, Why, Records, Engine, Rev, Last Run.
->   - A group's connections each show the DCRs of their own demand rows, and list the calc's records.
+>   - A group's connections each show the DCRs of their own demand rows.
+>   - **Records is a link to the filled-in copy** (2026-12-09): the copy that holds the member end's governing row, by its name, with the way to it written from the summary's own folder (`..\..\FilledInCalcs\<rev>\<file>`), so that a click opens it. Where more copies hold a row of it the cell says how many. It was the calc's records as text, named from another folder, and for a batch they were not the member end's own.
+>     - a member end of a batch: the copies that hold its rows;
+>     - connections designed as one on their envelope: the calc's one record, which governs them together;
+>     - any other: the calc's.
+>   - **A check named as one of the summary's own columns** (Status, Why ...) is a column of its own, `Status (check)`: it stopped the summary from being written before (2026-12-09).
+> - **Filled-in copies** (2026-12-09): one row per copy that is kept, with its link, calc, step, template, the member ends and load cases it holds, and how many rows.
 > - **Joints:** the worst connection at each joint (over the limit, then invalid, failed, gaps, not run, OK), its DCR, and the counts.
-> - **Calcs:** one row per calc step and its last run.
+> - **Calcs:** one row per calc step and its last run. Its Record is the link to its copy, or says how many there are.
 > - **Problems:** the plan's problems, and every failed or invalid step.
 >
 > **Status ladder (the first that applies):**

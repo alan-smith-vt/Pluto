@@ -797,6 +797,14 @@ switch ($Verb) {
             # (the reading of the results has just listed them)
             if (-not $readNow) { foreach ($n in $notes) { Write-Host "[note ] $n" -ForegroundColor Yellow } }
             & $exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath refresh -Workbook $wb -NoOpen
+            if ($LASTEXITCODE -eq 3) {
+                # the workbook is refreshed, and something typed is not in it: the engineer looks before anything is calculated
+                Write-CfAll 'stopped: the refresh could not carry everything you had typed (the lines marked [lost ] above).' 'Red'
+                Write-Host '         Look at them, and type again what still matters (the workbook as it was is kept in calcflow\backups).' -ForegroundColor Red
+                Write-Host '         Then run Run all again: it carries on from here.' -ForegroundColor Red
+                if (-not $NoOpen -and (Test-CfWindows) -and [Environment]::UserInteractive) { Invoke-Item -LiteralPath $wb }
+                exit 1
+            }
             if ($LASTEXITCODE -ne 0) {
                 Write-CfAll 'stopped: the workbook was not refreshed (the lines above say why). Then run Run all again.' 'Red'
                 exit 1
@@ -1193,13 +1201,24 @@ switch ($Verb) {
         if (Test-Path -LiteralPath (Join-Path (Join-Path $dir 'calcflow') 'current-package.txt')) { $pkg = Get-CfCurrentPackage $dir }
         else { Write-Host 'No model has been read yet (Post-process .ANL): 2 Beam ends and 3 Load cases stay as they are.' -ForegroundColor Yellow }
         $res = [CalcFlow.EngineerWorkbook]::Refresh($wb, (Join-Path $PSScriptRoot 'CalcFlow.ps1'), $pkg, $h, $tdir)
-        foreach ($n in $res.Notes) { Write-Host "[note ] $n" -ForegroundColor Yellow }
+        $said = @($res.Said); $lost = @($res.Lost)
+        foreach ($n in $said) { Write-Host "[note ] $n" -ForegroundColor Yellow }
+        foreach ($n in $lost) { Write-Host "[lost ] $n" -ForegroundColor Red }
         Write-Host ("kept     {0} (the workbook as it was)" -f $res.Backup)
         $line = [CalcFlow.ProjectBook]::SheetsLine($res.Workbook)
         if ($line) { Write-Host "sheets   $line" }
         Show-CfTabs $res.Workbook
-        Write-Host ("written  {0}: everything you had filled in is carried over ({1} note(s) above)" -f $res.Workbook, $res.Notes.Count) -ForegroundColor Green
+        # what the refresh says of its own work: the notes counted are its own, the lines marked [note ] just above
+        $counted = ''
+        if ($said.Count -gt 0) { $counted = ' ({0} note(s) above)' -f $said.Count }
+        if ($lost.Count -eq 0) { Write-Host ("written  {0}: everything you had filled in is carried over{1}" -f $res.Workbook, $counted) -ForegroundColor Green }
+        else {
+            Write-Host ("written  {0}: {1} thing(s) you had typed are NOT in it: the line(s) marked [lost ] above say which{2}." -f $res.Workbook, $lost.Count, $counted) -ForegroundColor Red
+            Write-Host ("         They are in the workbook as it was: {0}, in {1}." -f [IO.Path]::GetFileName($res.Backup), (Split-Path -Parent $res.Backup)) -ForegroundColor Red
+        }
         if (-not $NoOpen -and (Test-CfWindows) -and [Environment]::UserInteractive) { Invoke-Item -LiteralPath $res.Workbook }
+        # 3: written, and something typed was not carried (Run all stops on it; the menu says it)
+        if ($lost.Count -gt 0) { exit 3 }
         exit 0
     }
     'map' {
@@ -1343,6 +1362,7 @@ switch ($Verb) {
             # how the step ended, by its exit code; what it did is in its own lines, above
             if ($code -eq 0) { Write-Host ('menu     {0}: ended without an error.' -f $pick[1]) -ForegroundColor Green }
             elseif ($code -eq 3 -and $pick[3] -eq 'frame') { Write-Host ('menu     {0}: nothing written. It needs your yes, and there was no window to ask in.' -f $pick[1]) -ForegroundColor Yellow }
+            elseif ($code -eq 3 -and $pick[4] -eq 'refresh') { Write-Host ('menu     {0}: written, but not everything you had typed is in it. Its lines marked [lost ] say what.' -f $pick[1]) -ForegroundColor Red }
             else { Write-Host ('menu     {0}: stopped (exit code {1}). Its lines above say why.' -f $pick[1], $code) -ForegroundColor Red }
             if (-not $piped) {
                 Write-Host 'Press Enter to go back to the menu. ' -NoNewline -ForegroundColor DarkGray

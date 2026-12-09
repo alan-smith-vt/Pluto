@@ -42,8 +42,13 @@ namespace CalcFlow
         }
 
         // ---- 2 Beam ends: a mark at a beam end that 1 Connections does not have
-        public static void ModelConfig(XOutSheet s, int connectionI, int connectionJ)
+        public static void ModelConfig(XOutSheet s, int connectionI, int connectionJ) { ModelConfig(s, connectionI, connectionJ, -1); }
+
+        // nodeI: the column of the beam's first joint (-1: no model has been read). A row with a beam number and no
+        // joint is no beam of the model: a refresh keeps such a row while it holds something typed, and it shows red.
+        public static void ModelConfig(XOutSheet s, int connectionI, int connectionJ, int nodeI)
         {
+            if (nodeI >= 0) Palette.When(s, "A3:A" + N(Last), "AND($A3<>\"\",$" + Col(nodeI) + "3=\"\")", Palette.Bad);
             if (connectionI < 0 || connectionJ < connectionI) return;
             string first = Col(connectionI) + "3";
             Palette.When(s, first + ":" + Col(connectionJ) + N(Last), "AND(" + first + "<>\"\",COUNTIF(" + Of(ProjectBook.ConnectionLib, "$A$3:$A$" + N(Last)) + "," + first + ")=0)", Palette.Bad);

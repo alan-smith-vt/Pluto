@@ -160,6 +160,9 @@ namespace CalcFlow
         public const int SourceRow = 1, UnitRow = 2, ValueRow = 3, HeaderRow = 4, FirstMarkRow = 5;     // of a schedule tab, 0-based
 
         public const string Typed = "Typed here", Own = "Template's own value";
+        // A note of a refresh that starts with this says something the engineer typed is not in the workbook it wrote:
+        // the refresh lists those apart, and Run all stops on them (2026-12-09)
+        public const string NotCarried = "NOT CARRIED: ";
         // the result that reads back what a calculated label says in a calc (the failure mode that governs for the
         // section typed): named by the label's cell, "Mode at Sheet!C5"
         public const string ModePrefix = "Mode at ";
@@ -167,6 +170,12 @@ namespace CalcFlow
         // a column of a table the tool writes (a template's load table), on the template's tab: its Kind on Template
         // Cells, and what its Source can be -> the field "Load table columns" calls it
         public const string LoadKind = "load column", PerEnd = "Typed per beam end";
+        // a row of Template Cells that is no column: a cell the engineer left out, kept with the label beside it so
+        // that a refresh can tell when the template's rows have moved under it
+        public const string LeftKind = "left out";
+        // before an entry of Input cells or Left out cells: the template's layout changed under it and the tool could
+        // not tell where its cell went. The entry is not used until the engineer has looked and taken the mark away.
+        public const string ParkMark = "?";
         public static readonly string[][] TableSources =
         {
             new[] { PerEnd, "" }, new[] { Typed, "" }, new[] { Own, "-" },
@@ -413,6 +422,34 @@ namespace CalcFlow
         [ThreadStatic] static HashSet<string> _renamed;
         public static bool WasRenamed(string tab) { return _renamed != null && _renamed.Contains(tab); }
 
+        // The cells of a saved workbook that sit to the right of a tab's table, on the tabs a refresh writes again: a
+        // refresh carries what is in the tables (a column of the engineer's own inside one too), and nothing beside
+        // them. Each as "tab!cell (its text)". Not on Start, Help or the tool's own tabs, which hold nothing typed
+        // outside their tables' cells.
+        public static List<string> Outside(XWorkbook old)
+        {
+            var list = new List<string>();
+            if (old == null) return list;
+            foreach (XSheet s in old.Sheets)
+            {
+                if (Same(s.Name, "Start") || Same(s.Name, HelpTab) || Same(s.Name, SheetsTab) || Same(s.Name, CellsTab) || Same(s.Name, ListsTab)) continue;
+                var tables = old.Tables.Where(t => Same(t.Sheet, s.Name)).ToList();
+                if (tables.Count == 0) continue;
+                int right = tables.Max(t => t.Right);
+                for (int r = 0; r < s.Rows.Count; r++)
+                {
+                    string[] row = s.Rows[r];
+                    if (row == null) continue;
+                    for (int c = right + 1; c < row.Length; c++)
+                    {
+                        string v = (row[c] ?? "").Trim();
+                        if (v.Length > 0) list.Add(s.Name + "!" + Xlsx.Ref(r, c) + " (" + (v.Length > 30 ? v.Substring(0, 30) + " ..." : v) + ")");
+                    }
+                }
+            }
+            return list;
+        }
+
         // pkg and harvest may each be null (no .anl yet, no templates yet): their tabs are written empty
         public static List<XOutSheet> Sheets(AnalysisPackage pkg, HarvestResult harvest) { return Sheets(pkg, harvest, null, "", null); }
 
@@ -643,6 +680,14 @@ namespace CalcFlow
                         // when the tab holds a heading the tool did not write: a heading that was changed is not a
                         // deleted column (check says so). Nor when the tab has no heading at all.
                         var wasOn = oldCells.Where(x => Same(V(x, "Template"), name)).ToList();
+                        // the cells given by hand follow their labels where the template's rows or columns have moved
+                        if (kept != null && wasOn.Count > 0)
+                        {
+                            TemplateBook tb = Book(books, templatesDir, V(h, "File"));
+                            if (V(t, "Input cells").Length > 0) t["Input cells"] = FollowGiven(V(t, "Input cells"), "Input cells", false, tb, hid, sheet, wasOn, name, V(h, "File"), notes);
+                            if (V(t, "Left out cells").Length > 0) t["Left out cells"] = FollowGiven(V(t, "Left out cells"), "Left out cells", true, tb, hid, sheet, wasOn, name, V(h, "File"), notes);
+                        }
+                        wasOn = wasOn.Where(x => V(x, "Kind") != LeftKind).ToList();       // (from here on: the columns)
                         if (carry != null && carry.Heads.Count > 0 && wasOn.Count > 0)
                         {
                             var gone = wasOn.Where(x => V(x, "Kind") != LoadKind && !carry.Heads.Contains(V(x, "Column"), Xlsx.Headings)).ToList();
@@ -683,6 +728,13 @@ namespace CalcFlow
                             {
                                 var left = outs.Select(x => Row("Sheet", x[0], "Cell", x[1])).ToList();
                                 mine = mine.Where(x => !left.Any(g => Covers(g, x))).ToList();
+                                // each with the label beside it now, for the next refresh to compare (Template Cells)
+                                TemplateBook lb = Book(books, templatesDir, V(h, "File"));
+                                foreach (string[] x in outs)
+                                {
+                                    string[] g = lb == null ? null : GuardOf(lb, hid, lb.Sheet(x[0]), x[1], true);
+                                    cells.Add(Row("Template", name, "Column", "", "Sheet", x[0], "Cell", x[1], "Label cell", g == null ? "" : g[0], "Label", g == null ? "" : g[1], "Kind", LeftKind));
+                                }
                             }
                         }
                         var cols = new List<Dictionary<string, string>>();
@@ -887,6 +939,7 @@ namespace CalcFlow
             if (pkg != null)
             {
                 var added = new List<string>();
+                var usedRows = new HashSet<Dictionary<string, string>>();       // the saved rows that are a beam of the model
                 foreach (PkgMember m in pkg.Members.Values.OrderBy(x => x.Id))
                 {
                     PkgEnd a = pkg.End(m.NodeA, m.Id, "A"), b = pkg.End(m.NodeB, m.Id, "B");
@@ -896,18 +949,43 @@ namespace CalcFlow
                     Dictionary<string, string> was;
                     if (oldBeam.TryGetValue(I(m.Id), out was))
                     {
+                        usedRows.Add(was);
                         foreach (var kv in was) if (kv.Key != "__row" && !ModelFixed.Any(c => Same(c, kv.Key))) row[kv.Key] = (kv.Value ?? "").Trim();
                     }
                     else if (old != null) added.Add(I(m.Id));
                     beams.Add(row);
                 }
                 if (added.Count > 0) notes.Add(added.Count + " beam(s) of the model are new on 2 Beam ends: " + string.Join(", ", added.Take(15).ToArray()) + (added.Count > 15 ? " ..." : ""));
+                // A saved row that is no beam of the model (its number was typed over, the model was renumbered, the beam
+                // was taken out), or a second row of one. While it holds a connection it is kept, at the end of the
+                // tab: a connection is never dropped with its row. Check stops on it (not in the model; two rows) until
+                // the connection has been given to the right beam or the row cleared. A row with no connection goes,
+                // and what else it held is said.
                 foreach (var b in oldModel)
                 {
+                    if (usedRows.Contains(b)) continue;
+                    string idText = V(b, "Beam ID");
+                    var typedHere = b.Where(kv => kv.Key != "__row" && (kv.Value ?? "").Trim().Length > 0 && !ModelFixed.Any(c => Same(c, kv.Key)) && !Same(kv.Key, "Frames into I") && !Same(kv.Key, "Frames into J")).ToList();
                     int id;
-                    if (!int.TryParse(V(b, "Beam ID"), NumberStyles.Integer, Inv, out id) || pkg.Members.ContainsKey(id)) continue;
+                    bool number = int.TryParse(idText, NumberStyles.Integer, Inv, out id);
+                    if (V(b, "Connection I").Length + V(b, "Connection J").Length == 0)
+                    {
+                        if (typedHere.Count > 0)
+                            notes.Add((number ? "beam " + id : "a row of " + ModelConfig + " with no beam number (" + idText + ")") + (number && pkg.Members.ContainsKey(id) ? " had a second row on " + ModelConfig : " is no longer in the model") +
+                                ": the row had no connection and is dropped, with what it held (" + string.Join(", ", typedHere.Take(4).Select(kv => kv.Key + " = " + kv.Value.Trim()).ToArray()) + ")");
+                        else if (number && !pkg.Members.ContainsKey(id)) notes.Add("beam " + id + " is no longer in the model: its row, which had no connection, is dropped");
+                        continue;
+                    }
+                    var ghost = Row("Beam ID", idText);
+                    foreach (var kv in typedHere) ghost[kv.Key] = kv.Value.Trim();
+                    beams.Add(ghost);
                     string had = string.Join(", ", new[] { "I", "J" }.Where(e => V(b, "Connection " + e).Length > 0).Select(e => V(b, "Connection " + e) + " at end " + e).ToArray());
-                    notes.Add("beam " + id + " is no longer in the model: its row is dropped" + (had.Length > 0 ? " (it had " + had + ")" : ""));
+                    string holds = had.Length > 0 ? "with " + had : "with what was typed on it";
+                    if (number && pkg.Members.ContainsKey(id))
+                        notes.Add("beam " + id + " has a second row on " + ModelConfig + ": it is kept at the end of the tab, " + holds + ". Keep one of the two rows and clear the other");
+                    else
+                        notes.Add((idText.Length == 0 ? "a row of " + ModelConfig + " with no beam number" : "beam " + idText + " is not a beam of the model (its number typed over, the model renumbered, or the beam taken out)") +
+                            ": its row is kept at the end of " + ModelConfig + ", " + holds + ". Give that to the right beam, then clear the row");
                 }
             }
             else beams.AddRange(oldModel.Select(Strip));
@@ -921,7 +999,7 @@ namespace CalcFlow
             bool into = schedules.Any(x => x.Rows.Count > SourceRow && x.Rows[SourceRow] != null && Enumerable.Range(0, x.Rows[SourceRow].Length).Any(k => Shown(x.Rows[SourceRow], k).StartsWith("Framed-into", StringComparison.OrdinalIgnoreCase)));
             Fold(mc, ModelCols, ModelFolded, !into);
             Hints.Table(mc, "tblModelConfig", ModelCols);
-            Needs.ModelConfig(mc, Array.IndexOf(ModelCols, "Connection I"), Array.IndexOf(ModelCols, "Connection J"));
+            Needs.ModelConfig(mc, Array.IndexOf(ModelCols, "Connection I"), Array.IndexOf(ModelCols, "Connection J"), pkg == null ? -1 : Array.IndexOf(ModelCols, "Node I"));
             sheets.Add(mc);
 
             // ---- 1 Connections
@@ -955,6 +1033,7 @@ namespace CalcFlow
                 foreach (var r in OldTab(old, was == null ? tab : was.Name)) kept[V(r, "Beam") + "|" + V(r, "End")] = r;
                 var marks = new HashSet<string>(oldLib.Where(x => Same(V(x, "Template"), tname)).Select(x => V(x, "Connection")).Where(x => x.Length > 0), StringComparer.OrdinalIgnoreCase);
                 var erows = new List<Dictionary<string, string>>();
+                var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var b in beams)
                     foreach (string e in new[] { "I", "J" })
                     {
@@ -964,7 +1043,17 @@ namespace CalcFlow
                         kept.TryGetValue(V(b, "Beam ID") + "|" + e, out had);
                         foreach (string f in typed) row[f] = had == null ? "" : V(had, f);
                         erows.Add(row);
+                        listed.Add(V(b, "Beam ID") + "|" + e);
                     }
+                // (a saved row of a beam end that no longer calls a connection of this template goes with it: said,
+                // with what it held, where it held something)
+                foreach (var kv in kept)
+                {
+                    if (listed.Contains(kv.Key)) continue;
+                    var held = typed.Where(f => V(kv.Value, f).Length > 0).Select(f => f + " = " + V(kv.Value, f)).ToList();
+                    if (held.Count > 0)
+                        notes.Add("tab " + tab + ": beam " + V(kv.Value, "Beam") + ", end " + V(kv.Value, "End") + " does not call a connection of this template now: its row is gone, with what it held (" + string.Join(", ", held.Take(6).ToArray()) + (held.Count > 6 ? " ..." : "") + ")");
+                }
                 ek++;
                 var ecols = EndCols.Concat(typed).ToArray();
                 XOutSheet es = WorkbookTables.Sheet(tab, "tblEnds" + I(ek), ecols, erows,
@@ -1004,7 +1093,7 @@ namespace CalcFlow
 
             // ---- Templates
             XOutSheet tt = WorkbookTables.Sheet(TemplatesTab, "tblConfigTemplates", TemplateCols, templates,
-                "One row per calc template (a tab of a template workbook), each with a schedule tab of the same name (in a library of more than 20, the tab is made when a mark on 1 Connections uses the template: add the mark, then run Refresh). Loads: Envelope (the largest and smallest of each force with what acts with it) or All cases. Basis: LRFD or ASD when the template takes only one. Sign map: a row of Setup Sign maps (IDENTITY = the member end's forces as they are). Forces: Member end forces (of the beam end the mark sits at), or Support reaction (the reaction at that beam end's joint, in the same axes: for an anchorage where more than the column lands on the base; the joint must be a support, with its reactions printed for the cases in use). Load table at: the first cell of the template's table of load rows (blank = none); its columns in order (Beam, Node, LC, LC title, Fx to Mz, Section, Connection, Mark, or - for a column to leave alone); how many rows it holds; the units it takes. Where the template's tab shows the table's columns (the last ones on it), what fills a column and its unit are changed on that tab, in its Source and Unit rows: 'Load table columns' and the two units here are then written by the tool. Input cells / Result cells: only when the columns found for the template are not the ones you want: list its input cells and result cells yourself (B4, B6:B9, Sheet2!C3; 'table B5:C12' for a block typed as one table; 'Anchors = table B5:C12' to name the column; start with the word also to add the cells to the ones found instead of replacing them), then run Refresh.",
+                "One row per calc template (a tab of a template workbook), each with a schedule tab of the same name (in a library of more than 20, the tab is made when a mark on 1 Connections uses the template: add the mark, then run Refresh). Loads: Envelope (the largest and smallest of each force with what acts with it) or All cases. Basis: LRFD or ASD when the template takes only one. Sign map: a row of Setup Sign maps (IDENTITY = the member end's forces as they are). Forces: Member end forces (of the beam end the mark sits at), or Support reaction (the reaction at that beam end's joint, in the same axes: for an anchorage where more than the column lands on the base; the joint must be a support, with its reactions printed for the cases in use). Load table at: the first cell of the template's table of load rows (blank = none); its columns in order (Beam, Node, LC, LC title, Fx to Mz, Section, Connection, Mark, or - for a column to leave alone); how many rows it holds; the units it takes. Where the template's tab shows the table's columns (the last ones on it), what fills a column and its unit are changed on that tab, in its Source and Unit rows: 'Load table columns' and the two units here are then written by the tool. Input cells / Result cells: only when the columns found for the template are not the ones you want: list its input cells and result cells yourself (B4, B6:B9, Sheet2!C3; 'table B5:C12' for a block typed as one table; 'Anchors = table B5:C12' to name the column; start with the word also to add the cells to the ones found instead of replacing them), then run Refresh. A cell given here is an address: when rows are put into the template or taken out, a refresh follows the label that was beside the cell and corrects the address, and says so. Where it cannot tell where the cell went (the label is gone, or stands in two places) it puts a " + ParkMark + " before the entry and does not use it; check then stops the template's calcs: look at the template, correct the address if the cell has moved, and take the " + ParkMark + " away. The same holds for Left out cells.",
                 c => c == "Template" ? ColumnKind.Key : (c == "ID" || c == "File" || c == "Sheet" || c == "Sha256") ? ColumnKind.Reference : ColumnKind.Input);
             tt.Width(Array.IndexOf(TemplateCols, "Load table columns"), 48);
             tt.Width(Array.IndexOf(TemplateCols, "Input cells"), 40); tt.Width(Array.IndexOf(TemplateCols, "Result cells"), 30); tt.Width(Array.IndexOf(TemplateCols, "Left out cells"), 26);
@@ -1344,10 +1433,12 @@ namespace CalcFlow
         {
             why = "";
             var list = new List<string[]>();
+            int parked = 0;
             foreach (string raw in (text ?? "").Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 string item = raw.Trim(), given = "";
                 if (item.Length == 0) continue;
+                if (item.StartsWith(ParkMark, StringComparison.Ordinal)) { parked++; continue; }      // set aside until the engineer has looked
                 int eq = item.IndexOf('=');
                 if (eq > 0) { given = item.Substring(0, eq).Trim(); item = item.Substring(eq + 1).Trim(); }
                 bool table = Regex.IsMatch(item, @"\btable\b", RegexOptions.IgnoreCase);
@@ -1365,8 +1456,132 @@ namespace CalcFlow
                 for (int r = r0; r <= r1; r++)
                     for (int c = c0; c <= c1; c++) list.Add(new[] { sheet, Xlsx.Ref(r, c), "", r1 > r0 || c1 > c0 ? "" : given });
             }
-            if (list.Count == 0) { why = "no cell is given"; return null; }
+            if (list.Count == 0 && parked == 0) { why = "no cell is given"; return null; }
             return list;
+        }
+
+        // the entries of a list of cells that are set aside (marked with a ?), as typed without the mark
+        public static List<string> Parked(string text)
+        {
+            Also(ref text);
+            return (text ?? "").Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim())
+                .Where(x => x.StartsWith(ParkMark, StringComparison.Ordinal)).Select(x => x.Substring(ParkMark.Length).Trim()).ToList();
+        }
+
+        static string Flat(string s) { return Regex.Replace(s ?? "", @"\s+", " ").Trim(); }
+
+        // What guards a cell given by hand: the cell of its label and the label, as harvest reads them. A cell that is
+        // left out and has no label is guarded by what it holds itself (a line of instructions). null: no such cell.
+        static string[] GuardOf(TemplateBook b, string id, TSheet s, string cell, bool leftOut)
+        {
+            int c, r;
+            if (s == null || !Xlsx.ParseRef(cell.Split(':')[0], out c, out r)) return null;
+            Dictionary<string, string> d = Harvest.InputAt(b, id, s, r, c);
+            string gc = V(d, "GuardCell"), gt = V(d, "GuardText");
+            if (gt.Trim().Length == 0 && leftOut) { gc = Xlsx.Ref(r, c); gt = TemplateBook.TextOf(s, r, c); }
+            return new[] { gc, gt };
+        }
+
+        // The cells an engineer gave by hand (Input cells, Left out cells) are addresses, and an address does not
+        // follow its cell when rows or columns are put into the template or taken out: a value typed for one input
+        // would be written into another, with nothing said (found by the test users, 2026-12-08). Template Cells keeps
+        // the label that sat beside each such cell at the last refresh, and each entry is held against it:
+        //   - the same label is beside the cell: the entry stands;
+        //   - the label is found in one other place, and the cell that far from it reads that label as its own: the
+        //     entry follows it (its address is corrected, and it is said);
+        //   - the label is nowhere, or in several places: the tool cannot tell, and does not guess. The entry is set
+        //     aside with a ? before it: it is not used, what was typed for it is kept on the tab, and Check stops the
+        //     template's calcs until the engineer has looked and taken the ? away.
+        // An entry with no label saved (a cell with nothing beside it, a workbook from before) cannot be held against
+        // anything and stands. Returns the text for the Setup Templates tab.
+        static string FollowGiven(string text, string column, bool leftOut, TemplateBook b, string id, string sheet, List<Dictionary<string, string>> wasOn, string name, string file, List<string> notes)
+        {
+            if (b == null) return text;
+            string rest = text;
+            bool also = Also(ref rest);
+            string lead = also ? text.Substring(0, text.Length - rest.Length) : "";
+            var entries = rest.Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
+            bool changed = false;
+            for (int k = 0; k < entries.Count; k++)
+            {
+                string raw = entries[k], why;
+                if (raw.StartsWith(ParkMark, StringComparison.Ordinal)) continue;
+                List<string[]> items = ParseCells(raw, sheet, out why);
+                if (items == null || items.Count == 0) continue;        // (not a cell: said where the list is read)
+                TSheet s = b.Sheet(items[0][0]);
+                if (s == null) continue;
+                // what each of its cells was guarded by, and whether it still is
+                int dr = 0, dc = 0, moved = 0, lost = 0, same = 0;
+                string wasLabel = "", nowLabel = "", wasAt = "", places = "";
+                foreach (string[] it in items)
+                {
+                    var saved = wasOn.FirstOrDefault(x => (V(x, "Kind") == LeftKind) == leftOut && V(x, "Kind") != LoadKind && Same(V(x, "Sheet"), it[0]) && Same(V(x, "Cell"), it[1]));
+                    if (saved == null || Flat(V(saved, "Label")).Length == 0 || V(saved, "Label cell").IndexOf('!') >= 0) continue;
+                    string[] now = GuardOf(b, id, s, it[1], leftOut);
+                    if (now != null && string.Equals(Flat(now[1]), Flat(V(saved, "Label")), StringComparison.OrdinalIgnoreCase)) { same++; continue; }
+                    int c0, r0, lc0, lr0;
+                    if (!Xlsx.ParseRef(it[1].Split(':')[0], out c0, out r0) || !Xlsx.ParseRef(V(saved, "Label cell"), out lc0, out lr0)) continue;
+                    if (wasLabel.Length == 0) { wasLabel = Flat(V(saved, "Label")); nowLabel = now == null ? "" : Flat(now[1]); wasAt = it[1].Split(':')[0]; }
+                    // where that label is now: each place it stands, taken when the cell as far from it reads it as its own
+                    var found = new List<int[]>();
+                    int seen = 0;
+                    foreach (TCell cell in s.Cells.Values)
+                    {
+                        if (!string.Equals(Flat(cell.Value), Flat(V(saved, "Label")), StringComparison.OrdinalIgnoreCase)) continue;
+                        seen++;
+                        int nr = r0 + (cell.Row - lr0), nc = c0 + (cell.Col - lc0);
+                        if (nr < 0 || nc < 0) continue;
+                        string[] g = GuardOf(b, id, s, Xlsx.Ref(nr, nc), leftOut);
+                        if (g != null && string.Equals(Flat(g[1]), Flat(V(saved, "Label")), StringComparison.OrdinalIgnoreCase)) found.Add(new[] { cell.Row - lr0, cell.Col - lc0 });
+                    }
+                    if (places.Length == 0) places = seen == 0 ? "that label is nowhere on sheet " + s.Name + " now" : seen == 1 ? "that label is on the sheet, but not beside a cell as it was" : "that label is in " + I(seen) + " places on the sheet";
+                    if (found.Count != 1) { lost++; continue; }
+                    if (moved > 0 && (found[0][0] != dr || found[0][1] != dc)) { lost++; continue; }        // its cells went different ways
+                    dr = found[0][0]; dc = found[0][1]; moved++;
+                }
+                if (moved == 0 && lost == 0) continue;
+                // (a range whose cells do not all follow the one way is not moved in part)
+                if (lost > 0 || (same > 0 && moved > 0))
+                {
+                    entries[k] = ParkMark + raw;
+                    changed = true;
+                    notes.Add("template " + name + ": '" + raw + "' in '" + column + "' on " + TemplatesTab + " may no longer be the cell it was given for. The label beside " + wasAt + " was '" + wasLabel + "', and " +
+                        (nowLabel.Length == 0 ? "there is none now" : "is '" + nowLabel + "' now") + "; " + places + ". The entry is marked with a " + ParkMark + " and is not used until you have looked: open " + file +
+                        ", correct the address if the cell has moved, then take the " + ParkMark + " away and run Refresh." + (leftOut ? "" : " What was typed for it stays on the tab."));
+                    continue;
+                }
+                string follows = Shifted(raw, dr, dc);
+                if (follows == null) { entries[k] = ParkMark + raw; changed = true; notes.Add("template " + name + ": '" + raw + "' in '" + column + "' on " + TemplatesTab + " has moved in " + file + " and its address could not be written again: it is marked with a " + ParkMark + ". Correct it, then take the " + ParkMark + " away"); continue; }
+                entries[k] = follows;
+                changed = true;
+                notes.Add("template " + name + ": the cell given in '" + column + "' as '" + raw + "' has moved in " + file + " (its label '" + wasLabel + "' moved, " + Way(dr, dc) + "): the entry is now '" + follows + "'" +
+                    (leftOut ? "" : ", and what was typed for it is kept"));
+            }
+            return changed ? lead + string.Join(", ", entries.ToArray()) : text;
+        }
+
+        static string Way(int dr, int dc)
+        {
+            var parts = new List<string>();
+            if (dr != 0) parts.Add(I(Math.Abs(dr)) + " row(s) " + (dr > 0 ? "down" : "up"));
+            if (dc != 0) parts.Add(I(Math.Abs(dc)) + " column(s) " + (dc > 0 ? "right" : "left"));
+            return string.Join(" and ", parts.ToArray());
+        }
+
+        // an entry of a list of cells with its address moved by rows and columns; what is before the address (a name,
+        // a sheet, the word table) stays as typed. null when the address is not found in it or would leave the sheet
+        static string Shifted(string raw, int dr, int dc)
+        {
+            int from = Math.Max(raw.LastIndexOf('!'), raw.LastIndexOf('=')) + 1;
+            Match m = Regex.Match(raw.Substring(from), @"(?<![A-Za-z0-9_])(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?::(\$?)([A-Za-z]{1,3})(\$?)(\d+))?(?![A-Za-z0-9_])");
+            if (!m.Success) return null;
+            int c0, r0, c1, r1;
+            if (!Xlsx.ParseRef(m.Groups[2].Value + m.Groups[4].Value, out c0, out r0)) return null;
+            c1 = c0; r1 = r0;
+            if (m.Groups[6].Success && !Xlsx.ParseRef(m.Groups[6].Value + m.Groups[8].Value, out c1, out r1)) return null;
+            if (r0 + dr < 0 || c0 + dc < 0) return null;
+            string now = Xlsx.Ref(r0 + dr, c0 + dc) + (m.Groups[6].Success ? ":" + Xlsx.Ref(r1 + dr, c1 + dc) : "");
+            return raw.Substring(0, from + m.Index) + now + raw.Substring(from + m.Index + m.Length);
         }
 
         // the inputs an engineer gave for a template, as harvest would list them; null with a reason
@@ -1523,11 +1738,16 @@ namespace CalcFlow
             {
                 var have = new HashSet<string>(cols.Select(c => V(c, "Column")), Xlsx.Headings);
                 foreach (string h in carry.Heads)
-                    if (!have.Contains(h) && carry.Rows.Any(r => V(r, h).Length > 0))
-                    {
-                        cols.Add(Row("Column", h));
-                        notes.Add("tab " + name + ": column '" + h + "' is no longer an input of the template (renamed or moved in the template?). It is kept at the end with its values: move them to the right column, then delete it");
-                    }
+                {
+                    if (have.Contains(h)) continue;
+                    // (kept while it holds a value, or a Source that reads the model: neither is dropped unsaid)
+                    string so0 = carry.Source.ContainsKey(h) ? carry.Source[h].Trim() : "";
+                    bool values = carry.Rows.Any(r => V(r, h).Length > 0), reads = so0.Length > 0 && !Same(so0, Typed) && !Same(so0, Own);
+                    if (!values && !reads) continue;
+                    cols.Add(Row("Column", h));
+                    notes.Add("tab " + name + ": column '" + h + "' is no longer an input of the template (renamed or moved in the template?). It is kept at the end with " +
+                        (values ? "its values" : "its Source (" + so0 + ")") + ": move " + (values ? "them" : "it") + " to the right column, then delete it");
+                }
             }
             var s = new XOutSheet(name);
             var label = new XStyle(); label.Bold = true; label.Color = Palette.GreyText;
@@ -2075,6 +2295,15 @@ namespace CalcFlow
                         else res.Error(name, "row " + (r + 1) + ": connection " + mark + " uses template " + of + " (" + ConnectionLib + "), so its row belongs on that tab");
                     }
                     continue;
+                }
+                // an entry of the cells given by hand that a refresh set aside (FollowGiven): nothing of this template
+                // is calculated until the engineer has looked at it
+                foreach (string given in new[] { "Input cells", "Left out cells" })
+                {
+                    List<string> parked = Parked(V(t, given));
+                    if (parked.Count > 0)
+                        res.Error(TemplatesTab, "template " + name + ": '" + given + "' has " + (parked.Count == 1 ? "an entry" : I(parked.Count) + " entries") + " marked with a " + ParkMark + " (" + string.Join(", ", parked.Take(4).ToArray()) + (parked.Count > 4 ? " ..." : "") +
+                            "). The template's layout changed under " + (parked.Count == 1 ? "it" : "them") + " and a refresh could not tell where the cell went: open the template, correct the address if the cell has moved, take the " + ParkMark + " away, then run Refresh");
                 }
                 string frame = V(t, "Sign map").Length == 0 ? "IDENTITY" : V(t, "Sign map");
                 if (!frames.Contains(frame)) res.Error(TemplatesTab, "template " + name + ": no sign map '" + frame + "' on the Setup Sign maps tab");
