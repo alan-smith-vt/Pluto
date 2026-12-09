@@ -329,6 +329,12 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   `Earlier`. Excel prints in a child stage, LibreOffice where there is none. **Run by the user on their machine
   the same day, with Excel: "works and looks good".** Not tried there, as far as was said: a hidden result tab, a
   workbook with its structure protected, a PDF held open while its calc runs again.
+- **Setup with the frame workbook gone (2026-12-09;
+  [[vault/decisions/2026-12-09-calcflow-setup-again|2026-12-09-calcflow-setup-again]]).** The user deleted a
+  project's frame workbook to have it made again from a new STAAD model, and Setup made none: it took the name on
+  the Start tab on trust. It now finds or writes the frame workbook as on a first Setup, says the named one was
+  gone, and changes the one Start cell when the name differs (the workbook as it was kept in `calcflow\backups`);
+  with two `.std` it stops and asks. **Not run in Excel; waiting on the user's try.**
 - **Seen by the user and good (2026-12-07):** Run all, the design summary after Run calcs on a real project, and a
   real plate model through Run STAAD (centre von Mises, `Stress check` = agrees).
 - **Waiting on the user:** `Setup.cmd` again on their model (the next refusals, if any; then the dated copy and

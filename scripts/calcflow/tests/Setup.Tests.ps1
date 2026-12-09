@@ -295,6 +295,161 @@ Test 'Setup stops on a folder with several frame workbooks and names them; a wor
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $proj 'CalcFlow.xlsx'))) 'nothing is set up'
 }
 
+# ---- the frame workbook deleted, to be written again from a STAAD model (2026-12-09): Setup took the name on the
+# Start tab on trust, wrote nothing, and said the project was set up.
+# a project set up from the master on a STAAD model of this name
+function New-SetUp([string]$Name, [string]$Model) {
+    $p = Join-Path $tmp $Name
+    New-Item -ItemType Directory -Force -Path $p | Out-Null
+    Set-Std (Join-Path $p "$Model.std")
+    $o = Invoke-CfCli setup -Out $p -Master $master -Templates $lib
+    if ($LASTEXITCODE -ne 0) { throw ($o -join "`n") }
+    return $p
+}
+# Setup as its user sees it: the working lines not shown
+function Invoke-SetupShown([string]$Folder) {
+    $was = $env:CALCFLOW_DETAIL
+    [Environment]::SetEnvironmentVariable('CALCFLOW_DETAIL', $null)
+    try { return @(Invoke-CfCli setup -Out $Folder -Master $master -Templates $lib) } finally { $env:CALCFLOW_DETAIL = $was }
+}
+function Get-SetupCopies([string]$Folder) { return @(Get-ChildItem -LiteralPath (Join-Path $Folder 'calcflow/backups') -Filter 'CalcFlow (before setup *).xlsx' -ErrorAction SilentlyContinue) }
+
+Test 'the frame workbook deleted, its STAAD model still the one in the folder: Setup writes the workbook again and says the named one was gone; CalcFlow.xlsx, which names it already, is not touched' {
+    $proj = New-SetUp 'again-same' 'rack'
+    $wb = Join-Path $proj 'CalcFlow.xlsx'
+    $h = [CalcFlow.SharedFile]::Sha256($wb)
+    Remove-Item -LiteralPath (Join-Path $proj 'rack.xlsx')
+    $o = Invoke-SetupShown $proj
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $k = [Array]::IndexOf([string[]]$o, '  1  Frame workbook    written  rack.xlsx from rack.std')
+    Assert-True ($k -gt 0) ($o -join "`n")
+    Assert-Equal $o[$k + 1] "       - rack.xlsx, the frame workbook CalcFlow.xlsx's Start tab names, is not in this folder."
+    Assert-Equal @($o | Where-Object { $_ -eq '  2  CalcFlow.xlsx     kept: it is yours once written, and is never written over' }).Count 1 ($o -join "`n")
+    Assert-Equal @($o | Where-Object { $_ -eq ' DONE   the project is set up' }).Count 1 ($o -join "`n")
+    Assert-True ([CalcFlow.Flow]::IsFrameWorkbook((Join-Path $proj 'rack.xlsx'))) 'the frame workbook is there again'
+    Assert-Equal ([CalcFlow.SharedFile]::Sha256($wb)) $h 'the name is the one the Start tab has: nothing to change'
+    Assert-Equal (Get-SetupCopies $proj).Count 0
+    # and once it is there, Setup is as it was: the name on the Start tab, nothing written
+    $h2 = [CalcFlow.SharedFile]::Sha256((Join-Path $proj 'rack.xlsx'))
+    $o = Invoke-CfCli setup -Out $proj -Master $master -Templates $lib
+    Assert-Equal (& $said $o 'frame    rack.xlsx: named on CalcFlow.xlsx''s Start tab') 1 ($o -join "`n")
+    Assert-Equal ([CalcFlow.SharedFile]::Sha256((Join-Path $proj 'rack.xlsx'))) $h2
+}
+
+Test 'the frame workbook deleted and a model of another name in the folder: the workbook is written from it, the one cell of the Start tab that names it follows, the workbook as it was is kept, and Run all starts from the new model' {
+    $proj = New-SetUp 'again-renamed' 'rack'
+    $wb = Join-Path $proj 'CalcFlow.xlsx'
+    Remove-Item -LiteralPath (Join-Path $proj 'rack.xlsx')
+    Move-Item -LiteralPath (Join-Path $proj 'rack.std') -Destination (Join-Path $proj 'tower.std')
+    $before = [CalcFlow.Xlsx]::Read($wb)
+    $o = Invoke-SetupShown $proj
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $k = [Array]::IndexOf([string[]]$o, '  1  Frame workbook    written  tower.xlsx from tower.std')
+    Assert-True ($k -gt 0) ($o -join "`n")
+    Assert-Equal $o[$k + 1] "       - rack.xlsx, the frame workbook CalcFlow.xlsx's Start tab names, is not in this folder."
+    $k = [Array]::IndexOf([string[]]$o, '  2  CalcFlow.xlsx     kept, with "Frame workbook" on its Start tab now tower.xlsx')
+    Assert-True ($k -gt 0) ($o -join "`n")
+    Assert-Equal ($o[$k + 1].Replace('/', '\')) '       - It was rack.xlsx. The workbook as it was is in calcflow\backups.'
+    Assert-Equal @($o | Where-Object { $_ -eq '   1. Open tower.xlsx and finish the model there.' }).Count 1 ($o -join "`n")
+    Assert-True ([CalcFlow.Flow]::IsFrameWorkbook((Join-Path $proj 'tower.xlsx')))
+    # one cell of the workbook changed, and the workbook as it was is kept
+    $kept = Get-SetupCopies $proj
+    Assert-Equal $kept.Count 1
+    Assert-Equal "$([CalcFlow.EngineerWorkbook]::Settings($kept[0].FullName)['Frame workbook']) -> $([CalcFlow.EngineerWorkbook]::Settings($wb)['Frame workbook'])" 'rack.xlsx -> tower.xlsx'
+    $after = [CalcFlow.Xlsx]::Read($wb)
+    Assert-Equal (@($after.Sheets | ForEach-Object { $_.Name }) -join '|') (@($before.Sheets | ForEach-Object { $_.Name }) -join '|')
+    $cell = Get-StartCell $wb 'Frame workbook'
+    $differ = @()
+    foreach ($s in $before.Sheets) { $t = $after.Sheet($s.Name); foreach ($r in 0..80) { foreach ($c in 0..25) { if ($s.Text($r, $c) -ne $t.Text($r, $c)) { $differ += "$($s.Name)!$([CalcFlow.Xlsx]::Ref($r, $c))" } } } }
+    Assert-Equal ($differ -join ', ') "Start!$cell" 'nothing else of the workbook is changed'
+    Assert-Equal ([CalcFlow.XlsxCheck]::Tables($wb) + [CalcFlow.XlsxCheck]::Validations($wb)).Count 0
+    Copy-Item -LiteralPath $wb -Destination (Join-Path $dir 'CalcFlow after setup again.xlsx') -Force
+    # Run all goes on from the new workbook: its model is analysed and read
+    $o = Invoke-CfCli all -Workbook $wb -NoOpen -StaadProgram $engine
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      the STAAD model: tower.std and tower.xlsx are one model, nothing to write') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      STAAD: analysing tower.std (it has no results yet):*') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      waits for you: no beam end has a connection yet.') 1 ($o -join "`n")
+}
+
+Test 'the frame workbook deleted and two models in the folder: Setup stops, names them, says which was the deleted workbook''s, and writes nothing' {
+    $proj = New-SetUp 'again-two' 'rack'
+    $wb = Join-Path $proj 'CalcFlow.xlsx'
+    $h = [CalcFlow.SharedFile]::Sha256($wb)
+    Remove-Item -LiteralPath (Join-Path $proj 'rack.xlsx')
+    Set-Std (Join-Path $proj 'tower.std')
+    $o = Invoke-SetupShown $proj
+    Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
+    $k = [Array]::IndexOf([string[]]$o, ' STOPPED: 2 STAAD models are in this folder')
+    Assert-True ($k -gt 0) ($o -join "`n")
+    Assert-Equal (@($o[($k + 2)..($k + 8)]) -join "`n") (@(
+        ' rack.std, tower.std',
+        ' Setup cannot tell which one the frame workbook is to be written from.',
+        " rack.xlsx, the frame workbook CalcFlow.xlsx's Start tab names, is not in this folder. rack.std was its",
+        ' model.',
+        ' What to do',
+        '   1. Keep that one here and move the others out of the folder.',
+        '   2. Then run Setup again.') -join "`n")
+    Assert-Equal @([CalcFlow.Flow]::FrameWorkbooks($proj)).Count 0 'no frame workbook is written'
+    Assert-Equal ([CalcFlow.SharedFile]::Sha256($wb)) $h
+    Assert-Equal (Get-SetupCopies $proj).Count 0
+    # with no model at all it says the same of the workbook that is gone
+    Remove-Item -LiteralPath (Join-Path $proj 'tower.std'), (Join-Path $proj 'rack.std')
+    $o = Invoke-SetupShown $proj
+    Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
+    Assert-Equal @($o | Where-Object { $_ -eq ' STOPPED: no STAAD model (.std) and no frame workbook is in this folder' }).Count 1 ($o -join "`n")
+    Assert-Equal @($o | Where-Object { $_ -eq " rack.xlsx, the frame workbook CalcFlow.xlsx's Start tab names, is not in this folder." }).Count 1 ($o -join "`n")
+}
+
+Test 'the frame workbook deleted and another frame workbook put in the folder: it is taken as it is, and the Start tab names it' {
+    $proj = New-SetUp 'again-other' 'rack'
+    $wb = Join-Path $proj 'CalcFlow.xlsx'
+    Remove-Item -LiteralPath (Join-Path $proj 'rack.xlsx')
+    Copy-Item -LiteralPath (Join-Path $tmp 'proj-b/rack.xlsx') -Destination (Join-Path $proj 'frame two.xlsx')
+    $was = [CalcFlow.SharedFile]::Sha256((Join-Path $proj 'frame two.xlsx'))
+    $o = Invoke-CfCli setup -Out $proj -Master $master -Templates $lib
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o "frame    rack.xlsx, the frame workbook CalcFlow.xlsx's Start tab names, is not in this folder.") 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'frame    frame two.xlsx: the frame workbook of this folder, left as it is') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'changed  CalcFlow.xlsx: "Frame workbook" on its Start tab is now frame two.xlsx (it was rack.xlsx). The workbook as it was: *') 1 ($o -join "`n")
+    Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings($wb)['Frame workbook']) 'frame two.xlsx'
+    Assert-Equal ([CalcFlow.SharedFile]::Sha256((Join-Path $proj 'frame two.xlsx'))) $was 'the frame workbook is not touched'
+    Assert-Equal (Get-SetupCopies $proj).Count 1
+}
+
+Test 'CalcFlow.xlsx open in Excel when its Start tab is to follow: the frame workbook is written, the workbook is left, and Setup says what to type; a setting the Start tab has not is refused' {
+    $proj = New-SetUp 'again-open' 'rack'
+    $wb = Join-Path $proj 'CalcFlow.xlsx'
+    $h = [CalcFlow.SharedFile]::Sha256($wb)
+    Remove-Item -LiteralPath (Join-Path $proj 'rack.xlsx')
+    Move-Item -LiteralPath (Join-Path $proj 'rack.std') -Destination (Join-Path $proj 'tower.std')
+    # (as Excel holds a workbook: it can be read, not written)
+    $held = [IO.File]::Open($wb, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+    try { $o = Invoke-SetupShown $proj } finally { $held.Dispose() }
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal @($o | Where-Object { $_ -eq '  1  Frame workbook    written  tower.xlsx from tower.std' }).Count 1 ($o -join "`n")
+    $k = [Array]::IndexOf([string[]]$o, '  2  CalcFlow.xlsx     kept; "Frame workbook" on its Start tab still says rack.xlsx')
+    Assert-True ($k -gt 0) ($o -join "`n")
+    Assert-Equal $o[$k + 1] '       - It could not be changed to tower.xlsx: CalcFlow.xlsx is open in Excel.'
+    $k = [Array]::IndexOf([string[]]$o, "   1. Type tower.xlsx in `"Frame workbook`" on CalcFlow.xlsx's Start tab (it still says rack.xlsx), and")
+    Assert-True ($k -gt 0) ($o -join "`n")
+    Assert-Equal $o[$k + 1] '      save: Run all starts from it.'
+    Assert-Equal ([CalcFlow.SharedFile]::Sha256($wb)) $h 'the workbook is as it was'
+    Assert-Equal (Get-SetupCopies $proj).Count 0
+    # Setup again with the workbook closed: the frame workbook is the one in the folder now, and the cell follows
+    $o = Invoke-CfCli setup -Out $proj -Master $master -Templates $lib
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o 'frame    tower.xlsx: the frame workbook of this folder, left as it is') 1 ($o -join "`n")
+    Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings($wb)['Frame workbook']) 'tower.xlsx'
+    Assert-Equal (Get-SetupCopies $proj).Count 1
+    $h = [CalcFlow.SharedFile]::Sha256($wb)
+    $refused = $null
+    try { [void][CalcFlow.EngineerWorkbook]::SetSetting($wb, 'No such setting', 'x') } catch { $refused = $_.Exception.InnerException.Message }
+    Assert-Equal $refused "CalcFlow.xlsx has no 'No such setting' setting on its Start tab"
+    Assert-Equal ([CalcFlow.SharedFile]::Sha256($wb)) $h 'and nothing is written'
+    Assert-Equal (Get-SetupCopies $proj).Count 1
+}
+
 Test 'with no master, Setup makes the workbook from the templates folder; in the master''s own folder it refuses; a master that is gone is said' {
     $proj = Join-Path $tmp 'proj-d'
     New-Item -ItemType Directory -Force -Path $proj | Out-Null
