@@ -319,6 +319,18 @@ Test 'the Start tab is a checklist: one link, to the menu; a row a step, with wh
     Assert-Equal $now['Fill in what differs from one beam end to the next'] 'to do|1 cell(s) empty'
 }
 
+Test 'the counts of the Start tab are formulas every Excel works out: none needs array entry that it does not have, and none uses TRANSPOSE' {
+    # (LibreOffice, which calculates them here, takes TRANSPOSE inside a plain formula; Excel before 365 gives #VALUE!)
+    $x = Get-SheetXml (Join-Path (Join-Path $dir 'proj-start') 'CalcFlow.xlsx') 'Start'
+    Assert-True ($x -notmatch 'TRANSPOSE') 'no TRANSPOSE in a formula of the Start tab'
+    $mm = @([regex]::Matches($x, '<f[^>]*>[^<]*MMULT[^<]*</f>') | ForEach-Object { $_.Value })
+    Assert-True ($mm.Count -ge 1) 'the count of connections with nothing typed multiplies a matrix'
+    foreach ($f in $mm) {
+        Assert-Match $f '^<f t="array" ref="H\d+">' 'entered as an array formula of its one cell'
+        Assert-Match $f 'MMULT\(--\([^)]*&lt;&gt;&quot;&quot;\),\{1(;1)*\}\)' 'a one for each column, written out'
+    }
+}
+
 Test 'the Start tab of a workbook with no model has the steps a master has: its link runs Refresh, and nothing asks for a beam end' {
     $m = Join-Path (Join-Path $dir 'central') 'CalcFlow.xlsx'
     $st = [CalcFlow.TemplateBook]::Open($m).Sheet('Start')

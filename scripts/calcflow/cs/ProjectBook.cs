@@ -2289,8 +2289,12 @@ namespace CalcFlow
                     }
                 if (toType && lastCol >= 1)
                 {
+                    // (a one for each column, written out: it was TRANSPOSE(COLUMN(B1:L1)^0), which Excel before 365
+                    // works out as an array only in an array formula, so the count read #VALUE! there and LibreOffice,
+                    // which the tests calculate with, did not show it. Found on the engineer's master, 2026-12-09.)
                     string row1 = I(FirstMarkRow + 1), L = Xlsx.ColName(lastCol);
-                    lacking += "+SUMPRODUCT((" + q(name) + "$A$" + row1 + ":$A$2000<>\"\")*(MMULT(--(" + q(name) + "$B$" + row1 + ":$" + L + "$2000<>\"\"),TRANSPOSE(COLUMN(" + q(name) + "$B$1:$" + L + "$1)^0))=0))";
+                    string ones = "{" + string.Join(";", Enumerable.Repeat("1", lastCol).ToArray()) + "}";
+                    lacking += "+SUMPRODUCT((" + q(name) + "$A$" + row1 + ":$A$2000<>\"\")*(MMULT(--(" + q(name) + "$B$" + row1 + ":$" + L + "$2000<>\"\")," + ones + ")=0))";
                 }
                 c.NoRow.Add(lacking);
                 XOutSheet es = ends < 0 ? null : tabOf(Shown(tt.Rows[r], ends));
