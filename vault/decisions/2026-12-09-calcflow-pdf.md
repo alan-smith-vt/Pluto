@@ -68,10 +68,9 @@ reported in the CalcFlow workbook, into `FilledInCalcs\PDF\`. Four things were p
   hidden tab shown, a missing tab and a copy that does not open listed, nothing saved).
 - The full suite on a copy of the tree: 350 tests, 0 failed; then that stand-in test added, and `Pdf.Tests` (12) and
   `Console.Tests` (17) run again, 0 failed. Both strict C# 5 compiles.
-- **Not run: Excel.** The stage has not printed with Excel anywhere: no Excel here. Its script parses, its flow ran
-  on the stand-in, and the calls are the ones Excel documents, but a first print on the production machine is the
-  test. Things that
-  could differ there: a tab with no print area and a wide table (it prints over as many pages as Excel makes of
-  it), a workbook whose structure is protected with a hidden result tab (the tab cannot be shown, and the PDF is
-  listed as not printed), and a machine with no printer set up at all (Excel lays pages out against a printer).
+- **Run with Excel by the engineer, on their machine, the same day:** the menu's 8 on their project; in their
+  words it "works and looks good". No Excel is here, so until then the stage had only its flow on the stand-in.
+- **Still not seen, as far as was said:** a workbook whose structure is protected with a hidden result tab (the tab
+  cannot be shown, and the PDF is listed as not printed), a PDF held open in a viewer while its calc runs again, and
+  a machine with no printer set up at all (Excel lays pages out against a printer).
 - Nothing of the engineer's templates is in the tests: the fixtures are made up.

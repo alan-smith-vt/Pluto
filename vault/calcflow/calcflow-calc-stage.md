@@ -110,7 +110,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 summary -
 > Decided with the engineer on 2026-12-09: [[vault/decisions/2026-12-09-calcflow-pdf|2026-12-09-calcflow-pdf]].
 > - **What:** for each calc that came out on the model in use, each tab of its filled-in copy that holds a reported result (a ratio, a status or a value; not a `health` flag) is printed, a PDF of its own, as the template prints it. Named as the copy; the tab is added where a copy prints more than one.
 > - **When:** the menu's 8, `CalcFlow.ps1 pdf -Workbook <CalcFlow.xlsx>`. Only a PDF that is missing or older than its copy is printed (`-All`: every one). Nothing is calculated.
-> - **By:** Excel in a child stage with a deadline (`stages/Print-Pdfs.ps1`, `ExportAsFixedFormat` a tab); LibreOffice where there is no Excel, on a copy in which no other tab has anything to print (`XlsxPatch.OnlySheet`). **The Excel stage has not run anywhere yet.**
+> - **By:** Excel in a child stage with a deadline (`stages/Print-Pdfs.ps1`, `ExportAsFixedFormat` a tab); LibreOffice where there is no Excel, on a copy in which no other tab has anything to print (`XlsxPatch.OnlySheet`). The Excel stage was run by the engineer on their machine on 2026-12-09, and was good.
 > - **A PDF never outlives its copy** (`cs/Run.cs`): deleted when the calc is written again, moved with the copy to `No longer used` or to `Earlier\<name>\PDF`, copied back with a carried calc.
 
 > [!info]- The design summary (`Design_Summary.xlsx` beside the workbook; a dated copy a day in `reports`)
