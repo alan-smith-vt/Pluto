@@ -42,7 +42,7 @@ Each is built, tested and pushed on its own.
 | 2 | Wrong or missing inputs: a Source from the label, text in a number cell caught at Check, the ready calcs run when another is blocked, two open faults | built 2026-12-09 |
 | 3 | The Start tab and the wording: a dash for a step that cannot start, Node I and J shown, "connection" in place of "mark" | built 2026-12-09 |
 | 4 | Setting up the master: `Input fill`, a row and a tab for every template, a Check for the master, results, retiring a template, the set-up taken again | built 2026-12-09 |
-| 5 | Speed: a refresh reads only the templates that changed, fewer rewrites, one process for a Run all, one Excel for a run | |
+| 5 | Speed: a refresh reads only the templates that changed, fewer rewrites, one process for a Run all, one Excel for a run | built in part 2026-12-09: see below what was left |
 | 6 | The code: dead code out, a launcher for `master`, the two large files broken up | |
 
 > [!info]- What was built: round 1
@@ -88,6 +88,17 @@ Each is built, tested and pushed on its own.
 > - **The set-up taken from the master again** (`EngineerWorkbook.TakeSetup`, `ProjectBook.TakeFromMaster`; `refresh -Master`, the project menu's 7): a refresh that takes from the master how each template is set up (its row on `Setup Templates`, the Source and Unit rows of its tab, Use, Check, Kind, Expect and Per row of its results, the sign maps, a template the project lacks) and each connection the project does not have, with its row of values. A connection the project has is not touched. Setup writes the master's path on the project's Start tab (`Master workbook`).
 > - How each runs: "Setting up the master" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]].
 
+> [!info]- What was built: round 5, and what was left
+> - **A refresh opens only the template workbooks that changed** (`Harvest.Run`, `Kept`, `Keep`; `Set-CfTemplatesKept` in `Import-CalcFlow.ps1`). What is read of a workbook is kept in `<LocalApplicationData>\CalcFlow\templates`, packed, under the workbook's SHA-256, its place in the folder, the input fills and the version of the reader. One that changed, or a reader that changed, is read again. A file not used for 60 days is cleared away. `CALCFLOW_NO_CACHE` = 1 turns it off with the engine's.
+>   - Here, twenty copies of the two larger made-up templates: about 5 s to read, about 1 s from what was kept.
+>   - The refresh says how many it opened: `0 opened and read, 4 unchanged since they were last read`.
+> - **A template is opened a second time only when its file changed** since the workbook was last refreshed (by the SHA-256 on `Setup Templates`). Following the cells given by hand, built the same day, opened every template at every refresh; following the results would have too.
+> - **The calcs run in the process that checked them** (`Invoke-CfRunVerb` in `CalcFlow.ps1`): Run calcs started the run as a process of its own. One start fewer in every Run all.
+> - **One Excel for 200 workbooks** (`Engines.ExcelBatch`; it was 50). Each batch is a process that starts Excel. A larger batch is safe by the code: the stage gives a deadline before each workbook, and what was saved before Excel stopped answering is read all the same. It is not a whole run at once, because a calc's result is kept when its batch is read back. **Never run: there is no Excel here.**
+> - **The newest 20 backups** were built in round 1.
+> - **Left as it is: Run all starts a process for each of its other steps** (the model, the results, the refresh, the calcs). Each start loads the kept engine, 0.14 s under PowerShell 7 here, so a Run all with nothing to do takes 2.3 s (2.7 s before this round, 6.1 s before the engine was kept). Making it one process means every arm of `CalcFlow.ps1` returning in place of ending its process: that is the first step of round 6's work on that file, and is not something to change blind on the path every run takes.
+> - **Left as it is: when the workbook is written again.** A refresh on the menu always writes; Run all refreshes only when something of the model or the templates changed. No rewrite was found that could go without a way to tell that a workbook saved by Excel holds the same as the one about to be written.
+
 > [!info]- Seen while building, not changed
 > - **The dated summary is still what the other tools of the run read** (the plate models' rows, the tests): the latest is a second write of the same sheets.
 > - **A retired calc's copy is moved, not deleted.** Nothing clears `No longer used`; it is the engineer's to empty.
@@ -108,4 +119,5 @@ Each is built, tested and pushed on its own.
 > - Round 2: `tests/Inputs.Tests.ps1` (what each label reads as, the Source row of a new workbook, Check on a reading that is not confirmed, text in a number cell, a connection with no template, a run past a calc that cannot start).
 > - Round 3: `tests/TemplateTabs.Tests.ps1` (the Start tab's dashes, calculated by LibreOffice; the folded columns of `2 Beam ends`); the wording is read by the tests that quote it.
 > - Round 4: `tests/Master.Tests.ps1` (a row and tab for a template with nothing found, the fills listed, a fill that adds to yellow, Check on a master, a verdict in words, the Start count, retiring, the set-up taken again and what is refused as a master); `tests/Carry.Tests.ps1` (a result that follows its label, and one that cannot).
+> - Round 5: `tests/Harvest.Tests.ps1` (what is kept of a reading is every field of it; a kept reading is what a fresh read gives; a changed workbook, another fill or another reader reads again; a kept file cut short is passed over and written again). The run in one process is read by every test that runs calcs.
 > - **Not run:** Excel (the link from Start, the folded columns, the links from the latest summary), a real console window, Windows PowerShell 5.1.

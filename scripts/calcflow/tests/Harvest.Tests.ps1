@@ -160,3 +160,101 @@ Test 'the Notes of a template with many notes stop after 20 and count the rest' 
     Assert-True ($notes -notmatch "sheet 'Ext21'") 'the 21st note is not listed'
     Assert-Match $notes 'and 5 more notes like these'
 }
+
+# ---- what is read of a template workbook is kept (2026-12-09): a workbook that has not changed is not opened again
+# everything a harvest holds, as text that can be compared
+function Get-HarvestText($h) {
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($f in [CalcFlow.Harvest]::KeptFields) {
+        [void]$sb.AppendLine("== $f")
+        $v = $h.GetType().GetField($f).GetValue($h)
+        foreach ($x in $v) {
+            if ($x -is [System.Collections.IDictionary]) { [void]$sb.AppendLine((@($x.Keys | ForEach-Object { "$_=$($x[$_])" }) -join "`t")) }
+            elseif ($x -is [CalcFlow.LoadTable]) {
+                [void]$sb.AppendLine("$($x.Template)|$($x.Sheet)|$($x.At)|$($x.ForceUnit)|$($x.MomentUnit)|$($x.MaxRows)|$($x.Fields -join ',')|" +
+                    (@($x.Columns | ForEach-Object { "$($_.Offset)/$($_.Field)/$($_.Heading)/$($_.Unit)/$($_.Example)/$($_.LabelCell)/$($_.List)" }) -join ';'))
+            }
+            elseif ($x -is [string[]]) { [void]$sb.AppendLine(($x -join "`t")) }
+            else { [void]$sb.AppendLine("$x") }
+        }
+    }
+    return $sb.ToString()
+}
+$keepWas = [CalcFlow.Harvest]::KeepDir
+$keep = Join-Path $dir 'kept'
+$klib = Join-Path $dir 'kept-library'
+New-Item -ItemType Directory -Force -Path $klib | Out-Null
+Copy-Item -LiteralPath $weld, $plate, $mini -Destination $klib
+$kfiles = [string[]]@(Get-ChildItem -LiteralPath $klib -Filter '*.xlsx' | Sort-Object Name | ForEach-Object { $_.FullName })
+
+Test 'what is kept of a harvest is every field it has: a field added to the class without being kept fails here' {
+    $fields = @([CalcFlow.HarvestResult].GetFields([Reflection.BindingFlags]'Public,Instance') | ForEach-Object { $_.Name } | Where-Object { $_ -ne 'Opened' -and $_ -ne 'FromKept' } | Sort-Object)
+    Assert-Equal ($fields -join ',') (@([CalcFlow.Harvest]::KeptFields | Sort-Object) -join ',')
+    $lt = @([CalcFlow.LoadTable].GetFields([Reflection.BindingFlags]'Public,Instance') | ForEach-Object { $_.Name } | Sort-Object) -join ','
+    Assert-Equal $lt 'At,Columns,Fields,ForceUnit,MaxRows,MomentUnit,Sheet,Template' 'a load table as it is kept'
+    $lc = @([CalcFlow.LoadColumn].GetFields([Reflection.BindingFlags]'Public,Instance') | ForEach-Object { $_.Name } | Sort-Object) -join ','
+    Assert-Equal $lc 'Example,Field,Heading,LabelCell,List,Offset,Unit' 'a column of one'
+}
+
+Test 'a workbook that has not changed is not opened again, and what is taken from the kept reading is what a fresh read gives' {
+    try {
+        [CalcFlow.Harvest]::KeepDir = ''
+        $fresh = [CalcFlow.Harvest]::Run($kfiles, $klib)
+        Assert-Equal "$($fresh.Opened)/$($fresh.FromKept)" '3/0' 'nothing is kept while no folder is given'
+        [CalcFlow.Harvest]::KeepDir = $keep
+        $first = [CalcFlow.Harvest]::Run($kfiles, $klib)
+        Assert-Equal "$($first.Opened)/$($first.FromKept)" '3/0'
+        Assert-Equal @(Get-ChildItem -LiteralPath $keep -Filter '*.bin').Count 3
+        $second = [CalcFlow.Harvest]::Run($kfiles, $klib)
+        Assert-Equal "$($second.Opened)/$($second.FromKept)" '0/3'
+        $a = Get-HarvestText $fresh; $b = Get-HarvestText $second
+        Assert-True ($a.Length -gt 5000) 'the harvest holds something to compare'
+        Assert-True ($a -ceq $b) 'the kept reading differs from a fresh one'
+        Assert-True ((Get-HarvestText $first) -ceq $a) 'and so does the first'
+        # the same folder somewhere else: nothing of a reading depends on where the folder is
+        $moved = Join-Path $dir 'kept-library-moved'
+        Copy-Item -LiteralPath $klib -Destination $moved -Recurse
+        $third = [CalcFlow.Harvest]::Run([string[]]@(Get-ChildItem -LiteralPath $moved -Filter '*.xlsx' | Sort-Object Name | ForEach-Object { $_.FullName }), $moved)
+        Assert-Equal "$($third.Opened)/$($third.FromKept)" '0/3'
+        Assert-True ((Get-HarvestText $third) -ceq $a) 'the same from a copy of the folder'
+    }
+    finally { [CalcFlow.Harvest]::KeepDir = $keepWas }
+}
+
+Test 'a workbook that changed is read again, the others are not; another input fill reads them all again; a kept file that is cut short is passed over' {
+    try {
+        [CalcFlow.Harvest]::KeepDir = $keep
+        # one workbook changes: a cell more
+        $changed = $sheet.Replace("(T 'C10' 'Capacity')", '').Replace('<row r="10">', '<row r="10"><c r="B10"><v>7</v></c>')
+        New-MiniXlsx (Join-Path $klib 'mini.xlsx') $changed '<definedName name="Cap">Calc!$D$10</definedName>'
+        $h = [CalcFlow.Harvest]::Run($kfiles, $klib)
+        Assert-Equal "$($h.Opened)/$($h.FromKept)" '1/2'
+        [CalcFlow.Harvest]::KeepDir = ''
+        $fresh = [CalcFlow.Harvest]::Run($kfiles, $klib)
+        [CalcFlow.Harvest]::KeepDir = $keep
+        Assert-True ((Get-HarvestText $h) -ceq (Get-HarvestText $fresh)) 'two kept and one read: as a fresh read of all three'
+        # the input fills are part of what a reading is
+        $fillsWas = [CalcFlow.Harvest]::InputFills
+        try {
+            [CalcFlow.Harvest]::InputFills = New-Object 'System.Collections.Generic.List[string]' (, [string[]]@('DDEBF7'))
+            $h = [CalcFlow.Harvest]::Run($kfiles, $klib)
+            Assert-Equal "$($h.Opened)/$($h.FromKept)" '3/0'
+        }
+        finally { [CalcFlow.Harvest]::InputFills = $fillsWas }
+        # so is the version of the reader
+        $verWas = [CalcFlow.Harvest]::KeepVersion
+        try { [CalcFlow.Harvest]::KeepVersion = 'another'; $h = [CalcFlow.Harvest]::Run($kfiles, $klib); Assert-Equal "$($h.Opened)/$($h.FromKept)" '3/0' }
+        finally { [CalcFlow.Harvest]::KeepVersion = $verWas }
+        # a kept file cut short (a start that was stopped while writing is not one: it writes beside and renames)
+        $h = [CalcFlow.Harvest]::Run($kfiles, $klib)
+        Assert-Equal "$($h.Opened)/$($h.FromKept)" '0/3'
+        foreach ($f in Get-ChildItem -LiteralPath $keep -Filter '*.bin') { $bytes = [IO.File]::ReadAllBytes($f.FullName); [IO.File]::WriteAllBytes($f.FullName, [byte[]]@($bytes[0..([Math]::Min(200, $bytes.Length - 2))])) }
+        $h = [CalcFlow.Harvest]::Run($kfiles, $klib)
+        Assert-Equal "$($h.Opened)/$($h.FromKept)" '3/0' 'none of them is read back in part'
+        Assert-True ((Get-HarvestText $h) -ceq (Get-HarvestText $fresh))
+        $h = [CalcFlow.Harvest]::Run($kfiles, $klib)
+        Assert-Equal "$($h.Opened)/$($h.FromKept)" '0/3' 'and each is written again, whole'
+        Assert-Equal @(Get-ChildItem -LiteralPath $keep -Filter '*.tmp').Count 0 'nothing half-written is left'
+    }
+    finally { [CalcFlow.Harvest]::KeepDir = $keepWas }
+}

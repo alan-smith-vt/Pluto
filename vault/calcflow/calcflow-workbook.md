@@ -75,6 +75,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 >   - measured under PowerShell 7 on Linux: a start's compile from 1.5 s to 0.14 s; a Run all with nothing to do from 6.1 s to 2.7 s. **Not run under Windows PowerShell 5.1**, where the Pluto lib's compile is the larger part.
 > - **Found with the quicker starts:** two refreshes within one second gave their copies of the workbook the same name, and the second stopped. A copy made within the second is numbered now, and so is a log.
 > - Tests: `tests/Console.Tests.ps1`, `tests/Compiled.Tests.ps1`.
+> - **A refresh opens only the template workbooks that changed** (2026-12-09, later the same day). What was read of each is kept beside the compiled engine, in `<LocalApplicationData>\CalcFlow\templates`, under the workbook's own SHA-256: an unchanged workbook is not opened, and the refresh says how many were. `CALCFLOW_NO_CACHE` = 1 turns both off. Run calcs runs in the process that checked the workbook, and Excel is started once for 200 workbooks (it was 50; **not run with Excel**).
 
 > [!info]- The results in one place, and what the work folder holds (2026-12-09)
 > From the test users' review ([[vault/audits/calcflow-test-user-review|calcflow-test-user-review]]); the engineer's choices are in [[vault/decisions/2026-12-09-calcflow-review-rounds|2026-12-09-calcflow-review-rounds]].

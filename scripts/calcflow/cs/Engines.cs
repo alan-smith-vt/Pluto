@@ -114,6 +114,9 @@ namespace CalcFlow
 
     public static class Engines
     {
+        // how many workbooks one Excel calculates before it is closed and the results are read back (CalcFlow.ps1)
+        public const int ExcelBatch = 200;
+
         // auto: Excel where it is installed (its COM class registered), else LibreOffice; null with why when neither.
         // Excel itself is driven from PowerShell (CalcFlow.ps1), so this only says which one to use.
         public static string Pick(string wanted, bool excelInstalled, out string why)
