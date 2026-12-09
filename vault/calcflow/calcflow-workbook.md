@@ -30,6 +30,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 >   | 5 | View the model in 3D | the frame workbook's runner, `-View`: the Pluto files written, the viewer opened with them. The viewer then follows the frame workbook: every save shows there a few seconds later, until Enter in the window (2026-12-09, [[vault/arms/frame-workbook|frame-workbook]]) |
 >   | 6 | Run STAAD on the plate models | `staad` |
 >   | 7 | Take the master's set-up | `refresh -Master` (2026-12-09) |
+>   | 8 | Print the calcs to PDF | `pdf` (2026-12-09): each result tab of the filled-in calcs, into `FilledInCalcs\PDF` ([[vault/decisions/2026-12-09-calcflow-pdf|2026-12-09-calcflow-pdf]]) |
 >
 >   - 4 and 5 are listed when the Start tab names a frame workbook, 6 when a template makes a model, 7 when the Start tab names the master the project was set up from.
 >   - **A workbook with no model (a master)** lists Refresh the workbook and, since 2026-12-09, Check the set-up: nothing on its menu can wait for a model.

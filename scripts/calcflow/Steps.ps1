@@ -644,7 +644,7 @@ function Invoke-CfRunVerb {
             foreach ($m in $s.Stuck) { Write-Host ("  [error] not moved: {0} ({1})" -f $m[0], $m[1]) -ForegroundColor Red }
             $where = '{0}\{1}' -f [CalcFlow.CalcRunner]::FilledFolder, [CalcFlow.CalcRunner]::EarlierFolder
             $items = @()
-            for ($i = 0; $i -lt $s.Stuck.Count -and $i -lt 8; $i++) { $items += @{ Where = $s.Stuck[$i][0]; What = 'could not be moved: ' + $s.Stuck[$i][1]; Fix = 'Close it if it is open (in Excel or in STAAD).' } }
+            for ($i = 0; $i -lt $s.Stuck.Count -and $i -lt 8; $i++) { $items += @{ Where = $s.Stuck[$i][0]; What = 'could not be moved: ' + $s.Stuck[$i][1]; Fix = 'Close it if it is open (in Excel, in STAAD or in a PDF viewer).' } }
             Close-Cf 'stopped' ("{0} file(s) of the model before could not be set aside, so nothing was calculated" -f $s.Stuck.Count) @("The model has a new name. Its calcs are written in $([CalcFlow.CalcRunner]::FilledFolder), and those of the model before go to $where first.") $items @('Close each file that is open, then run it again.', "Or move them out of $([CalcFlow.CalcRunner]::FilledFolder) yourself, to wherever you keep them.")
             exit 1
         }

@@ -321,6 +321,13 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   unchanged calcs are carried from there; a file that cannot be moved stops the run. A project with copies in
   `FilledInCalcs\<model>\` runs every calc once more and writes each plate model again; that folder is left for
   the user to delete. **Not run in Excel or with a file held open.**
+- **The filled-in calcs printed to PDF (2026-12-09;
+  [[vault/decisions/2026-12-09-calcflow-pdf|2026-12-09-calcflow-pdf]]).** The menu's 8, `pdf`: for each calc that
+  came out, each tab of its filled-in copy that holds a reported result (not a `health` flag) is a PDF of its own
+  in `FilledInCalcs\PDF`, named as the copy, as the template prints it; only what is missing or older than its copy
+  is printed. A PDF is deleted when its calc is written again and follows its copy to `No longer used` and
+  `Earlier`. Excel prints in a child stage, LibreOffice where there is none. **The Excel stage has not run
+  anywhere: the user's first print is its test.**
 - **Seen by the user and good (2026-12-07):** Run all, the design summary after Run calcs on a real project, and a
   real plate model through Run STAAD (centre von Mises, `Stress check` = agrees).
 - **Waiting on the user:** `Setup.cmd` again on their model (the next refusals, if any; then the dated copy and

@@ -482,6 +482,13 @@ namespace CalcFlow
                         string dst = Path.Combine(aside, Path.GetFileName(src));
                         if (File.Exists(dst)) File.Delete(dst);
                         File.Move(src, dst);
+                        // (the PDFs printed from it go with it)
+                        foreach (string pdf in Pdfs.Of(Pdfs.Dir(Work), Path.GetFileNameWithoutExtension(src)))
+                        {
+                            string to = Path.Combine(aside, Path.GetFileName(pdf));
+                            if (File.Exists(to)) File.Delete(to);
+                            File.Move(pdf, to);
+                        }
                     }
                     catch (IOException) { }
                     catch (UnauthorizedAccessException) { }
@@ -606,7 +613,7 @@ namespace CalcFlow
             var rows = st.ByKey.Values.Where(s => !string.Equals(s.Rev, Rev, StringComparison.OrdinalIgnoreCase)
                 && s.Records.Split(bar, StringSplitOptions.RemoveEmptyEntries).Any(r => InFilled(r) && File.Exists(Path.Combine(Work, r)))).ToList();
             if (rows.Count == 0) return stuck;
-            string modelDir = Models.Dir(Work), lastAside = null, lastRun = "";
+            string modelDir = Models.Dir(Work), pdfDir = Pdfs.Dir(Work), lastAside = null, lastRun = "";
             try
             {
                 foreach (var g in rows.GroupBy(s => SafeName(s.Rev), StringComparer.OrdinalIgnoreCase))
@@ -618,6 +625,7 @@ namespace CalcFlow
                         {
                             names.Add(Path.GetFileName(r));
                             names.AddRange(ModelFiles(modelDir, Path.GetFileNameWithoutExtension(r)).Select(m => Path.Combine(Models.Folder, Path.GetFileName(m))));
+                            names.AddRange(Pdfs.Of(pdfDir, Path.GetFileNameWithoutExtension(r)).Select(m => Path.Combine(Pdfs.Folder, Path.GetFileName(m))));
                         }
                     string aside = AsideDir(g.Key, names);
                     int n = 0;
@@ -629,7 +637,7 @@ namespace CalcFlow
                         {
                             string src = Path.GetFullPath(Path.Combine(Work, r));
                             if (!InFilled(r) || !File.Exists(src)) { now.Add(r); continue; }
-                            string[] not = MoveAside(src, aside, modelDir);
+                            string[] not = MoveAside(src, aside, modelDir, pdfDir);
                             if (not == null) { now.Add(Relative(Path.Combine(aside, Path.GetFileName(src)))); moved = true; n++; }
                             else { now.Add(r); stuck.Add(not); }
                         }
@@ -683,19 +691,26 @@ namespace CalcFlow
             }
         }
 
-        // A copy moved to the folder of its model, the files of its plate model first: one that cannot move leaves
-        // the copy where it is, and the next run takes the rest. null when it is done, or the file and why not.
-        static string[] MoveAside(string src, string aside, string modelDir)
+        // A copy moved to the folder of its model, the files of its plate model and its PDFs first: one that cannot
+        // move leaves the copy where it is, and the next run takes the rest. null when it is done, or the file and
+        // why not.
+        static string[] MoveAside(string src, string aside, string modelDir, string pdfDir)
         {
             string at = src;
             try
             {
-                string models = Path.Combine(aside, Models.Folder);
+                string models = Path.Combine(aside, Models.Folder), pdfs = Path.Combine(aside, Pdfs.Folder);
                 foreach (string m in ModelFiles(modelDir, Path.GetFileNameWithoutExtension(src)))
                 {
                     at = m;
                     Directory.CreateDirectory(models);
                     File.Move(m, Path.Combine(models, Path.GetFileName(m)));
+                }
+                foreach (string m in Pdfs.Of(pdfDir, Path.GetFileNameWithoutExtension(src)))
+                {
+                    at = m;
+                    Directory.CreateDirectory(pdfs);
+                    File.Move(m, Path.Combine(pdfs, Path.GetFileName(m)));
                 }
                 at = src;
                 Directory.CreateDirectory(aside);
@@ -727,17 +742,31 @@ namespace CalcFlow
             }
         }
 
-        // the filled-in copies and stamps a job left in this revision, before it writes them again
+        // a name (without its extension) is that of a copy this job keeps: the plain one, one of a load case, the
+        // invalid one, one of a batch
+        static bool IsCopyOf(string n, string b)
+        {
+            return string.Equals(n, b, StringComparison.OrdinalIgnoreCase) || n.StartsWith(b + "_LC", StringComparison.OrdinalIgnoreCase) || string.Equals(n, b + "_invalid", StringComparison.OrdinalIgnoreCase)
+                || (n.StartsWith(b, StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(n.Substring(b.Length), @"^_part\d+of\d+$", RegexOptions.IgnoreCase));
+        }
+
+        // the filled-in copies and stamps a job left in this revision, before it writes them again; and the PDFs
+        // printed from those copies, which would no longer be of the calc (2026-12-09, the engineer's choice: removed
+        // at once). A PDF that cannot be deleted (open in a viewer) is left: it is older than the new copy, so the
+        // next print takes it as out of date and writes over it.
         void ClearFilled(CalcJob j)
         {
             string b = RecordBase(j), step = "s" + j.Step.ToString(CultureInfo.InvariantCulture);
             if (Directory.Exists(FilledDir))
                 foreach (string f in Directory.GetFiles(FilledDir))
-                {
-                    string n = Path.GetFileNameWithoutExtension(f);
-                    if (string.Equals(n, b, StringComparison.OrdinalIgnoreCase) || n.StartsWith(b + "_LC", StringComparison.OrdinalIgnoreCase) || string.Equals(n, b + "_invalid", StringComparison.OrdinalIgnoreCase)
-                        || (n.StartsWith(b, StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(n.Substring(b.Length), @"^_part\d+of\d+$", RegexOptions.IgnoreCase))) File.Delete(f);
-                }
+                    if (IsCopyOf(Path.GetFileNameWithoutExtension(f), b)) File.Delete(f);
+            string pdfs = Pdfs.Dir(Work);
+            if (Directory.Exists(pdfs))
+                foreach (string f in Directory.GetFiles(pdfs, "*.pdf"))
+                    if (Pdfs.IsOf(Path.GetFileNameWithoutExtension(f), n => IsCopyOf(n, b)))
+                        try { File.Delete(f); }
+                        catch (IOException) { }
+                        catch (UnauthorizedAccessException) { }
             string sd = StampDir(Rev, j.Calc);
             if (Directory.Exists(sd))
                 foreach (string f in Directory.GetFiles(sd, "*.calcflow.json"))
@@ -1166,6 +1195,8 @@ namespace CalcFlow
                 string src = Path.Combine(Work, r), dst = Path.Combine(recDir, Path.GetFileName(r));
                 Directory.CreateDirectory(recDir);
                 File.Copy(src, dst, true);
+                // (with the time it had: a PDF printed from it is then not older than it)
+                File.SetLastWriteTimeUtc(dst, File.GetLastWriteTimeUtc(src));
                 string from = StampPath(prev.Rev, j, src), to = StampPath(Rev, j, dst);
                 if (File.Exists(from) && to.Length <= MaxPath)
                 {
@@ -1177,6 +1208,8 @@ namespace CalcFlow
                 moved.Add(Relative(dst));
                 // (a copy a model was written from takes its model and the model's results along)
                 Models.Carry(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(src)), Models.Folder), Models.Dir(Work), Path.GetFileNameWithoutExtension(dst));
+                // (and the PDFs printed from it)
+                Pdfs.Carry(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(src)), Pdfs.Folder), Pdfs.Dir(Work), Path.GetFileNameWithoutExtension(dst));
             }
             // the checks files and the rows name the records: point them at this revision's copies
             Repoint(j.Calc, j.Step, moved);
