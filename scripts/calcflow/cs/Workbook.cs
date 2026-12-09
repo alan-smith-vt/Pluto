@@ -26,6 +26,7 @@ namespace CalcFlow
     public sealed class RefreshResult
     {
         public string Workbook = "", Backup = "";
+        public int Cleared;                  // the copies from before earlier refreshes that were cleared away
         public readonly List<string> Notes = new List<string>();
         // the notes that say something typed is not in the refreshed workbook, without their mark
         public List<string> Lost { get { return Notes.Where(n => n.StartsWith(ProjectBook.NotCarried, StringComparison.Ordinal)).Select(n => n.Substring(ProjectBook.NotCarried.Length)).ToList(); } }
@@ -253,9 +254,57 @@ namespace CalcFlow
             for (int n = 2; File.Exists(res.Backup); n++) res.Backup = Path.Combine(keep, stem + " " + n.ToString(System.Globalization.CultureInfo.InvariantCulture) + ").xlsx");
             File.Move(workbook, res.Backup);
             File.Move(tmp, workbook);
+            // the copies from before earlier refreshes: the newest are kept, the others cleared away (the engineer's
+            // choice, 2026-12-09: they were never removed, three to six a day)
+            try
+            {
+                var copies = Directory.GetFiles(keep, Path.GetFileNameWithoutExtension(workbook) + " (before refresh *).xlsx")
+                    .OrderByDescending(f => File.GetLastWriteTimeUtc(f)).ThenByDescending(f => f, StringComparer.OrdinalIgnoreCase).ToList();
+                foreach (string past in copies.Skip(KeptBackups)) { try { File.Delete(past); res.Cleared++; } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
             if (!string.IsNullOrEmpty(script)) WriteLaunchers(dir, script, models);
             return res;
         }
+
+        public const string FolderNoteName = "What is in this folder.txt";
+
+        // A note in <project>\calcflow that says what each folder there is and which may be deleted (2026-12-09: the
+        // test users could not tell the records of the runs from what is written again). Written when it is not
+        // there or reads differently.
+        public static void FolderNote(string projectDir)
+        {
+            try
+            {
+                string dir = Path.Combine(projectDir, "calcflow");
+                if (!Directory.Exists(dir)) return;
+                string text = string.Join("\r\n", new[] {
+                    "CalcFlow keeps its own files here. Yours are beside this folder: " + FileName + ", " + Summary.LatestName + " (the latest results),",
+                    "the folder " + CalcRunner.FilledFolder + " (the filled-in copy of each calc) and Model_Data.xlsx.",
+                    "",
+                    "Keep:",
+                    "  data      the record of every calc's last run. Without it every calc runs again.",
+                    "  records   what each filled-in copy was run with (a small file a calc).",
+                    "  reports   the summary of each day (the latest is " + Summary.LatestName + ", beside the workbook).",
+                    "  backups   " + FileName + " as it was before each refresh; the newest " + KeptBackups.ToString(System.Globalization.CultureInfo.InvariantCulture) + " are kept.",
+                    "  current-package.txt   which of the model's results are in use.",
+                    "",
+                    "May be deleted at any time (each is written again when it is needed):",
+                    "  package   the model's results as read from STAAD's output.",
+                    "  generated, plan   what Check makes of the workbook.",
+                    "  run       the workbooks of a run in progress.",
+                    "  logs      every line of each run.",
+                    "" });
+                string path = Path.Combine(dir, FolderNoteName);
+                if (!File.Exists(path) || File.ReadAllText(path) != text) File.WriteAllText(path, text, new UTF8Encoding(false));
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        // how many copies of the workbook from before a refresh are kept (the engineer's choice, 2026-12-09)
+        public const int KeptBackups = 20;
 
         // the launchers again (a moved repo: their path to CalcFlow.ps1 is the one at write time)
         public static string[] WriteLaunchers(string dir, string script)
@@ -373,6 +422,10 @@ namespace CalcFlow
             Palette.Highlight(s, "A" + stepTop + ":A" + stepBottom, "ok", Palette.Good);
             Palette.Highlight(s, "A" + stepTop + ":A" + stepBottom, "to do", Palette.Need);          // the look of a cell that is still needed
             s.Add();
+            // the results, where a project has them: the latest summary, beside this workbook (2026-12-09)
+            if (project)
+                s.Add("", new XCell(new XFormula("HYPERLINK(\"" + Summary.LatestName + "\",\"The results: " + Summary.LatestName + "\")", "The results: " + Summary.LatestName), link),
+                    new XCell("Written by Run all once the calcs have run, beside this workbook. The filled-in copy of each calc is in the folder " + CalcRunner.FilledFolder + ".", cellB));
             s.Add("", new XCell(new XFormula("HYPERLINK(\"#" + q(ProjectBook.HelpTab) + "A1\",\"What each tab is for: the Help tab\")", "What each tab is for: the Help tab"), link));
 
             // ---- the settings, folded (open while the templates folder is not given: nothing can be set up without it)

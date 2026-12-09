@@ -30,6 +30,15 @@ namespace CalcFlow
         public static readonly string[] SettingColumns = { "Setting", "Value", "Notes" };
         public static readonly string[] Dispositions = { "Excluded", "Accepted", "Attention", "Hold" };
 
+        // a beam end's id in the workbook's words: "J4-M3B" is "beam 3, end J"; any other id (a connection's name,
+        // which is the id of a calc of several beam ends) as it is
+        public static string IdWords(string id)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(id ?? "", "^J\\d+-M(\\d+)([AB])$");
+            if (!m.Success) return id ?? "";
+            return "beam " + m.Groups[1].Value + ", end " + (m.Groups[2].Value == "A" ? "I" : "J");
+        }
+
         public static string ConnectionId(int node, int member, string end)
         {
             return "J" + node.ToString(CultureInfo.InvariantCulture) + "-M" + member.ToString(CultureInfo.InvariantCulture) + (end ?? "").ToUpperInvariant();

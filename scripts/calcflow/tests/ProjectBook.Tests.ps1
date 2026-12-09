@@ -332,8 +332,9 @@ Test 'calcs on a load table: each row gets its DCR, the unused rows are cleared,
     Assert-True ($s.Get(7, 3) -eq $null -or $s.Get(7, 3).IsEmpty) 'its forces too'
     # the summary: each beam end shows its own DCR
     $sum = [CalcFlow.Xlsx]::Read(@(Get-ChildItem -LiteralPath (Join-Path $work 'reports') -Filter 'Design_Summary_*.xlsx')[0].FullName)
-    $conn = @($sum.TableRows('tblSummaryConnections') | Where-Object { $_['Type'] })
-    Assert-Equal (@($conn | ForEach-Object { "$($_['Connection'])=$($_['Calc'])" }) -join ' ') 'J2-M2A=SB-1 J2-M7A=SB-2 J3-M2B=SB-2 J5-M5B=SB-1'
+    $conn = @($sum.TableRows('tblSummaryConnections') | Where-Object { $_['Connection'] })
+    Assert-Equal (@($conn | ForEach-Object { "$($_['Beam end'])=$($_['Calc'])" }) -join ' ') 'J2-M2A=SB-1 J2-M7A=SB-2 J3-M2B=SB-2 J5-M5B=SB-1'
+    Assert-Equal (@($conn | ForEach-Object { "$($_['Connection']) $($_['Beam'])$($_['End'])" }) -join ' | ') 'SB-1 2I | SB-2 7I | SB-2 2J | SB-1 5J' 'each by the name given to it, its beam and its end'
     Assert-True (@($conn | ForEach-Object { [double]$_['Row DCR'] } | Sort-Object -Unique).Count -ge 3) 'the beam ends have their own DCRs'
 }
 
@@ -364,7 +365,7 @@ Test 'a table with more rows than its template holds: every copy is kept, each r
     # the cell is a link that leads from the summary's folder to the copy with the governing row
     $sumPath = @(Get-ChildItem -LiteralPath (Join-Path $work 'reports') -Filter 'Design_Summary_*.xlsx' | Sort-Object LastWriteTime)[-1].FullName
     $sum = [CalcFlow.Xlsx]::Read($sumPath)
-    $rec = @{}; foreach ($r in $sum.TableRows('tblSummaryConnections')) { $rec[$r['Connection']] = $r['Records'] }
+    $rec = @{}; foreach ($r in $sum.TableRows('tblSummaryConnections')) { $rec[$r['Beam end']] = $r['Records'] }
     Assert-Equal $rec['J2-M2A'] "${batch}_SB-1_part1of2.xlsx"
     Assert-Match $rec['J5-M5B'] "^$([regex]::Escape($batch))_SB-1_part[12]of2\.xlsx  \(\+1 more: tab Filled-in copies\)$"
     $cs = [CalcFlow.TemplateBook]::Open($sumPath).Sheet('Connections')
@@ -379,7 +380,7 @@ Test 'a table with more rows than its template holds: every copy is kept, each r
     }
     # the tab of the copies: each with the beam ends and the cases it holds
     $copies = @($sum.TableRows('tblSummaryCopies') | Where-Object { $_['Calc'] -eq 'SB-1' })
-    Assert-Equal (@($copies | ForEach-Object { "$($_['Filled-in copy'] -replace '^.*_part', 'part'): $($_['Member ends']) [$($_['Load cases'])] $($_['Rows'])" }) -join ' | ') 'part1of2.xlsx: J2-M2A, J5-M5B [3, 101, 102] 4 | part2of2.xlsx: J5-M5B [101, 102] 2'
+    Assert-Equal (@($copies | ForEach-Object { "$($_['Filled-in copy'] -replace '^.*_part', 'part'): $($_['Beam ends']) [$($_['Load cases'])] $($_['Rows'])" }) -join ' | ') 'part1of2.xlsx: beam 2, end I; beam 5, end J [3, 101, 102] 4 | part2of2.xlsx: beam 5, end J [101, 102] 2'
     # back to a table that holds them all: one copy, and the two parts are cleared away
     $o = Invoke-CfCli calcs -Workbook $filled2 -Engine libreoffice
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")

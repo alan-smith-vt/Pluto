@@ -440,10 +440,14 @@ namespace CalcFlow
         }
 
         // the reader's problems, from the package's manifest: severity, code, message
-        public static List<string[]> Problems(AnalysisPackage pkg)
+        public static List<string[]> Problems(AnalysisPackage pkg) { return ProblemsIn(pkg.Folder); }
+
+        // the same, of a package's folder
+        public static List<string[]> ProblemsIn(string folder)
         {
             var list = new List<string[]>();
-            string man = System.IO.Path.Combine(pkg.Folder, "manifest.json");
+            if (string.IsNullOrEmpty(folder)) return list;
+            string man = System.IO.Path.Combine(folder, "manifest.json");
             if (!File.Exists(man)) return list;
             foreach (Match m in Regex.Matches(File.ReadAllText(man), "\\{\\s*\"severity\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\s*,\\s*\"code\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\s*,\\s*\"message\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\s*\\}"))
                 list.Add(new[] { Regex.Unescape(m.Groups[1].Value), Regex.Unescape(m.Groups[2].Value), Regex.Unescape(m.Groups[3].Value) });

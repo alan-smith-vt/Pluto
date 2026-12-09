@@ -14,7 +14,10 @@ them say what worked, what did not, and what would make it easier and quicker to
 
 **What was taken (the engineer, 2026-12-09), in this order:** the faults that touch a result or its record; the
 console, with the review's points on it; fewer runs to a first summary and a warning for a calc that takes nothing
-from the model; compiling the engine once. The rest is not decided.
+from the model; compiling the engine once.
+
+**Then the rest, the same day:** every other suggestion, in six rounds of the builder's ordering, except the stamp
+inside each filled-in copy ([[vault/decisions/2026-12-09-calcflow-review-rounds|2026-12-09-calcflow-review-rounds]]).
 
 > [!info]- What has been done about it
 > - **The faults, 2026-12-09** ([[vault/decisions/2026-12-09-calcflow-nothing-dropped-unsaid|2026-12-09-calcflow-nothing-dropped-unsaid]]):
@@ -29,7 +32,8 @@ from the model; compiling the engine once. The rest is not decided.
 > - **The console, 2026-12-09** ("What a run shows" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]]): a title, a line a step and a closing block, the working lines in a log; each problem as where, what and fix, the plan's in the workbook's words; `DONE` coloured by the result, with the count of beam ends; how many calcs ran and how many were up to date; a refresh that could not read a template file says so in its step line; the names of things that are no longer there are gone.
 > - **Fewer runs and a quicker start, 2026-12-09** ("Fewer runs to a first summary" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]]): a refresh writes each connection's row; Run all waits once for the rows it wrote and lists with them what Check would stop on; Check warns when a template in use takes no force of the model; the engine is compiled once and kept.
 > - **Still open from the faults list:** the second line for a connection with no template ("is not on the 1 Connections tab" for one that is there).
-> - **Not taken:** the rest of the suggestions below (the summary in the workbook's words and in one fixed place, a stamp in each filled-in copy, the master's set-up, one process for a Run all, fewer rewrites of the workbook, the code).
+> - **Round 1, results that can be checked, 2026-12-09:** the summary reads as the workbook does (the connection's name, beam, end I or J, node; the tool's columns folded); a `Forces used` tab; the reader's notes on Problems; `Design_Summary.xlsx` beside the workbook, linked from Start; a note in `calcflow` on what may be deleted; the newest 20 backups kept; a calc that is no longer in the workbook leaves the summary and its copy is set apart.
+> - **Not taken:** a stamp in each filled-in copy.
 
 > [!info]- How it was done
 > - Four agents, each with one part of the process: a new engineer's first project; the owner of the template

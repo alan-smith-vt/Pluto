@@ -41,6 +41,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 summary -
 >
 >    The engine recalculates a batch of copies and saves them. The outputs are then read back with the template reader.
 > 6. **Each job is saved as it finishes** (results, checks, state, records), so a run that is stopped keeps every job it finished.
+> 7. **A calc the workbook no longer has is retired** (2026-12-09, `CalcRunner.Retire`): a connection taken off its beam end, or deleted. Its row leaves the record of runs, its filled-in copies go to `FilledInCalcs\<rev>\No longer used`, and the run says which, by beam and end. The folder then holds what the summary reports. Chosen again, the calc runs again.
 
 > [!info]- Validity, checks and records
 > **A case is valid when:**
@@ -104,8 +105,13 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 summary -
 > - **Auto:** Excel when its COM class is registered, else LibreOffice, else a refusal that names both.
 > - **The tests' engine** (`ScriptedEngine`) computes outputs from each copy's cells with a delegate and writes them in as values.
 
-> [!info]- The design summary (`reports\Design_Summary_<date>.xlsx`)
+> [!info]- The design summary (`Design_Summary.xlsx` beside the workbook; a dated copy a day in `reports`)
 > It is written without Excel, in the CalcFlow colours. A second one written the same day, while the first is open, is saved as `_2`, `_3` and so on. Until 2026-12-03 it was `Connection_Summary_<date>.xlsx` and held the connections only; the engineer asked for STAAD's member code checks in it too, with an overview, and a name to match. Older files in a project's `reports` folder are left where they are.
+> - **Two files, the same content** (2026-12-09, the engineer's choice): `Design_Summary.xlsx` beside `CalcFlow.xlsx` is the latest, written over by every run and linked from the Start tab; `calcflow\reports\Design_Summary_<date>.xlsx` is the day's record, as before.
+>   - The links in each are written from that file's own folder, so both open the filled-in copies.
+>   - While the latest is open in Excel it is not written over: the run says so, and the dated one holds the run.
+>   - A work folder used on its own (no `CalcFlow.xlsx` above it) gets the dated one only (`Summary.WriteLatest`).
+>   - Run all opens the latest when a calc ran (on Windows, at a console; not with `-NoOpen`).
 > - **Overview** (first, `cs/Summary.cs` `Overview`): a line for each count behind the other tabs, its Part a link to the tab:
 >   - connections: how many beam ends have one, the count of each status, the largest DCR with its connection and check;
 >   - members: how many, the count of PASS, FAIL, NOT DESIGNED and Not checked, the largest ratio with its member, clause and case;
@@ -122,7 +128,9 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 summary -
 > - **Written once, with the calcs** (Run calcs, Run STAAD, `summary`): not in the middle of the process. Before a connection is chosen the member checks are in `Model_Data.xlsx` (tab `Code Check`), and Run all's stop for the connections says so.
 >   - Writing it when the results are read, with the members alone, was built on 2026-12-03 and taken out the same day on the engineer's word: a second write of the same file in one process brings a numbered copy when the first is open in Excel, and open files holding up the process.
 > - **Connections:** one row per member end with a Type, and every Excluded one.
->   - Columns: Connection, Joint, Member, End, Type, Calc, Group, Disposition, Status, Max DCR, Governing Check, Governing Case, Step, **one column per check**, Why, Records, Engine, Rev, Last Run.
+>   - **In the workbook's words** (2026-12-09): Connection (the name given on `1 Connections`), Beam, End (I or J, as `2 Beam ends` has them), Node, Status, Max DCR, Governing Check, Governing Mode, Governing Case, **one column per check**, Why, Records.
+>   - The tool's own columns follow, folded behind a `+`: Beam end (the id `J4-M3B`), Calc, Group, Disposition, Step, Engine, Rev, Last Run.
+>   - Until then the first column was the id, the name was `Type`, and the end was A or B. The test users could not find their connection in it.
 >   - A group's connections each show the DCRs of their own demand rows.
 >   - **Records is a link to the filled-in copy** (2026-12-09): the copy that holds the member end's governing row, by its name, with the way to it written from the summary's own folder (`..\..\FilledInCalcs\<rev>\<file>`), so that a click opens it. Where more copies hold a row of it the cell says how many. It was the calc's records as text, named from another folder, and for a batch they were not the member end's own.
 >     - a member end of a batch: the copies that hold its rows;
@@ -130,9 +138,10 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 summary -
 >     - any other: the calc's.
 >   - **A check named as one of the summary's own columns** (Status, Why ...) is a column of its own, `Status (check)`: it stopped the summary from being written before (2026-12-09).
 > - **Filled-in copies** (2026-12-09): one row per copy that is kept, with its link, calc, step, template, the member ends and load cases it holds, and how many rows.
-> - **Joints:** the worst connection at each joint (over the limit, then invalid, failed, gaps, not run, OK), its DCR, and the counts.
+> - **Joints:** the worst connection at each node (over the limit, then invalid, failed, gaps, not run, OK): its name and beam end, its DCR, and the counts.
+> - **Forces used** (2026-12-09): every force row a calc was given, by connection, beam, end and load case, in the template's units, as the plan wrote them into the filled-in copy (the plan's demand rows). The tab's note says they are in the beam end's own axes and through the template's sign map, so a value can differ in sign from STAAD's print.
 > - **Calcs:** one row per calc step and its last run. Its Record is the link to its copy, or says how many there are.
-> - **Problems:** the plan's problems, and every failed or invalid step.
+> - **Problems:** the plan's problems, every failed or invalid step, and what the reader of the model's results noted (2026-12-09; the package's `manifest.json`, shown with Calc `(the model's results)`). They were on the console only.
 >
 > **Status ladder (the first that applies):**
 > 1. **Excluded** (Disposition);

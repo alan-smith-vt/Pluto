@@ -225,6 +225,7 @@ function Open-CfLog {
     catch { $script:CfLogFile = '' }
     $script:CfPending.Clear()
     $env:CALCFLOW_LOG = $script:CfLogFile
+    try { [CalcFlow.EngineerWorkbook]::FolderNote($script:CfDir) } catch { }
 }
 
 # The title of a run and its log, for a verb run on its own. Dir: the project's folder; What: the run's name.
@@ -305,6 +306,7 @@ function Close-Cf([string]$Kind, [string]$Head, [string[]]$Lines, $Items, [strin
             try {
                 [void][IO.Directory]::CreateDirectory((Split-Path -Parent $env:CALCFLOW_OUTCOME))
                 $o = @{ kind = $Kind; head = $Head; lines = @($Lines | Where-Object { $_ }); items = @($Items | Where-Object { $_ }); do = @($Do | Where-Object { $_ }); color = $Color }
+                if ($script:CfExtra) { foreach ($k in $script:CfExtra.Keys) { $o[$k] = $script:CfExtra[$k] } }
                 [IO.File]::WriteAllText($env:CALCFLOW_OUTCOME, ($o | ConvertTo-Json -Depth 4))
             }
             catch { }
@@ -613,8 +615,16 @@ function Write-CfSummary($P) {
     $sum = [CalcFlow.Summary]::Build($P.Set, $P.Library, $reg, $P.Work, $P.Rev)
     $path = [CalcFlow.Summary]::Write($sum, (Join-Path $P.Work 'reports'), $P.Dir)
     $script:CfSummaryPath = $path
+    # the same beside the engineer's workbook, under one name: the one to open (the dated one is the day's record)
+    $latest = [CalcFlow.Summary]::WriteLatest($sum, $P.Dir)
+    $script:CfSummaryLatest = $latest
+    if ($latest) { $script:CfSummaryPath = $latest }
     Write-Host ("summary  {0}: {1} member ends -- {2} OK, {3} over the limit, {4} invalid, {5} failed, {6} not run, {7} gaps / blocked, {8} excluded" -f $path, $sum.Connections.Count,
         $sum.Count('OK'), $sum.Count('Over limit'), $sum.Count('Invalid'), $sum.Count('Failed'), $sum.Count('Not run'), ($sum.Count('Gaps') + $sum.Count('Blocked')), $sum.Count('Excluded')) -ForegroundColor Green
+    if ($latest) { Write-Host ("         the latest is {0}, beside the workbook (the dated copy above is the day's record)" -f [CalcFlow.Summary]::LatestName) }
+    elseif (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $P.Work) ([CalcFlow.EngineerWorkbook]::FileName))) {
+        Write-Host ("[note ] {0} beside the workbook is open in Excel and was not written over: this run's summary is the dated one above. Close it and run again to bring it up to date." -f [CalcFlow.Summary]::LatestName) -ForegroundColor Yellow
+    }
     # the members: STAAD's own code checks of the model (cs\MemberChecks.cs); they do not change the exit code
     $m = $sum.Members
     if ($m.Any) {
@@ -1282,6 +1292,10 @@ switch ($Verb) {
             $lines2 = @(); $c2 = ''
             if ($o) { if ($o.head) { $head = [string]$o.head }; if ($o.lines) { $lines2 = @($o.lines) }; if ($o.color) { $c2 = [string]$o.color } }
             Close-Cf 'done' $head $lines2 $null $null $c2
+            # the results opened, when this run calculated something (not when everything was up to date)
+            if ($o -and $o.summary -and [int]$o.ran -gt 0 -and -not $NoOpen -and (Test-CfWindows) -and [Environment]::UserInteractive -and (Test-Path -LiteralPath "$($o.summary)")) {
+                Invoke-Item -LiteralPath "$($o.summary)"
+            }
         }
         & $reopen
         exit $code
@@ -1631,6 +1645,7 @@ switch ($Verb) {
         $unread = @()
         if ($h) { $unread = @($h.Problems | ForEach-Object { "could not be read: $_" }) + @($h.Skipped | ForEach-Object { "passed over: {0} ({1})" -f $_[0], $_[1] }) }
         Write-Host ("kept     {0} (the workbook as it was)" -f $res.Backup)
+        if ($res.Cleared -gt 0) { Write-Host ("         {0} of the older copies cleared away: the newest {1} are kept" -f $res.Cleared, [CalcFlow.EngineerWorkbook]::KeptBackups) }
         $line = [CalcFlow.ProjectBook]::SheetsLine($res.Workbook)
         if ($line) { Write-Host "sheets   $line" }
         Show-CfTabs $res.Workbook
@@ -1660,6 +1675,7 @@ switch ($Verb) {
             $tail = @()
             if ($tabsNow) { $tail += ("Template tabs: {0}." -f $tabsNow) }
             $tail += ("The workbook as it was: {0}, in calcflow\backups." -f [IO.Path]::GetFileName($res.Backup))
+            if ($res.Cleared -gt 0) { $tail += ("{0} of the older copies there cleared away: the newest {1} are kept." -f $res.Cleared, [CalcFlow.EngineerWorkbook]::KeptBackups) }
             $c2 = ''
             if ($unread.Count -gt 0) { $c2 = 'Yellow' }
             if ($script:CfStepOf) { Close-Cf 'done' '' $shown $null $null }
@@ -2028,6 +2044,15 @@ switch ($Verb) {
         # (Write models = Automatic: the models that wait are written by their templates' macros, before STAAD)
         if ($WriteModels -eq 'Automatic') { $bad += (Invoke-CfWriteModels $P) }
         if ($RunStaad -eq 'Automatic') { $bad += (Invoke-CfStaad $P $null) }
+        # the calcs the workbook no longer has (a connection taken off its beam end): out of the records, their
+        # filled-in copies set aside, and said, so that what is beside the summary is what it reports
+        $calcIds = New-Object 'System.Collections.Generic.List[string]'
+        foreach ($c in $P.Set.Calcs) { $calcIds.Add([string]$c['Calc']) }
+        $retired = @($runner.Retire($calcIds))
+        if ($retired.Count -gt 0) {
+            Write-Host ("retired  {0} calc(s) are no longer in the workbook: {1}" -f $retired.Count, ($retired -join ', ')) -ForegroundColor Yellow
+            Write-Host ("         They are out of the summary, and their filled-in copies are in {0}\{1}\{2}." -f [CalcFlow.CalcRunner]::FilledFolder, $P.Rev, [CalcFlow.CalcRunner]::RetiredFolder) -ForegroundColor Yellow
+        }
         $sum = Write-CfSummary $P
         # the layout: the calcs in one line, the beam ends under it (the ones to look at first), then the summary
         if ($due.Count -gt 0) {
@@ -2040,6 +2065,9 @@ switch ($Verb) {
             Write-CfStep 'Calcs' ("{0}   {1:0.0} s" -f $text, $s.Seconds) $kind
         }
         else { Write-CfStep 'Calcs' 'up to date' 'same' }
+        if ($retired.Count -gt 0) {
+            Write-CfSub ("no longer in the workbook, and out of the summary: {0}. Their filled-in copies are in {1}\{2}\{3}." -f ($retired -join ', '), [CalcFlow.CalcRunner]::FilledFolder, $P.Rev, [CalcFlow.CalcRunner]::RetiredFolder) '-' 'Yellow'
+        }
         $rank = @('Failed', 'Invalid', 'Over limit', 'Gaps', 'Blocked', 'Not run', 'OK')
         $withCalc = @($sum.Connections | Where-Object { $_.Status -ne 'Excluded' } | Sort-Object @{ Expression = { [Array]::IndexOf($rank, $_.Status) } }, @{ Expression = { if ([double]::IsNaN($_.Max)) { 0 } else { $_.Max } }; Descending = $true })
         $shown = 0
@@ -2049,8 +2077,9 @@ switch ($Verb) {
             switch ($c.Status) { 'Over limit' { $word = 'over'; $col = 'Yellow' } 'Invalid' { $word = 'invalid'; $col = 'Red' } 'Failed' { $word = 'failed'; $col = 'Red' } 'Not run' { $word = 'not run'; $col = 'Yellow' } 'Gaps' { $word = 'gaps'; $col = 'Red' } 'Blocked' { $word = 'blocked'; $col = 'Red' } }
             $ratio = ''
             if (-not [double]::IsNaN($c.Max)) { $ratio = 'ratio ' + $c.Max.ToString('0.00', [Globalization.CultureInfo]::InvariantCulture) }
-            $line = '{0,-12} {1,-12} {2}' -f $c.Conn.Type, $c.Conn.Connection, $ratio
-            if ($c.Status -ne 'OK' -and $c.Status -ne 'Over limit' -and $c.Why) { $line = '{0,-12} {1,-12} {2}' -f $c.Conn.Type, $c.Conn.Connection, $c.Why }
+            $at = [CalcFlow.Summary]::EndWords($c.Conn)
+            $line = '{0,-12} {1,-18} {2}' -f $c.Conn.Type, $at, $ratio
+            if ($c.Status -ne 'OK' -and $c.Status -ne 'Over limit' -and $c.Why) { $line = '{0,-12} {1,-18} {2}' -f $c.Conn.Type, $at, $c.Why }
             if ($line.Length -gt 98) { $line = $line.Substring(0, 95) + '...' }
             Write-CfSub $line.TrimEnd() $word.PadRight(8) $col -Raw
             $shown++
@@ -2063,6 +2092,9 @@ switch ($Verb) {
         }
         $sumShort = Get-CfShort $script:CfSummaryPath (Split-Path -Parent $P.Work)
         Write-CfStep 'Summary' ("written  {0}" -f [IO.Path]::GetFileName($script:CfSummaryPath)) 'ok'
+        # (for Run all: whether a calc ran, and where the summary to open is)
+        $script:CfExtra = @{ ran = 0; summary = "$($script:CfSummaryLatest)" }
+        if ($due.Count -gt 0) { $script:CfExtra.ran = $s.Jobs }
         $parts = @(('{0} beam end(s) ok' -f $sum.Count('OK')))
         foreach ($st in 'Over limit', 'Invalid', 'Failed', 'Not run') {
             $n = $sum.Count($st)

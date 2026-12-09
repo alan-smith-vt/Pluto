@@ -126,11 +126,18 @@ Test 'Run all to the end: the check, the calcs with each beam end, the summary, 
         '  3  Workbook          up to date',
         '  4  Check             ok   1 connection(s), 1 beam end(s), 1 calc(s) ready') -join "`n")
     Assert-Match $steps[4] '^  5  Calcs             1 run   \d+\.\d s$'
-    Assert-Match $steps[5] '^  6  Summary           written  Design_Summary_\d{4}-\d\d-\d\d\.xlsx$'
-    Assert-Equal @($o | Where-Object { $_ -eq '       ok       TC-1         J1-M1A       ratio 0.40' }).Count 1 ($o -join "`n")
+    Assert-Equal $steps[5] '  6  Summary           written  Design_Summary.xlsx'
+    Assert-Equal @($o | Where-Object { $_ -eq '       ok       TC-1         beam 1, end I      ratio 0.40' }).Count 1 ($o -join "`n")
     $c = Get-Closing $o
     Assert-Equal $c[1] ' DONE   1 beam end(s) ok'
-    Assert-Match $c[3] '^ Summary: calcflow[\\/]reports[\\/]Design_Summary_\d{4}-\d\d-\d\d\.xlsx$'
+    Assert-Equal $c[3] ' Summary: Design_Summary.xlsx' 'the latest, beside the workbook'
+    $proj = Split-Path $wb -Parent
+    Assert-True (Test-Path -LiteralPath (Join-Path $proj 'Design_Summary.xlsx')) 'the latest summary is beside the workbook'
+    Assert-Equal @(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/reports') -Filter 'Design_Summary_*.xlsx').Count 1 'and the day''s copy is kept in reports'
+    $note = Join-Path $proj 'calcflow/What is in this folder.txt'
+    Assert-True (Test-Path -LiteralPath $note) 'the work folder says what is in it'
+    $said = [IO.File]::ReadAllText($note)
+    foreach ($w in 'Keep:', 'backups   CalcFlow.xlsx as it was before each refresh; the newest 20 are kept.', 'May be deleted at any time', 'logs      every line of each run.', 'Design_Summary.xlsx') { Assert-True ($said -like "*$w*") "the folder note does not say '$w'" }
     Assert-Match $c[4] '^ Full log: calcflow[\\/]logs[\\/]run all '
     $o = Invoke-CfShown all -Workbook $wb -Engine libreoffice -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
@@ -176,6 +183,62 @@ Test 'a refresh that could not carry something says so in its closing block, and
     $c = Get-Closing $o
     Assert-Equal $c[1] ' STOPPED: 1 thing(s) you had typed are not in the refreshed CalcFlow.xlsx'
     Assert-True (@($c | Where-Object { $_ -like '     1 cell(s) typed beside a table: 1 Connections!F3 (ask the checker).*' }).Count -eq 1) ($c -join "`n")
+}
+
+Test 'a connection taken off its beam end: the run says its calc is no longer in the workbook, its filled-in copy goes to No longer used, and the summary lists what is left' {
+    if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
+    Set-Cells $wb @(, @('2 Beam ends', 'H4', 'TC-1'))
+    $o = Invoke-CfShown all -Workbook $wb -Engine libreoffice -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (Get-Closing $o)[1] ' DONE   2 beam end(s) ok'
+    $filled = Join-Path $proj 'FilledInCalcs/frame-demo'
+    $both = @(Get-ChildItem -LiteralPath $filled -Filter '*.xlsx' | ForEach-Object { $_.Name } | Sort-Object)
+    Assert-Equal $both.Count 2 ($both -join ', ')
+    $second = @($both | Where-Object { $_ -like '*M2A*' })[0]
+    Assert-True ([bool]$second) ($both -join ', ')
+    Set-Cells $wb @(, @('2 Beam ends', 'H4', ''))
+    $o = Invoke-CfShown all -Workbook $wb -Engine libreoffice -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $k = [Array]::IndexOf([string[]]$o, "       - no longer in the workbook, and out of the summary: beam 2, end I ($tie). Their filled-in")
+    Assert-True ($k -gt 0) ($o -join "`n")
+    Assert-Equal $o[$k + 1] '         copies are in FilledInCalcs\frame-demo\No longer used.'
+    Assert-Equal (Get-Closing $o)[1] ' DONE   1 beam end(s) ok'
+    Assert-Equal (@(Get-ChildItem -LiteralPath $filled -Filter '*.xlsx' | ForEach-Object { $_.Name }) -join ', ') (@($both | Where-Object { $_ -ne $second }) -join ', ') 'the folder holds what the summary reports'
+    Assert-True (Test-Path -LiteralPath (Join-Path (Join-Path $filled 'No longer used') $second)) 'the copy is kept, apart'
+    $state = @([CalcFlow.Csv]::ReadTable((Join-Path $proj 'calcflow/data/calc-state.csv')) | ForEach-Object { $_['Calc'] })
+    Assert-Equal ($state -join ',') 'J1-M1A' 'its run is out of the records'
+    $rows = @([CalcFlow.Xlsx]::Read((Join-Path $proj 'Design_Summary.xlsx')).TableRows('tblSummaryConnections'))
+    Assert-Equal (@($rows | ForEach-Object { "$($_['Connection']) $($_['Beam']) $($_['End'])" }) -join ' | ') 'TC-1 1 I'
+    # said once: the next run has nothing to say of it; chosen again, the calc runs again
+    $o = Invoke-CfShown all -Workbook $wb -Engine libreoffice -NoOpen
+    Assert-Equal @($o | Where-Object { $_ -like '*no longer in the workbook*' }).Count 0 ($o -join "`n")
+    Assert-Equal ([CalcFlow.RegisterSchema]::IdWords('J4-M3B') + ' / ' + [CalcFlow.RegisterSchema]::IdWords('CLIP-1')) 'beam 3, end J / CLIP-1'
+}
+
+Test 'the copies of the workbook from before a refresh: the newest 20 are kept, the older ones cleared away, and the refresh says how many' {
+    $keep = Join-Path $proj 'calcflow/backups'
+    $have = @(Get-ChildItem -LiteralPath $keep -Filter 'CalcFlow (before refresh *).xlsx')
+    Assert-True ($have.Count -ge 1 -and $have.Count -le 12) "the runs above left $($have.Count)"
+    $want = 23 - $have.Count          # with the copy of the refresh below: 24
+    for ($i = 1; $i -le $want; $i++) {
+        $f = Join-Path $keep ('CalcFlow (before refresh 2026-01-{0:00} 080000).xlsx' -f $i)
+        Copy-Item -LiteralPath $have[0].FullName -Destination $f
+        (Get-Item -LiteralPath $f).LastWriteTimeUtc = New-Object datetime @(2026, 1, $i, 8, 0, 0, [DateTimeKind]::Utc)
+    }
+    [IO.File]::WriteAllText((Join-Path $keep 'my notes.txt'), 'kept')
+    $o = Invoke-CfShown refresh -Workbook $wb -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal @($o | Where-Object { $_ -eq ' 4 of the older copies there cleared away: the newest 20 are kept.' }).Count 1 ($o -join "`n")
+    $left = @(Get-ChildItem -LiteralPath $keep -Filter 'CalcFlow (before refresh *).xlsx' | ForEach-Object { $_.Name })
+    Assert-Equal $left.Count 20
+    foreach ($d in 1..4) { Assert-True ($left -notcontains ('CalcFlow (before refresh 2026-01-{0:00} 080000).xlsx' -f $d)) "the copy of day $d is still there" }
+    Assert-True ($left -contains 'CalcFlow (before refresh 2026-01-05 080000).xlsx') 'the fifth oldest is kept'
+    Assert-True (Test-Path -LiteralPath (Join-Path $keep 'my notes.txt')) 'nothing else in the folder is touched'
+    # at 20 or fewer nothing goes, and nothing is said
+    Remove-Item -LiteralPath (Join-Path $keep 'CalcFlow (before refresh 2026-01-05 080000).xlsx')
+    $o = Invoke-CfShown refresh -Workbook $wb -NoOpen
+    Assert-Equal @($o | Where-Object { $_ -like '*cleared away*' }).Count 0 ($o -join "`n")
+    Assert-Equal @(Get-ChildItem -LiteralPath $keep -Filter 'CalcFlow (before refresh *).xlsx').Count 20
 }
 
 Test 'a message of check taken apart: the place before the first colon, the fix after the next, a fix known for a message that has none' {

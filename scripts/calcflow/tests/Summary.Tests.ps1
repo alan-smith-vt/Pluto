@@ -27,6 +27,9 @@ $one = New-Object 'System.Collections.Generic.List[string]'; $one.Add('J3-M2B')
 $sum = [CalcFlow.Summary]::Build($plan, $lib, $reg, $P.Work, 'R01')
 
 function Get-Conn([string]$Id) { return @($sum.Connections | Where-Object { $_.Conn.Connection -eq $Id })[0] }
+function Get-CellText($Cell) { if ($Cell -is [CalcFlow.XCell]) { return "$($Cell.Value)" }; return "$Cell" }
+$book = $null
+function Get-Book { if (-not $script:book) { $script:book = [CalcFlow.Xlsx]::Read([CalcFlow.Summary]::Write($sum, (Join-Path $dir 'written'), $P.Plan)) }; return $script:book }
 
 Test 'every status of the ladder, each with why' {
     $got = @($sum.Connections | Sort-Object { $_.Conn.Connection } | ForEach-Object { "$($_.Conn.Connection)=$($_.Status)" }) -join ' '
@@ -61,8 +64,10 @@ Test 'joints: the worst connection at each, and the counts' {
     Assert-Equal $j.Name 'Joints'
     $rows = @{}
     for ($r = 2; $r -lt $j.Rows.Count; $r++) { $cells = @($j.Rows[$r] | ForEach-Object { if ($_ -is [CalcFlow.XCell]) { "$($_.Value)" } else { "$_" } }); $rows[$cells[0]] = $cells }
-    # Joint, Connections, Worst Status, Max DCR, Governing Connection, OK, Over limit, Invalid, Failed, Not run, Gaps, Excluded
-    Assert-Equal (($rows['1'])[2, 1, 6, 8] -join ' ') 'Over limit 2 1 1'
+    # Node, Beam ends, Worst Status, Max DCR, Governing Connection, At, OK, Over limit, Invalid, Failed, Not run, Gaps, Excluded
+    Assert-Equal (@($j.Rows[1] | ForEach-Object { $_.Value })[0, 1, 4, 5] -join '|') 'Node|Beam ends|Governing Connection|At'
+    Assert-Equal (($rows['1'])[2, 1, 7, 9] -join ' ') 'Over limit 2 1 1'
+    Assert-Match (($rows['1'])[4, 5] -join ' ') '^\S+ beam \d+, end [IJ]$' 'the worst one by the name given to it, and the beam end it is at'
     Assert-Equal ($rows['3'])[2] 'Invalid'
     Assert-Equal ($rows['5'])[2] 'Excluded'
     Assert-Equal ($rows['6'])[2] 'Gaps'
@@ -71,7 +76,7 @@ Test 'joints: the worst connection at each, and the counts' {
 Test 'the colours: statuses, DCRs above the limit, problems; numbers are numbers' {
     $sheets = [CalcFlow.Summary]::Sheets($sum, 'plan')
     $c = @($sheets | Where-Object { $_.Name -eq 'Connections' })[0]
-    Assert-Equal (@($sheets | ForEach-Object { $_.Name }) -join ' | ') 'Overview | Connections | Joints | Calcs | Filled-in copies | Members | Member checks | Problems'
+    Assert-Equal (@($sheets | ForEach-Object { $_.Name }) -join ' | ') 'Overview | Connections | Joints | Forces used | Calcs | Filled-in copies | Members | Member checks | Problems'
     $texts = @($c.CondFormats | Where-Object { $_.EqualsText } | ForEach-Object { $_.EqualsText })
     foreach ($t in 'OK', 'Over limit', 'Invalid', 'Failed', 'Not run', 'Excluded') { Assert-True ($texts -contains $t) "no colour for $t" }
     $over = @($c.CondFormats | Where-Object { $_.Operator -eq 'greaterThan' })
@@ -135,14 +140,100 @@ Test 'the way from the summary to a filled-in copy: from its folder, with the sl
     Assert-True (@($copies | Where-Object { $_['Calc'] -eq 'G-BP' -and $_['Filled-in copy'] -like 'BP_*G-BP.xlsx' }).Count -eq 1) 'the group''s copy is listed'
 }
 
+Test 'Connections reads as the workbook does: the name given, the beam, end I or J, the node; the tool''s own columns are folded at the end' {
+    $cn = @([CalcFlow.Summary]::Sheets($sum, 'plan') | Where-Object { $_.Name -eq 'Connections' })[0]
+    $heads = [string[]]@($cn.Rows[1] | ForEach-Object { $_.Value })
+    Assert-Equal ($heads[0..8] -join ' | ') 'Connection | Beam | End | Node | Status | Max DCR | Governing Check | Governing Mode | Governing Case'
+    $tools = [Array]::IndexOf($heads, 'Beam end')
+    Assert-Equal ($heads[$tools..($heads.Count - 1)] -join ' | ') 'Beam end | Calc | Group | Disposition | Step | Engine | Rev | Last Run'
+    Assert-Equal ($heads[($tools - 2)..($tools - 1)] -join ' | ') 'Why | Records' 'why and the record close what is read; the tool''s columns come after'
+    Assert-Equal (@($cn.ColGroups | ForEach-Object { $_ -join ',' }) -join ' ') "$tools,$($heads.Count - 1),1" 'folded behind a +'
+    $x = Get-Conn 'J4-M3B'
+    $row = $null
+    for ($r = 2; $r -lt $cn.Rows.Count; $r++) { if ((Get-CellText $cn.Rows[$r][$tools]) -eq 'J4-M3B') { $row = $cn.Rows[$r] } }
+    Assert-Equal (@(0..3 | ForEach-Object { Get-CellText $row[$_] }) -join ' | ') "$($x.Conn.Type) | 3 | J | 4" 'STAAD''s end B is the workbook''s end J'
+    Assert-Equal ([CalcFlow.Summary]::EndWords($x.Conn)) 'beam 3, end J'
+    Assert-Equal "$([CalcFlow.Summary]::EndLetter('A'))$([CalcFlow.Summary]::EndLetter('b'))$([CalcFlow.Summary]::EndLetter('I'))" 'IJI'
+}
+
+Test 'Forces used: every force row a calc was given, by connection, beam, end and load case, as the plan wrote them' {
+    $f = @([CalcFlow.Summary]::Sheets($sum, 'plan') | Where-Object { $_.Name -eq 'Forces used' })[0]
+    $heads = [string[]]@($f.Rows[1] | ForEach-Object { $_.Value })
+    Assert-Equal ($heads[0..3] -join ' | ') 'Connection | Beam | End | Load case'
+    Assert-Equal ($heads[($heads.Count - 4)..($heads.Count - 1)] -join ' | ') 'What the row is | Template | Calc | Step'
+    Assert-Equal ($f.Rows.Count - 2) $plan.Demands.Count 'a row for each of the plan''s'
+    foreach ($k in 'Fx (kip)', 'Fy (kip)', 'Fz (kip)') { Assert-True ($heads -contains $k) "no column $k" }
+    # a base of the group: its rows are the plan's, value for value
+    $x = Get-Conn 'J4-M3B'
+    $mine = @($plan.Demands | Where-Object { $_['Connection'] -eq 'J4-M3B' })
+    $ix = @{}; for ($i = 0; $i -lt $heads.Count; $i++) { $ix[$heads[$i]] = $i }
+    $rows = New-Object System.Collections.ArrayList
+    for ($r = 2; $r -lt $f.Rows.Count; $r++) { $c = $f.Rows[$r]; if ((Get-CellText $c[0]) -eq $x.Conn.Type -and (Get-CellText $c[1]) -eq '3' -and (Get-CellText $c[2]) -eq 'J') { [void]$rows.Add($c) } }
+    Assert-Equal $rows.Count $mine.Count
+    Assert-True ($mine.Count -gt 0) 'the fixture gives the base forces'
+    for ($i = 0; $i -lt $mine.Count; $i++) {
+        Assert-Equal (Get-CellText $rows[$i][$ix['Load case']]) $mine[$i]['LC']
+        Assert-Near ([double](Get-CellText $rows[$i][$ix['Fx (kip)']])) ([double]$mine[$i]['Fx (kip)']) 1e-12
+        Assert-Near ([double](Get-CellText $rows[$i][$ix['Fy (kip)']])) ([double]$mine[$i]['Fy (kip)']) 1e-12
+    }
+    # written, the tab is a table and its numbers are numbers
+    $rowsB = @((Get-Book).TableRows('tblSummaryForces'))
+    Assert-Equal $rowsB.Count $plan.Demands.Count
+}
+
+Test 'what the reader of the results noted is on Problems and in the Overview''s count' {
+    $pkg = Join-Path $dir 'noted'
+    Copy-Item -LiteralPath $P.Package -Destination $pkg -Recurse
+    $man = Join-Path $pkg 'manifest.json'
+    $text = [IO.File]::ReadAllText($man)
+    Assert-True ($text -match '"problems"\s*:\s*\[') 'the manifest lists problems'
+    $text = [regex]::Replace($text, '"problems"\s*:\s*\[[^\]]*\]', '"problems": [ { "severity": "Warning", "code": "FORCE_GAP", "message": "member 9: no forces printed for case 4" } ]')
+    [IO.File]::WriteAllText($man, $text)
+    Assert-Equal (@([CalcFlow.ModelData]::ProblemsIn($pkg) | ForEach-Object { $_ -join '|' }) -join ' ') 'Warning|FORCE_GAP|member 9: no forces printed for case 4'
+    Assert-Equal @([CalcFlow.ModelData]::ProblemsIn((Join-Path $dir 'no-such-folder'))).Count 0 'no package, no notes'
+    $s3 = [CalcFlow.Summary]::Build($plan, $lib, $reg, $P.Work, 'R01')
+    $s3.ReaderNotes.Clear(); foreach ($n in [CalcFlow.ModelData]::ProblemsIn($pkg)) { $s3.ReaderNotes.Add($n) }
+    $b = [CalcFlow.Xlsx]::Read([CalcFlow.Summary]::Write($s3, (Join-Path $dir 'noted-out'), $P.Plan))
+    $note = @($b.TableRows('tblSummaryProblems') | Where-Object { $_['Code'] -eq 'FORCE_GAP' })
+    Assert-Equal $note.Count 1
+    Assert-Equal "$($note[0]['Severity'])|$($note[0]['Calc'])|$($note[0]['Message'])" 'Warning|(the model''s results)|member 9: no forces printed for case 4'
+    $listed = @($b.TableRows('tblSummaryOverview') | Where-Object { $_['Part'] -eq 'Problems' -and $_['What'] -eq 'Listed' })[0]
+    Assert-Equal $listed['Value'] "$($s3.Problems.Count + 1)"
+}
+
+Test 'the latest summary is written beside the workbook, with its links from there; a work folder on its own gets none' {
+    Assert-Equal ([CalcFlow.Summary]::WriteLatest($sum, $P.Plan)) '' 'the fixture''s work folder has no CalcFlow.xlsx above it'
+    $proj = Join-Path $dir 'beside'
+    $work = Join-Path $proj 'calcflow'
+    [void](New-Item -ItemType Directory -Force -Path $proj)
+    Copy-Item -LiteralPath $P.Work -Destination $work -Recurse
+    Copy-Item -LiteralPath (Join-Path (Split-Path $P.Work -Parent) 'FilledInCalcs') -Destination (Join-Path $proj 'FilledInCalcs') -Recurse
+    Copy-Item -LiteralPath (Get-ChildItem -LiteralPath (Join-Path $dir 'links') -Filter '*.xlsx')[0].FullName -Destination (Join-Path $proj 'CalcFlow.xlsx')     # (any workbook of that name)
+    $was = $sum.WorkDir
+    try {
+        $sum.WorkDir = $work
+        $path = [CalcFlow.Summary]::WriteLatest($sum, $P.Plan)
+        Assert-Equal $path (Join-Path $proj 'Design_Summary.xlsx')
+        $t = [CalcFlow.TemplateBook]::Open($path).Sheet('Connections')
+        $links = @($t.Cells.Values | Where-Object { $_.IsFormula -and $_.Formula -like 'HYPERLINK(*' } | ForEach-Object { [regex]::Match($_.Formula, '^HYPERLINK\("([^"]+)"').Groups[1].Value } | Sort-Object -Unique)
+        Assert-True ($links.Count -ge 1) 'records are links'
+        foreach ($l in $links) {
+            Assert-Match $l '^FilledInCalcs\\R01\\' 'from the project folder, no way up'
+            Assert-True (Test-Path -LiteralPath (Join-Path $proj $l.Replace('\', '/'))) "the link leads to the copy: $l"
+        }
+        # written over by the next run, not numbered
+        $again = [CalcFlow.Summary]::WriteLatest($sum, $P.Plan)
+        Assert-Equal $again $path
+        Assert-Equal @(Get-ChildItem -LiteralPath $proj -Filter 'Design_Summary*.xlsx').Count 1
+    } finally { $sum.WorkDir = $was }
+}
+
 # ---- beside the connections: STAAD's member code checks, and the Overview
-$book = $null
-function Get-Book { if (-not $script:book) { $script:book = [CalcFlow.Xlsx]::Read([CalcFlow.Summary]::Write($sum, (Join-Path $dir 'written'), $P.Plan)) }; return $script:book }
 $memberLine = { param($r) "$($r['Member'])|$($r['Section'])|$($r['Status'])|$($r['Ratio'])|$($r['Critical'])|$($r['LC'])|$($r['Check'])|$($r['Checks'])|$($r['Failed'])" }
 
 Test 'the workbook is the design summary: Overview first, the members after the calcs, each tab a table' {
     $b = Get-Book
-    Assert-Equal (@($b.Sheets | ForEach-Object { $_.Name }) -join ' | ') 'Overview | Connections | Joints | Calcs | Filled-in copies | Members | Member checks | Problems' 'no template of the fixture makes a model: no Models tab'
+    Assert-Equal (@($b.Sheets | ForEach-Object { $_.Name }) -join ' | ') 'Overview | Connections | Joints | Forces used | Calcs | Filled-in copies | Members | Member checks | Problems' 'no template of the fixture makes a model: no Models tab'
     Assert-Match ([IO.Path]::GetFileName(@(Get-ChildItem -LiteralPath (Join-Path $dir 'written'))[0].FullName)) '^Design_Summary_\d{4}-\d\d-\d\d\.xlsx$'
     foreach ($t in 'tblSummaryOverview', 'tblSummaryMembers', 'tblSummaryMemberChecks') { Assert-True ($null -ne $b.TableRows($t)) "table $t" }
 }
@@ -171,12 +262,12 @@ Test 'Overview: the counts behind the tabs, each line a link to its tab; the lar
     $top = @($sum.Connections | Where-Object { -not [double]::IsNaN($_.Max) } | Sort-Object Max -Descending)[0]
     $dcr = & $of 'Connections' 'Largest DCR'
     Assert-Near ([double]$dcr['Value']) $top.Max 1e-9
-    Assert-Match $dcr['Where'] ('^' + [regex]::Escape($top.Conn.Connection) + ' \(')
+    Assert-Match $dcr['Where'] ('^' + [regex]::Escape($top.Conn.Type + ' at ' + [CalcFlow.Summary]::EndWords($top.Conn)) + ' \(') 'in the words of the workbook: the connection''s name, its beam and end'
     Assert-Equal (@('Members of the model', 'PASS', 'FAIL', 'NOT DESIGNED', 'Not checked' | ForEach-Object { (& $of 'Members' $_)['Value'] }) -join ' ') '7 1 0 0 6'
     $ratio = & $of 'Members' 'Largest ratio'
     Assert-Equal "$($ratio['Value'])|$($ratio['Where'])" '0.215|member 1 (AISC- H1-1B, case 101)'
     Assert-Equal @($rows | Where-Object { $_['Part'] -eq 'Plate models' }).Count 0 'no model, no plate lines'
-    Assert-Equal (& $of 'Problems' 'Listed')['Value'] "$($sum.Problems.Count)"
+    Assert-Equal (& $of 'Problems' 'Listed')['Value'] "$($sum.Problems.Count + $sum.ReaderNotes.Count)" 'the plan''s and the runs'' problems, and what the reader of the results noted'
     # each Part is a link to its tab; a count that is bad news is red when it is not zero
     $ov = [CalcFlow.TemplateBook]::Open(@(Get-ChildItem -LiteralPath (Join-Path $dir 'written'))[0].FullName).Sheet('Overview')
     $links = @($ov.Cells.Values | Where-Object { $_.IsFormula } | ForEach-Object { $_.Formula } | Sort-Object -Unique)
@@ -211,7 +302,7 @@ Test 'a model whose results hold no code check: no member tabs, and the Overview
         $sum.Members = [CalcFlow.MemberChecks]::Load($pkg)
         Assert-Equal "$($sum.Members.Any)|$($sum.Members.Members.Count)" 'False|0'
         $sheets = [CalcFlow.Summary]::Sheets($sum, $P.Plan)
-        Assert-Equal (@($sheets | ForEach-Object { $_.Name }) -join ' | ') 'Overview | Connections | Joints | Calcs | Filled-in copies | Problems'
+        Assert-Equal (@($sheets | ForEach-Object { $_.Name }) -join ' | ') 'Overview | Connections | Joints | Forces used | Calcs | Filled-in copies | Problems'
         $path = Join-Path $dir 'no-checks.xlsx'
         [CalcFlow.XlsxWriter]::Write($path, [CalcFlow.XOutSheet[]]@($sheets), $null)
         $row = @([CalcFlow.Xlsx]::Read($path).TableRows('tblSummaryOverview') | Where-Object { $_['Part'] -eq 'Members' })
