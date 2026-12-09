@@ -227,7 +227,14 @@ namespace CalcFlow
             sheets.AddRange(tabs);
             var mine = new HashSet<string>(sheets.Select(s => s.Name), StringComparer.OrdinalIgnoreCase);
             foreach (XSheet s in old.Sheets)
-                if (!mine.Contains(s.Name) && !ProjectBook.WasRenamed(s.Name) && !string.Equals(s.Name, ProjectBook.ModelsTab, StringComparison.OrdinalIgnoreCase) && !string.Equals(s.Name, ProjectBook.ListsTab, StringComparison.OrdinalIgnoreCase)) res.Notes.Add(ProjectBook.NotCarried + "tab '" + s.Name + "' is not one of CalcFlow's: a refresh writes the tool's tabs only, and it is not in the refreshed workbook");
+                if (!mine.Contains(s.Name) && !ProjectBook.WasRenamed(s.Name) && !string.Equals(s.Name, ProjectBook.ModelsTab, StringComparison.OrdinalIgnoreCase) && !string.Equals(s.Name, ProjectBook.ListsTab, StringComparison.OrdinalIgnoreCase)) 
+                {
+                    // (a tab the tool wrote and writes no more: a template's tab of beam ends once no column of it is
+                    // typed per beam end, a template's own tab. Not the engineer's, and said as a note)
+                    bool wasTools = old.Tables.Any(t => string.Equals(t.Sheet, s.Name, StringComparison.OrdinalIgnoreCase) && (t.Name.StartsWith("tblEnds", StringComparison.OrdinalIgnoreCase) || t.Name.StartsWith("tblSchedule", StringComparison.OrdinalIgnoreCase)));
+                    if (wasTools) res.Notes.Add("tab '" + s.Name + "' is not written any more: nothing of its template calls for it now. What was on it is in the copy of the workbook from before");
+                    else res.Notes.Add(ProjectBook.NotCarried + "tab '" + s.Name + "' is not one of CalcFlow's: a refresh writes the tool's tabs only, and it is not in the refreshed workbook");
+                }
             // what was typed beside a table goes with the tab it was on
             List<string> beside = ProjectBook.Outside(old);
             if (beside.Count > 0)
