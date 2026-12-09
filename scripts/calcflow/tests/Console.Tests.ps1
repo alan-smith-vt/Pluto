@@ -64,26 +64,48 @@ Test 'Run all that waits: a title, a line a step, and a closing block with what 
     Assert-Match $text ' WAITING FOR YOU: no beam end has a connection yet' 'the block is in the log too'
 }
 
-Test 'Run all that stops on mistakes: each problem as where it is, what is wrong and how to fix it' {
-    # a name that is on no tab at one beam end; a connection with no row on its template's tab
+Test 'a connection new on 1 Connections: the refresh writes its row, and Run all waits once for it, listing with it what check would stop on' {
+    # a connection named and chosen at a beam end, with no row on its template's tab; a name that is on no tab at another
     Set-Cells $wb @(@('1 Connections', 'A3', 'TC-1'), @('1 Connections', 'B3', $tie), @('2 Beam ends', 'H3', 'TC-1'), @('2 Beam ends', 'H4', 'XX-9'))
+    $o = Invoke-CfShown all -Workbook $wb -Engine libreoffice -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal ((Get-Steps $o | Select-Object -First 5) -join "`n") (@(
+        '  1  Model             results from frame-demo.anl',
+        '  2  Read results      up to date',
+        '  3  Workbook          refreshed',
+        '  4  Your part         WAITING',
+        '  5  Calcs             not started') -join "`n")
+    Assert-Equal @($o | Where-Object { $_ -eq "       - tab ${tie}: a row is added for connection TC-1 (named on 1 Connections, with no row here" }).Count 1 ($o -join "`n")
+    $c = Get-Closing $o
+    Assert-Equal (@($c | Select-Object -Skip 1 -First 9) -join "`n") (@(
+        ' WAITING FOR YOU: the rows just listed have nothing typed yet',
+        ('-' * 62),
+        ' Check would also stop on 1 thing(s), listed after the rows to fill.',
+        "  1  Tab $tie",
+        '     A row was written for connection TC-1: nothing is typed in it yet.',
+        "     Fix: Fill in its values. A cell left blank keeps the template's own value.",
+        '  2  Tab 2 Beam ends, beam 2, end I',
+        "     Connection 'XX-9' is not on the 1 Connections tab.",
+        '     Fix: Choose a connection from the list in the cell, or add this one to 1 Connections.') -join "`n")
+    # the row is on the tab, under the connection's name
+    Assert-Equal ([CalcFlow.Xlsx]::Read($wb).Sheet($tie).Text(5, 0)) 'TC-1'
+}
+
+Test 'Run all that stops on a mistake: the problem as where it is, what is wrong and how to fix it' {
+    # run again with the wrong name still there: the row is not waited for twice, and check stops on the name
     $o = Invoke-CfShown all -Workbook $wb -Engine libreoffice -NoOpen
     Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
     Assert-Equal ((Get-Steps $o) -join "`n") (@(
         '  1  Model             results from frame-demo.anl',
         '  2  Read results      up to date',
-        '  3  Workbook          refreshed',
-        '  4  Check             2 PROBLEM(S)',
-        '  1  Tab T001 Tie-Check',
-        '  2  Tab 2 Beam ends, beam 2, end I') -join "`n")
+        '  3  Workbook          up to date',
+        '  4  Check             1 PROBLEM(S)',
+        '  1  Tab 2 Beam ends, beam 2, end I') -join "`n")
     $c = Get-Closing $o
-    Assert-Equal (@($c | Select-Object -Skip 1 -First 10) -join "`n") (@(
-        ' STOPPED: 2 thing(s) to fix in CalcFlow.xlsx',
+    Assert-Equal (@($c | Select-Object -Skip 1 -First 7) -join "`n") (@(
+        ' STOPPED: 1 thing(s) to fix in CalcFlow.xlsx',
         ('-' * 62),
-        '  1  Tab T001 Tie-Check',
-        '     Connection TC-1 has no row on this tab.',
-        '     Fix: Add one (1 Connections says it uses this template).',
-        '  2  Tab 2 Beam ends, beam 2, end I',
+        '  1  Tab 2 Beam ends, beam 2, end I',
         "     Connection 'XX-9' is not on the 1 Connections tab.",
         '     Fix: Choose a connection from the list in the cell, or add this one to 1 Connections.',
         ' What to do',
@@ -92,10 +114,12 @@ Test 'Run all that stops on mistakes: each problem as where it is, what is wrong
 
 Test 'Run all to the end: the check, the calcs with each beam end, the summary, and DONE with the count; the next run finds the calcs up to date' {
     if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
-    Set-Cells $wb @(@('2 Beam ends', 'H4', ''), @($tie, 'A6', 'TC-1'))
+    Set-Cells $wb @(, @('2 Beam ends', 'H4', ''))
     $o = Invoke-CfShown all -Workbook $wb -Engine libreoffice -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     $steps = Get-Steps $o
+    # (nothing of the model's forces goes into this made-up check, and check says so under its line)
+    Assert-True (@($o | Where-Object { $_ -like "       ! ${tie}: no column of this template takes a force of the model, so its calcs run on what is*" }).Count -eq 1) ($o -join "`n")
     Assert-Equal (@($steps | Select-Object -First 4) -join "`n") (@(
         '  1  Model             results from frame-demo.anl',
         '  2  Read results      up to date',
