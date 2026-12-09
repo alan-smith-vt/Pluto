@@ -845,6 +845,9 @@ namespace CalcFlow
     public sealed class XFormula
     {
         public string Formula = "", Text = "";
+        // an array formula of its one cell (what Ctrl+Shift+Enter makes in Excel): for a formula whose parts must be
+        // worked out as arrays in every Excel, such as MMULT inside SUMPRODUCT
+        public bool Array;
         public XFormula(string formula, string text) { Formula = formula; Text = text ?? ""; }
     }
 
@@ -1358,7 +1361,9 @@ namespace CalcFlow
                     if (o is XFormula)
                     {
                         var xf2 = (XFormula)o;
-                        cells.Append(" t=\"str\"><f>").Append(Esc(xf2.Formula)).Append("</f><v>").Append(Esc(CellText(xf2.Text))).Append("</v></c>");
+                        cells.Append(" t=\"str\"><f");
+                        if (xf2.Array) cells.Append(" t=\"array\" ref=\"").Append(rf).Append("\"");
+                        cells.Append(">").Append(Esc(xf2.Formula)).Append("</f><v>").Append(Esc(CellText(xf2.Text))).Append("</v></c>");
                     }
                     else if (o is string)
                     {

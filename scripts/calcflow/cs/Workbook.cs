@@ -542,7 +542,8 @@ namespace CalcFlow
                 object[] was = s.Rows[k] ?? new object[0];
                 var row = new object[Math.Max(9, was.Length)];
                 for (int x = 0; x < was.Length; x++) row[x] = was[x];
-                if (k < cnt.NoRow.Count) row[7] = new XFormula(cnt.NoRow[k], "0");
+                // (an array formula: the count multiplies a matrix, which every Excel then works out as one)
+                if (k < cnt.NoRow.Count) { var nr = new XFormula(cnt.NoRow[k], "0"); nr.Array = true; row[7] = nr; }
                 if (k < cnt.EmptyEnds.Count) row[8] = new XFormula(cnt.EmptyEnds[k], "0");
                 s.Rows[k] = row;
             }
