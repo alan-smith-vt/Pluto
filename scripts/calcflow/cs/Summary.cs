@@ -33,6 +33,16 @@ namespace CalcFlow
         public int Step;
         public CalcState State;
         public List<Dictionary<string, string>> Checks = new List<Dictionary<string, string>>();
+        // the rows of its last run, each with the filled-in copy kept that holds it ("" when that copy was not kept)
+        public List<Dictionary<string, string>> Rows = new List<Dictionary<string, string>>();
+    }
+
+    // a filled-in copy that is kept, and the rows of the run it holds
+    public sealed class CopyRow
+    {
+        public string Record = "", Calc = "", Template = "";      // Record: from the work folder
+        public int Step, Rows;
+        public readonly List<string> Connections = new List<string>(), Cases = new List<string>();
     }
 
     public sealed class ConnectionStatus
@@ -51,6 +61,8 @@ namespace CalcFlow
         public readonly List<string> CheckNames = new List<string>();
         public readonly List<ConnectionStatus> Connections = new List<ConnectionStatus>();
         public readonly List<StepStatus> Steps = new List<StepStatus>();
+        public readonly List<CopyRow> Copies = new List<CopyRow>();
+        public string WorkDir = "";
         public readonly List<string[]> Problems = new List<string[]>();     // severity, calc, code, message
         // the calcs a STAAD model is written from (a template that makes a model), with the state of each model's files
         public readonly List<ModelRow> Models = new List<ModelRow>();
@@ -73,7 +85,7 @@ namespace CalcFlow
         public static SummaryResult Build(PlanSet plan, Library lib, Register reg, string workDir, string rev)
         {
             var res = new SummaryResult();
-            res.Rev = rev;
+            res.Rev = rev; res.WorkDir = workDir;
             double lim = Csv.ParseNum(reg.Setting("DcrLimit", "1.0"));
             res.Limit = double.IsNaN(lim) ? 1.0 : lim;
             string data = Path.Combine(workDir, "data");
@@ -114,8 +126,24 @@ namespace CalcFlow
                     else
                     {
                         ss.Checks = Csv.ReadTable(checks);
+                        string rowsFile = checks.Substring(0, checks.Length - ".checks.csv".Length) + ".csv";
+                        if (File.Exists(rowsFile)) ss.Rows = Csv.ReadTable(rowsFile);
                         if (ss.State.Result == "INVALID") { ss.Status = "Invalid"; ss.Why = ss.State.Message; }
                         else ss.Status = "OK";
+                        // the copies kept of it: as the state names them, each with the rows it holds
+                        foreach (string rec in ss.State.Records.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            var cp = new CopyRow();
+                            cp.Record = rec; cp.Calc = calc; cp.Step = s.Step; cp.Template = s.Template;
+                            foreach (var row in ss.Rows.Where(x => SameFile(PlanSet.V(x, CalcRunner.RecordColumn), rec)))
+                            {
+                                cp.Rows++;
+                                string rc = PlanSet.V(row, "Connection"), lc = PlanSet.V(row, "LC");
+                                if (rc.Length > 0 && !cp.Connections.Contains(rc, StringComparer.OrdinalIgnoreCase)) cp.Connections.Add(rc);
+                                if (lc.Length > 0 && !cp.Cases.Contains(lc, StringComparer.OrdinalIgnoreCase)) cp.Cases.Add(lc);
+                            }
+                            res.Copies.Add(cp);
+                        }
                     }
                     list.Add(ss);
                     res.Steps.Add(ss);
@@ -172,12 +200,27 @@ namespace CalcFlow
                             else if (!double.IsNaN(d) && (double.IsNaN(pd) || d > pd) && prev != "NG") cs.CheckValues[name] = Csv.Num(d);
                             if (s == "OK" && ((!double.IsNaN(d) && d > res.Limit) || ng)) { s = "Over limit"; }
                         }
-                        // the calc's records (a group's connections share them)
-                        foreach (var k in ss.Checks.Where(x => PlanSet.V(x, "Connection").Length == 0))
+                        // its records. In a calc of several connections (a group, a batch): the copy that holds the
+                        // governing row of each of its own checks, then every copy kept that holds a row of it. Not the
+                        // calc's as a whole: a copy that holds none of its rows is no record of it. Else the calc's.
+                        foreach (var k in ss.Checks.Where(x => group ? string.Equals(PlanSet.V(x, "Connection"), rc.Connection, StringComparison.OrdinalIgnoreCase) : PlanSet.V(x, "Connection").Length == 0))
                         {
                             string rec = PlanSet.V(k, "Record");
-                            if (rec.Length > 0 && !records.Contains(rec)) records.Add(rec);
+                            if (rec.Length > 0 && !records.Any(x => SameFile(x, rec))) records.Add(rec);
                         }
+                        foreach (var row in ss.Rows.Where(x => !group || string.Equals(PlanSet.V(x, "Connection"), rc.Connection, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            string rec = PlanSet.V(row, CalcRunner.RecordColumn);
+                            if (rec.Length > 0 && !records.Any(x => SameFile(x, rec))) records.Add(rec);
+                        }
+                        // (none of its own: connections designed as one, on their envelope, have the calc's record,
+                        // the evaluation that governs them together; so have results written before a row named its copy)
+                        if (group && records.Count == 0)
+                            foreach (var k in ss.Checks.Where(x => PlanSet.V(x, "Connection").Length == 0))
+                            {
+                                string rec = PlanSet.V(k, "Record");
+                                if (rec.Length > 0 && !records.Any(x => SameFile(x, rec))) records.Add(rec);
+                            }
                         if (ss.State != null) { cs.Engine = ss.State.Engine + (ss.State.EngineVersion.Length > 0 ? " " + ss.State.EngineVersion : ""); cs.Rev = ss.State.Rev; cs.LastRun = ss.State.LastRun; }
                     }
                     statuses.Add(s);
@@ -210,8 +253,54 @@ namespace CalcFlow
             string stem = FileStem + DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             string path = Path.Combine(reportsDir, stem + ".xlsx");
             for (int i = 2; SharedFile.IsLocked(path); i++) path = Path.Combine(reportsDir, stem + "_" + i.ToString(CultureInfo.InvariantCulture) + ".xlsx");
-            XlsxWriter.Write(path, Sheets(r, planFolder), null);
+            XlsxWriter.Write(path, Sheets(r, planFolder, reportsDir), null);
             return path;
+        }
+
+        public const string CopiesTab = "Filled-in copies";
+
+        // two records are one file (the paths are written with the slashes of the machine that ran the calc)
+        static bool SameFile(string a, string b)
+        {
+            return string.Equals((a ?? "").Replace('\\', '/'), (b ?? "").Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
+        }
+
+        static string FileOf(string record) { string f = (record ?? "").Replace('\\', '/'); return f.Substring(f.LastIndexOf('/') + 1); }
+
+        // The way from the summary's folder to a record (which is named from the work folder), as Excel follows it
+        // from a workbook: ..\..\FilledInCalcs\<rev>\<file>. "" when it cannot be said (no folder given, another drive).
+        public static string LinkTo(string workDir, string reportsDir, string record)
+        {
+            if (string.IsNullOrEmpty(reportsDir) || string.IsNullOrEmpty(workDir) || string.IsNullOrEmpty(record)) return "";
+            char sep = Path.DirectorySeparatorChar;
+            string to = Path.GetFullPath(Path.Combine(workDir, record.Replace('\\', sep).Replace('/', sep))), from = Path.GetFullPath(reportsDir);
+            string[] a = from.Split(new[] { sep }, StringSplitOptions.RemoveEmptyEntries), b = to.Split(new[] { sep }, StringSplitOptions.RemoveEmptyEntries);
+            int same = 0;
+            while (same < a.Length && same < b.Length - 1 && string.Equals(a[same], b[same], StringComparison.OrdinalIgnoreCase)) same++;
+            if (same == 0 && Path.GetPathRoot(from) != Path.GetPathRoot(to)) return "";
+            var parts = new List<string>();
+            for (int i = same; i < a.Length; i++) parts.Add("..");
+            for (int i = same; i < b.Length; i++) parts.Add(b[i]);
+            return string.Join("\\", parts.ToArray());
+        }
+
+        // a cell that opens a file when clicked, with the text it shows; plain text where the way is not known or
+        // does not fit a formula's text (255 characters)
+        static object LinkCell(object was, string target, string text)
+        {
+            XCell x = was as XCell;
+            if (target.Length == 0 || target.Length > 250 || text.Length > 250 || target.IndexOf('"') >= 0 || text.IndexOf('"') >= 0)
+                return x != null ? (object)new XCell(text, x.Style) : text;
+            XStyle ls = x != null && x.Style != null ? x.Style.Copy() : new XStyle();
+            ls.Underline = true; ls.Color = "FF0563C1";
+            return new XCell(new XFormula("HYPERLINK(\"" + target + "\",\"" + text + "\")", text), ls);
+        }
+
+        // what a Records cell shows: the first copy's name (it is the link), and how many more there are
+        static string RecordsText(string[] recs)
+        {
+            if (recs.Length == 0) return "";
+            return FileOf(recs[0]) + (recs.Length > 1 ? "  (+" + Int(recs.Length - 1) + " more: tab " + CopiesTab + ")" : "");
         }
 
         static readonly HashSet<string> KeyCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Connection", "Joint", "Member", "End", "Calc", "Step" };
@@ -224,15 +313,30 @@ namespace CalcFlow
             return ColumnKind.Tool;
         }
 
-        public static List<XOutSheet> Sheets(SummaryResult r, string planFolder)
+        public static List<XOutSheet> Sheets(SummaryResult r, string planFolder) { return Sheets(r, planFolder, ""); }
+
+        // reportsDir: the folder the summary is written in, for the links to the filled-in copies ("" none: their names)
+        public static List<XOutSheet> Sheets(SummaryResult r, string planFolder, string reportsDir)
         {
             var sheets = new List<XOutSheet>();
             string lim = Csv.Num(r.Limit);
 
             // Connections
             var cols = new List<string> { "Connection", "Joint", "Member", "End", "Type", "Calc", "Group", "Disposition", "Status", "Max DCR", "Governing Check", "Governing Mode", "Governing Case", "Step" };
-            cols.AddRange(r.CheckNames);
+            // A column per check, under the check's name. A check named as a column the summary has itself (Status,
+            // Why ...) or as another check but for its case is a column of its own all the same: Excel takes no two
+            // headings of a table for one name.
+            var own = new HashSet<string>(cols.Concat(new[] { "Why", "Records", "Engine", "Rev", "Last Run" }), Xlsx.Headings);
+            var colOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string n in r.CheckNames)
+            {
+                string c = Xlsx.TableHeading(n);
+                if (!own.Add(c)) { string plain = c; for (int k = 1; !own.Add(c = Xlsx.TableHeading(plain, k == 1 ? " (check)" : " (check " + Int(k) + ")")); k++) { } }
+                colOf[n] = c;
+            }
+            cols.AddRange(r.CheckNames.Select(n => colOf[n]));
             cols.AddRange(new[] { "Why", "Records", "Engine", "Rev", "Last Run" });
+            var recordsOf = new List<string[]>();     // each row's records
             var rows = new List<Dictionary<string, string>>();
             foreach (ConnectionStatus c in r.Connections.OrderBy(x => x.Conn.Node).ThenBy(x => x.Conn.Member).ThenBy(x => x.Conn.End, StringComparer.Ordinal))
             {
@@ -241,8 +345,11 @@ namespace CalcFlow
                 d["Type"] = c.Conn.Type; d["Calc"] = c.Calc; d["Group"] = c.Conn.Group; d["Disposition"] = c.Conn.Disposition; d["Status"] = c.Status;
                 d["Max DCR"] = double.IsNaN(c.Max) ? "" : Csv.Num(c.Max); d["Governing Check"] = c.GoverningCheck; d["Governing Mode"] = c.GoverningMode; d["Governing Case"] = c.GoverningCase;
                 d["Step"] = c.GoverningStep > 0 ? Int(c.GoverningStep) : "";
-                foreach (string n in r.CheckNames) { string v; d[n] = c.CheckValues.TryGetValue(n, out v) ? v : ""; }
-                d["Why"] = c.Why; d["Records"] = c.Records; d["Engine"] = c.Engine; d["Rev"] = c.Rev; d["Last Run"] = c.LastRun;
+                foreach (string n in r.CheckNames) { string v; d[colOf[n]] = c.CheckValues.TryGetValue(n, out v) ? v : ""; }
+                // the copy that holds its governing row, by name, and how many more hold a row of it
+                string[] recs = c.Records.Split(new[] { " | " }, StringSplitOptions.RemoveEmptyEntries);
+                recordsOf.Add(recs);
+                d["Why"] = c.Why; d["Records"] = RecordsText(recs); d["Engine"] = c.Engine; d["Rev"] = c.Rev; d["Last Run"] = c.LastRun;
                 rows.Add(d);
             }
             string note = string.Format(CultureInfo.InvariantCulture, "{0} member ends: {1} OK, {2} over the limit ({3}), {4} invalid, {5} failed, {6} not run, {7} with gaps or blocked, {8} excluded. Rev {9}; plan {10}",
@@ -251,9 +358,13 @@ namespace CalcFlow
             WorkbookTables.Numbers(s, cols.IndexOf("Joint"), "0");
             WorkbookTables.Numbers(s, cols.IndexOf("Member"), "0");
             WorkbookTables.Numbers(s, cols.IndexOf("Step"), "0");
-            foreach (string n in new[] { "Max DCR" }.Concat(r.CheckNames)) { int k = cols.IndexOf(n); WorkbookTables.Numbers(s, k, "0.000"); DcrColours(s, k, rows.Count, r.Limit); }
+            foreach (string n in new[] { "Max DCR" }.Concat(r.CheckNames.Select(x => colOf[x]))) { int k = cols.IndexOf(n); WorkbookTables.Numbers(s, k, "0.000"); DcrColours(s, k, rows.Count, r.Limit); }
             Statuses(s, cols.IndexOf("Status"), rows.Count);
             s.Width(cols.IndexOf("Why"), 60);
+            int recCol = cols.IndexOf("Records");
+            for (int i = 0; i < rows.Count; i++)
+                if (recordsOf[i].Length > 0) s.Rows[2 + i][recCol] = LinkCell(s.Rows[2 + i][recCol], LinkTo(r.WorkDir, reportsDir, recordsOf[i][0]), rows[i]["Records"]);
+            s.Width(recCol, 44);
             sheets.Add(s);
 
             // Joints
@@ -294,7 +405,7 @@ namespace CalcFlow
                 {
                     d["Cases"] = Int(ss.State.Cases); d["Invalid"] = Int(ss.State.Invalid); d["Failed"] = Int(ss.State.Failed);
                     d["Engine"] = ss.State.Engine + (ss.State.EngineVersion.Length > 0 ? " " + ss.State.EngineVersion : ""); d["Rev"] = ss.State.Rev; d["Last Run"] = ss.State.LastRun;
-                    d["Record"] = ss.State.Records.Replace("|", " | ");
+                    d["Record"] = RecordsText(ss.State.Records.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries));
                 }
                 if (top != null) { d["Max DCR"] = PlanSet.V(top, "Max DCR"); d["Governing Check"] = PlanSet.V(top, "Check"); d["Governing Mode"] = PlanSet.V(top, "Mode"); d["Governing Case"] = PlanSet.V(top, "LC"); }
                 d["Why"] = ss.Why;
@@ -306,7 +417,36 @@ namespace CalcFlow
             DcrColours(cs, Array.IndexOf(ccols, "Max DCR"), crows.Count, r.Limit);
             Statuses(cs, Array.IndexOf(ccols, "Status"), crows.Count);
             cs.Width(Array.IndexOf(ccols, "Why"), 60);
+            int crec = Array.IndexOf(ccols, "Record");
+            for (int i = 0; i < crows.Count; i++)
+            {
+                string[] recs = r.Steps[i].State == null ? new string[0] : r.Steps[i].State.Records.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
+                if (recs.Length > 0) cs.Rows[2 + i][crec] = LinkCell(cs.Rows[2 + i][crec], LinkTo(r.WorkDir, reportsDir, recs[0]), crows[i]["Record"]);
+            }
+            cs.Width(crec, 44);
             sheets.Add(cs);
+
+            // Filled-in copies: every copy kept, and the rows of the run it holds
+            if (r.Copies.Count > 0)
+            {
+                var copyCols = new[] { "Filled-in copy", "Calc", "Step", "Template", "Member ends", "Load cases", "Rows" };
+                var copyRows = new List<Dictionary<string, string>>();
+                foreach (CopyRow cp in r.Copies)
+                {
+                    var d = Row();
+                    d["Filled-in copy"] = FileOf(cp.Record); d["Calc"] = cp.Calc; d["Step"] = cp.Step > 0 ? Int(cp.Step) : ""; d["Template"] = cp.Template;
+                    d["Member ends"] = string.Join(", ", cp.Connections.ToArray()); d["Load cases"] = string.Join(", ", cp.Cases.ToArray());
+                    d["Rows"] = cp.Rows > 0 ? Int(cp.Rows) : "";
+                    copyRows.Add(d);
+                }
+                XOutSheet copySheet = WorkbookTables.Sheet(CopiesTab, "tblSummaryCopies", copyCols, copyRows,
+                    "one row per filled-in copy of a template that is kept (folder " + CalcRunner.FilledFolder + "): click its name to open it. A calc whose rows did not fit one copy of its template has a copy a part, each with the member ends and load cases it holds; any other calc keeps the copy of the case that governs each check.",
+                    c => c == "Filled-in copy" ? ColumnKind.Key : ColumnKind.Reference);
+                foreach (string n in new[] { "Step", "Rows" }) WorkbookTables.Numbers(copySheet, Array.IndexOf(copyCols, n), "0");
+                for (int i = 0; i < copyRows.Count; i++) copySheet.Rows[2 + i][0] = LinkCell(copySheet.Rows[2 + i][0], LinkTo(r.WorkDir, reportsDir, r.Copies[i].Record), copyRows[i]["Filled-in copy"]);
+                copySheet.Width(0, 48); copySheet.Width(Array.IndexOf(copyCols, "Member ends"), 50); copySheet.Width(Array.IndexOf(copyCols, "Load cases"), 30);
+                sheets.Add(copySheet);
+            }
 
             // Members, Member checks: STAAD's code checks, where the model's results hold any
             if (r.Members.Any)

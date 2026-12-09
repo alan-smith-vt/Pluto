@@ -1529,6 +1529,8 @@ switch ($Verb) {
         foreach ($g in @($due | Group-Object Due)) { Write-Host ("         {0}: {1}" -f $g.Name, $g.Count) -ForegroundColor DarkGray }
         Write-Host ("engine   {0} {1}" -f $eng.Name, $eng.Version)
         $bad = 0
+        $ran = @{}
+        foreach ($j in $due) { $ran[$j.Key] = $true }
         if ($due.Count -gt 0) {
             $s = $runner.Run($eng, $due)
             foreach ($m in $s.Messages) { Write-Host "  [error] $m" -ForegroundColor Red }
@@ -1536,7 +1538,15 @@ switch ($Verb) {
             Write-Host ("run      {0} calc steps: {1} OK, {2} invalid, {3} failed, {4} carried forward; {5} cases in {6} workbooks ({7:0.0} s)" -f $s.Jobs, $s.Ok, $s.Invalid, $s.Failed, $s.Carried, $s.Cases, $s.Evaluations, $s.Seconds) -ForegroundColor $color
             $bad = $s.Failed + $s.Invalid
         }
-        else { Write-Host 'run      every calc step is up to date (-All runs them again)' -ForegroundColor Green }
+        # A step that came out invalid is not run again while its inputs are the same: it is still invalid, and the
+        # run says so every time, in place of "up to date" (2026-12-09: a second Run all read as done).
+        $standing = @($runner.Standing($jobs) | Where-Object { -not $ran.ContainsKey($_.Key) })
+        if ($standing.Count -gt 0) {
+            Write-Host ("run      {0} calc step(s) stand as they ended in an earlier run, their inputs unchanged since:" -f $standing.Count) -ForegroundColor Red
+            foreach ($x in $standing) { Write-Host ("  {0,-8} {1} step {2} ({3}): {4}" -f $x.Result.ToLowerInvariant(), $x.Calc, $x.Step, $x.Template, $x.Message) -ForegroundColor Red }
+            $bad += $standing.Count
+        }
+        elseif ($due.Count -eq 0) { Write-Host 'run      every calc step is up to date (-All runs them again)' -ForegroundColor Green }
         # (Run STAAD = Automatic: the models that are written and wait for STAAD are analysed before the summary)
         # (Write models = Automatic: the models that wait are written by their templates' macros, before STAAD)
         if ($WriteModels -eq 'Automatic') { $bad += (Invoke-CfWriteModels $P) }

@@ -337,6 +337,75 @@ Test 'calcs on a load table: each row gets its DCR, the unused rows are cleared,
     Assert-True (@($conn | ForEach-Object { [double]$_['Row DCR'] } | Sort-Object -Unique).Count -ge 3) 'the beam ends have their own DCRs'
 }
 
+Test 'a table with more rows than its template holds: every copy is kept, each row names its copy, and the summary links a beam end to a copy that holds it' {
+    if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
+    # the template's table is said to hold four rows: SB-1's six rows (two beam ends x three cases) take two copies
+    $small = Join-Path $proj2 'CalcFlow-small.xlsx'
+    $bb = [CalcFlow.Xlsx]::Read($filled2)
+    Save-Cells $filled2 $small @(, @('Setup Templates', ((Get-Col $bb 'Setup Templates' 'Max rows' 2) + '3'), 4))
+    $o = Invoke-CfCli calcs -Workbook $small -Engine libreoffice
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $work = Join-Path $proj2 'calcflow'
+    $filled = Join-Path $proj2 'FilledInCalcs/frame-demo'
+    $names = @(Get-ChildItem -LiteralPath $filled -Filter "${batch}_SB-1*.xlsx" | ForEach-Object { $_.Name } | Sort-Object)
+    Assert-Equal ($names -join ' | ') "${batch}_SB-1_part1of2.xlsx | ${batch}_SB-1_part2of2.xlsx" 'both copies are kept, and the one copy of the run before is gone'
+    # each row of the results names the copy that holds it: rows 1 to 4 the first, 5 and 6 the second
+    $rows = @([CalcFlow.Csv]::ReadTable((Join-Path $work 'data/results/SB-1__s1.csv')))
+    Assert-Equal (@($rows | ForEach-Object { [IO.Path]::GetFileName($_['Filled-in copy'].Replace('\', '/')) -replace '^.*_part', 'part' }) -join ' ') 'part1of2.xlsx part1of2.xlsx part1of2.xlsx part1of2.xlsx part2of2.xlsx part2of2.xlsx'
+    # and the copy holds it: the second copy has beam 5's last two cases in its first two rows, and nothing below
+    $second = [CalcFlow.TemplateBook]::Open((Join-Path $filled "${batch}_SB-1_part2of2.xlsx")).Sheet('Calc')
+    Assert-Equal "$($second.Get(1, 0).Value) $($second.Get(2, 0).Value)" '5 5'
+    Assert-True ($second.Get(3, 0) -eq $null -or $second.Get(3, 0).IsEmpty) 'its third row is empty'
+    # a beam end's own check points at the copy with its governing row
+    $chk = @([CalcFlow.Csv]::ReadTable((Join-Path $work 'data/results/SB-1__s1.checks.csv')) | Where-Object { $_['Check'] -eq 'Row DCR' -and $_['Connection'] -eq 'J5-M5B' })[0]
+    $gov = @($rows | Where-Object { $_['Row'] -eq $chk['Row'] })[0]
+    Assert-Equal $chk['Record'] $gov['Filled-in copy'] 'the record of J5-M5B is the copy its governing row is in'
+    # the summary: J5-M5B is in both copies (its first case is the fourth row of the first), J2-M2A in the first only;
+    # the cell is a link that leads from the summary's folder to the copy with the governing row
+    $sumPath = @(Get-ChildItem -LiteralPath (Join-Path $work 'reports') -Filter 'Design_Summary_*.xlsx' | Sort-Object LastWriteTime)[-1].FullName
+    $sum = [CalcFlow.Xlsx]::Read($sumPath)
+    $rec = @{}; foreach ($r in $sum.TableRows('tblSummaryConnections')) { $rec[$r['Connection']] = $r['Records'] }
+    Assert-Equal $rec['J2-M2A'] "${batch}_SB-1_part1of2.xlsx"
+    Assert-Match $rec['J5-M5B'] "^$([regex]::Escape($batch))_SB-1_part[12]of2\.xlsx  \(\+1 more: tab Filled-in copies\)$"
+    $cs = [CalcFlow.TemplateBook]::Open($sumPath).Sheet('Connections')
+    $rc = [Array]::IndexOf([string[]]@(0..40 | ForEach-Object { $sum.Sheet('Connections').Text(1, $_) }), 'Records')
+    $links = @(2..5 | ForEach-Object { $cs.Get($_, $rc) } | Where-Object { $_ -and $_.IsFormula } | ForEach-Object { $_.Formula })
+    Assert-Equal $links.Count 4 'every beam end has its link'
+    foreach ($f in $links) {
+        $m = [regex]::Match($f, '^HYPERLINK\("([^"]+)","([^"]+)"\)$')
+        Assert-True $m.Success $f
+        Assert-Match $m.Groups[1].Value '^\.\.\\\.\.\\FilledInCalcs\\frame-demo\\' 'from calcflow\reports, two folders up'
+        Assert-True (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $sumPath) $m.Groups[1].Value.Replace('\', '/'))) "the link leads to a file: $($m.Groups[1].Value)"
+    }
+    # the tab of the copies: each with the beam ends and the cases it holds
+    $copies = @($sum.TableRows('tblSummaryCopies') | Where-Object { $_['Calc'] -eq 'SB-1' })
+    Assert-Equal (@($copies | ForEach-Object { "$($_['Filled-in copy'] -replace '^.*_part', 'part'): $($_['Member ends']) [$($_['Load cases'])] $($_['Rows'])" }) -join ' | ') 'part1of2.xlsx: J2-M2A, J5-M5B [3, 101, 102] 4 | part2of2.xlsx: J5-M5B [101, 102] 2'
+    # back to a table that holds them all: one copy, and the two parts are cleared away
+    $o = Invoke-CfCli calcs -Workbook $filled2 -Engine libreoffice
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (@(Get-ChildItem -LiteralPath $filled -Filter "${batch}_SB-1*.xlsx" | ForEach-Object { $_.Name }) -join ' | ') "${batch}_SB-1.xlsx"
+}
+
+Test 'a calc that came out invalid is said again by the next run, which has nothing new to calculate: the run does not read as done' {
+    if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
+    # a word where SB-2's capacity belongs: its ratios cannot be worked out
+    $bad = Join-Path $proj2 'CalcFlow-bad.xlsx'
+    Save-Cells $filled2 $bad @(, @($batch, ($cap + '7'), 'forty'))
+    $o = Invoke-CfCli calcs -Workbook $bad -Engine libreoffice
+    Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like 'run      1 calc steps: 0 OK, 1 invalid, 0 failed*' }).Count -eq 1) ($o -join "`n")
+    # again, nothing changed: nothing is due, and SB-2 is still invalid
+    $o = Invoke-CfCli calcs -Workbook $bad -Engine libreoffice
+    Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like 'run      1 calc step(s) stand as they ended in an earlier run, their inputs unchanged since:' }).Count -eq 1) ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like "  invalid  SB-2 step 1 ($batch): *" }).Count -eq 1) ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like '*every calc step is up to date*' }).Count -eq 0) ($o -join "`n")
+    # the capacity back: it runs, and the run ends well
+    $o = Invoke-CfCli calcs -Workbook $filled2 -Engine libreoffice
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like '*stand as they ended*' }).Count -eq 0) ($o -join "`n")
+}
+
 # ---- labels a real template can hold, and Excel's rules for the headings of a table (a workbook that breaks one is
 # "repaired" by Excel when it opens): a note of 300 characters beside an input, two labels that differ by a
 # superscript or by case only, a label on two lines, a label that is a number
