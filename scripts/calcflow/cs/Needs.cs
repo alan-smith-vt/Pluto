@@ -69,6 +69,8 @@ namespace CalcFlow
             string b = "B" + N(src);
             Palette.When(s, "B" + N(unit) + ":" + lastCol + N(unit),
                 "AND(B" + N(unit) + "=\"\",OR(" + string.Join(",", new[] { "Fx", "Fy", "Fz", "Mx", "My", "Mz" }.Select(f => b + "=\"" + f + "\"").ToArray()) + "))", Palette.Need);
+            // the Source row: a reading of the label that waits to be confirmed (ProjectBook.LabelGuess)
+            Palette.When(s, "B" + N(src) + ":" + lastCol + N(src), "RIGHT(B" + N(src) + ",1)=\"?\"", Palette.Need);
             // the marks' rows, one run of columns of a kind at a time
             for (int i = 0; i < loadColumn.Count; )
             {

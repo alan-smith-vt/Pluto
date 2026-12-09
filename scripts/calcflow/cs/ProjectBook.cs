@@ -1747,6 +1747,15 @@ namespace CalcFlow
         }
 
         // a typed value as a cell holds it: a number when it reads as one
+        // a typed value reads as a number (as the run writes it: a point before the decimals, no thousands mark)
+        public static bool IsNumber(string v)
+        {
+            double d;
+            return double.TryParse((v ?? "").Trim(), NumberStyles.Float, Inv, out d);
+        }
+
+        static string Short(string v, int max) { v = v ?? ""; return v.Length <= max ? v : v.Substring(0, max) + " ..."; }
+
         static object CellValue(string v)
         {
             double d;
@@ -1777,7 +1786,7 @@ namespace CalcFlow
                     // unsaid. A Source the tool itself proposes for that heading, such as Fx for "Fx (kip)", was no choice)
                     string so0 = carry.Source.ContainsKey(h) ? carry.Source[h].Trim() : "", un0 = carry.Unit.ContainsKey(h) ? carry.Unit[h].Trim() : "";
                     bool values = carry.Rows.Any(r => V(r, h).Length > 0);
-                    bool reads = so0.Length > 0 && !Same(so0, Typed) && !Same(so0, Own) && !carry.TableHeads.Contains(h) && !Same(so0, GuessSource(h, "", un0));
+                    bool reads = so0.Length > 0 && !Same(so0, Typed) && !Same(so0, Own) && !carry.TableHeads.Contains(h) && !Same(so0, GuessSource(h, "", un0)) && !IsGuess(so0);
                     if (!values && !reads) continue;
                     cols.Add(Row("Column", h));
                     notes.Add("tab " + name + ": column '" + h + "' is no longer an input of the template (renamed or moved in the template?). It is kept at the end with " +
@@ -1813,7 +1822,16 @@ namespace CalcFlow
                 if (load && c.ContainsKey("Source")) { so = V(c, "Source"); un = V(c, "Unit"); }
                 string first;
                 if (load) first = Own;
-                else if (_sources == null || !_sources.TryGetValue(name + "\n" + h, out first) || !Sources.Any(x => Same(x[0], first))) first = GuessSource(V(c, "Label"), V(c, "Cell"), V(c, "Unit"));
+                else if (_sources == null || !_sources.TryGetValue(name + "\n" + h, out first) || !Sources.Any(x => Same(x[0], first)))
+                {
+                    first = GuessSource(V(c, "Label"), V(c, "Cell"), V(c, "Unit"));
+                    // (a single cell with a label that reads as a value of the model: offered, to be confirmed)
+                    if (Same(first, Typed) && V(c, "Kind") != "table" && V(c, "Cell").IndexOf(':') < 0)
+                    {
+                        string reading = LabelGuess(V(c, "Label").Length > 0 ? V(c, "Label") : h, V(c, "Unit"), V(c, "Template value"));
+                        if (reading.Length > 0) first = reading;
+                    }
+                }
                 src.Add(new XCell(so.Length > 0 ? so : first, input));
                 mine.Add(!load || Same(so.Length > 0 ? so : first, Typed));
                 unit.Add(new XCell(un.Length > 0 ? un : V(c, "Unit"), input));
@@ -1874,7 +1892,7 @@ namespace CalcFlow
                 Validate(s, run, "\"" + string.Join(",", (load ? TableSources : Sources).Select(x => x[0]).ToArray()) + "\"", true);
                 Hints.Range(s, run, "Source", load
                     ? "What goes in this column of the template's table, on each beam end's row. " + Typed + ": the mark's value, from its row below. " + PerEnd + ": on the tab of beam ends (Refresh makes it). " + Own + ": left alone."
-                    : "Where this column's value comes from. " + Typed + ": the mark's row below. " + Own + ": the template is left as it is. Fx to Mz, Beam number ...: filled in by the tool from the model for each calc.");
+                    : "Where this column's value comes from. " + Typed + ": the mark's row below. " + Own + ": the template is left as it is. Fx to Mz, Beam number ...: filled in from the model for each calc. A choice ending in ? waits for you to confirm it.");
                 a = b + 1;
             }
             Validate(s, "A" + (FirstMarkRow + 1) + ":A2000", "'" + ConnectionLib + "'!$A$3:$A$2000", false);
@@ -2312,6 +2330,46 @@ namespace CalcFlow
             return Typed;
         }
 
+        // ---- a Source read out of a column's label, for the engineer to confirm (2026-12-09, from the test users: an
+        // input named "Axial force" in kip was left as typed, and its calc ran on the template's own value).
+        // The Source cell then holds the reading with GuessMark after it, and looks like a cell that is still needed:
+        //   "Fx ?"            the label says axial (or "Mx ?" for torsion, "Beam section ?" for the beam's section):
+        //                     one reading, offered;
+        //   "Fy or Fz ?"      the label says shear ("My or Mz ?" for a moment): which axis is the template's to say,
+        //                     so nothing is offered (the engineer's choice: a guess only where it cannot be read two ways).
+        // Nothing is calculated for the template until the cell holds a choice of the list: the reading, another, or
+        // "Typed here". A label that names a capacity, a stress or a dimension is no demand of the model: no reading.
+        public const string GuessMark = " ?";
+
+        public static bool IsGuess(string source) { return (source ?? "").TrimEnd().EndsWith("?", StringComparison.Ordinal); }
+
+        // the reading without its mark: "Fx", "Fy or Fz"
+        public static string GuessOf(string source) { return (source ?? "").TrimEnd().TrimEnd('?').Trim(); }
+
+        static readonly Regex NoDemand = new Regex(@"\b(capacity|strength|resistance|allowable|available|nominal|permissible|stress|area|modulus|inertia|ratio|factor|lag|plane|planes|coefficient|limit|yield|rupture|length|thickness|width|depth|height|spacing|pitch|gage|gauge|edge|distance|plate|tab|bolt|bolts|weld|welds|eccentricity|arm|diameter|grade|type|check|utili[sz]ation)\b", RegexOptions.IgnoreCase);
+        static readonly Regex SectionName = new Regex(@"^(W|S|M|HP|C|MC|L|WT|MT|ST|HSS|PIPE|TS|2L|UB|UC|IPE|HE[ABM]?|PFC|RHS|SHS|CHS)\s*\d", RegexOptions.IgnoreCase);
+
+        // label: the input's label in the template; unit: its unit where one was read; own: the template's own value
+        public static string LabelGuess(string label, string unit, string own)
+        {
+            string t = Regex.Replace(label ?? "", @"\s+", " ").Trim();
+            if (t.Length == 0) return "";
+            Unit u = null;
+            bool known = !string.IsNullOrEmpty(unit) && Units.TryParse(unit, out u);
+            string mine = (own ?? "").Trim();
+            // the beam's section: a label that says section, shape or size over a value that reads as a rolled shape
+            if (!known && Regex.IsMatch(t, @"\b(section|shape|size|profile|member)\b", RegexOptions.IgnoreCase) && SectionName.IsMatch(mine))
+                return (Regex.IsMatch(t, @"\b(support\w*|column|girder|carrying|framed)\b", RegexOptions.IgnoreCase) ? "Beam section or Framed-into section" : "Beam section") + GuessMark;
+            if (NoDemand.IsMatch(t)) return "";
+            bool number = mine.Length == 0 || IsNumber(mine);
+            bool force = known ? u.Dim == Dimension.Force : number, moment = known ? u.Dim == Dimension.Moment : number;
+            if (force && Regex.IsMatch(t, @"\baxial\b", RegexOptions.IgnoreCase)) return "Fx" + GuessMark;
+            if (moment && Regex.IsMatch(t, @"\b(torsion|torsional|torque)\b", RegexOptions.IgnoreCase)) return "Mx" + GuessMark;
+            if (force && Regex.IsMatch(t, @"\bshear\b", RegexOptions.IgnoreCase)) return "Fy or Fz" + GuessMark;
+            if (moment && Regex.IsMatch(t, @"\b(moment|bending)\b", RegexOptions.IgnoreCase)) return "My or Mz" + GuessMark;
+            return "";
+        }
+
         static void Validate(XOutSheet s, string sqref, string list, bool strict)
         {
             var v = new XValidation();
@@ -2362,13 +2420,16 @@ namespace CalcFlow
 
             // ---- marks
             var markTemplate = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            // a connection that is named on the tab and has no template yet (or one that is not there): said once,
+            // here, and not again as "not on the tab" wherever it is used
+            var noTemplate = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var r in lib)
             {
                 string mark = V(r, "Connection"), tpl = V(r, "Template");
                 if (mark.Length == 0) { if (tpl.Length > 0) res.Error(ConnectionLib, "row " + Xl(r) + " has a template but no connection name"); continue; }
                 if (markTemplate.ContainsKey(mark)) { res.Error(ConnectionLib, "connection " + mark + " is listed twice"); continue; }
-                if (tpl.Length == 0) { res.Error(ConnectionLib, "connection " + mark + " has no template: choose one in the Template column"); continue; }
-                if (!templates.Any(t => Same(V(t, "Template"), tpl))) { res.Error(ConnectionLib, "connection " + mark + ": no template '" + tpl + "' on the Setup Templates tab"); continue; }
+                if (tpl.Length == 0) { noTemplate.Add(mark); res.Error(ConnectionLib, "connection " + mark + " has no template: choose one in the Template column"); continue; }
+                if (!templates.Any(t => Same(V(t, "Template"), tpl))) { noTemplate.Add(mark); res.Error(ConnectionLib, "connection " + mark + ": no template '" + tpl + "' on the Setup Templates tab"); continue; }
                 markTemplate[mark] = tpl;
             }
             res.Marks = markTemplate.Count;
@@ -2392,7 +2453,7 @@ namespace CalcFlow
                         if (mark.Length == 0) { blanks++; continue; }
                         blanks = 0;
                         string of;
-                        if (!markTemplate.TryGetValue(mark, out of)) res.Error(name, "row " + (r + 1) + ": connection '" + mark + "' is not on the " + ConnectionLib + " tab");
+                        if (!markTemplate.TryGetValue(mark, out of)) { if (!noTemplate.Contains(mark)) res.Error(name, "row " + (r + 1) + ": connection '" + mark + "' is not on the " + ConnectionLib + " tab"); }
                         else res.Error(name, "row " + (r + 1) + ": connection " + mark + " uses template " + of + " (" + ConnectionLib + "), so its row belongs on that tab");
                     }
                     continue;
@@ -2449,6 +2510,14 @@ namespace CalcFlow
                     if (V(cell, "Kind") == LoadKind) continue;        // a column of the template's load table: read above
                     if (source.Length == 0) source = Typed;
                     if (Same(source, Own)) continue;
+                    if (IsGuess(source))
+                    {
+                        string g = GuessOf(source);
+                        bool one = g.IndexOf(" or ", StringComparison.Ordinal) < 0;
+                        res.Error(name, "column '" + col + "': " + (one ? "its Source is read from the label and not confirmed yet (" + g + "?)" : "its label reads as a value of the model, and the tool cannot tell which (" + g + "?)") +
+                            ": choose " + (one ? g : "one") + " in the column's Source row, or '" + Typed + "' if its value is typed (the + above the headings opens the row)");
+                        continue;
+                    }
                     string[] known = Sources.FirstOrDefault(x => Same(x[0], source));
                     if (known == null) { res.Error(name, "column '" + col + "': Source '" + source + "' is not one of the choices"); continue; }
                     if (unit.Length > 0) { Unit u0; if (!Units.TryParse(unit, out u0)) { res.Error(name, "column '" + col + "': '" + unit + "' is not a unit CalcFlow knows"); continue; } }
@@ -2477,7 +2546,7 @@ namespace CalcFlow
                     {
                         string param = ParamName(V(t, "Sheet"), V(cell, "Sheet"), V(cell, "Cell"));
                         input["Binding"] = "param:" + param; input["PerCase"] = "N"; input["Required"] = "N";
-                        typed.Add(new KeyValuePair<int, string[]>(c, new[] { param, unit, col }));
+                        typed.Add(new KeyValuePair<int, string[]>(c, new[] { param, unit, col, V(cell, "Kind"), V(cell, "Template value") }));
                         Unit lu;
                         if (unit.Length > 0 && Units.TryParse(unit, out lu) && (lu.Dim == Dimension.Force || lu.Dim == Dimension.Moment)) loadish.Add("'" + col + "' (" + unit + ")");
                     }
@@ -2508,12 +2577,20 @@ namespace CalcFlow
                     if (mark.Length == 0) { blankRun++; continue; }
                     blankRun = 0;
                     string of;
-                    if (!markTemplate.TryGetValue(mark, out of)) { res.Error(name, "row " + (r + 1) + ": connection '" + mark + "' is not on the " + ConnectionLib + " tab"); continue; }
+                    if (!markTemplate.TryGetValue(mark, out of)) { if (!noTemplate.Contains(mark)) res.Error(name, "row " + (r + 1) + ": connection '" + mark + "' is not on the " + ConnectionLib + " tab"); continue; }
                     if (!Same(of, name)) { res.Error(name, "row " + (r + 1) + ": connection " + mark + " uses template " + of + " (" + ConnectionLib + "), so its row belongs on that tab"); continue; }
                     if (!seen.Add(mark)) { res.Error(name, "connection " + mark + " has two rows: keep one"); continue; }
                     foreach (var tc in typed)
                     {
                         string v = s.Text(r, tc.Key).Trim();
+                        // text where the template's cell holds a number (2026-12-09: it was found at the run only, as
+                        // #VALUE! with no input named; "0,625" was taken for 625 by the program that calculates)
+                        if (v.Length > 0 && tc.Value[3] == "number" && !Same(v, Blank) && !IsNumber(v))
+                        {
+                            res.Error(name, "connection " + mark + ", column '" + tc.Value[2] + "': '" + Short(v, 40) + "' is text, and the template's cell holds a number" + (tc.Value[4].Length > 0 && tc.Value[4].Length <= 24 ? " (" + tc.Value[4] + ")" : "") +
+                                ": type a number, with a point before the decimals (0.625), or " + Blank + " to empty the cell");
+                            continue;
+                        }
                         if (v.Length > 0) rows["tblParams"].Add(Row("Type", mark, "Step", "", "Param", tc.Value[0], "Default", v, "Unit", tc.Value[1], "Notes", tc.Value[2]));
                     }
                     foreach (var bk in blocks) TableParams(s.Text(r, bk.Key), bk.Value, V(t, "Sheet"), mark, name, r + 1, rows["tblParams"], res);
@@ -2565,7 +2642,7 @@ namespace CalcFlow
                     string mark = V(b, "Connection " + e);
                     if (mark.Length == 0) continue;
                     if (!known) { res.Error(ModelConfig, "beam " + id + " is not in the model (renumbered or removed?), but has connection " + mark + " at end " + e); continue; }
-                    if (!markTemplate.ContainsKey(mark)) { res.Error(ModelConfig, "beam " + id + ", end " + e + ": connection '" + mark + "' is not on the " + ConnectionLib + " tab"); continue; }
+                    if (!markTemplate.ContainsKey(mark)) { if (!noTemplate.Contains(mark)) res.Error(ModelConfig, "beam " + id + ", end " + e + ": connection '" + mark + "' is not on the " + ConnectionLib + " tab"); continue; }
                     int node = e == "I" ? m.NodeA : m.NodeB;
                     string into = V(b, "Frames into " + e);
                     int fi;

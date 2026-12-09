@@ -389,9 +389,15 @@ Test 'a table with more rows than its template holds: every copy is kept, each r
 
 Test 'a calc that came out invalid is said again by the next run, which has nothing new to calculate: the run does not read as done' {
     if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
-    # a word where SB-2's capacity belongs: its ratios cannot be worked out
+    # a word where SB-2's capacity belongs is caught by Check, before anything runs (2026-12-09)
     $bad = Join-Path $proj2 'CalcFlow-bad.xlsx'
     Save-Cells $filled2 $bad @(, @($batch, ($cap + '7'), 'forty'))
+    $o = Invoke-CfCli calcs -Workbook $bad -Engine libreoffice
+    Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like "*${batch}: connection SB-2, column 'Capacity (kip)': 'forty' is text, and the template's cell holds a number*" }).Count -eq 1) ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like 'run      *' }).Count -eq 0) 'nothing ran'
+    # a capacity of nothing: its ratios cannot be worked out
+    Save-Cells $filled2 $bad @(, @($batch, ($cap + '7'), 0))
     $o = Invoke-CfCli calcs -Workbook $bad -Engine libreoffice
     Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
     Assert-True (@($o | Where-Object { $_ -like 'run      1 calc steps: 0 OK, 1 invalid, 0 failed*' }).Count -eq 1) ($o -join "`n")

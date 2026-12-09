@@ -317,6 +317,7 @@ function Close-Cf([string]$Kind, [string]$Head, [string[]]$Lines, $Items, [strin
     $word = 'DONE'; $c = 'Green'
     if ($Kind -eq 'waiting') { $word = 'WAITING FOR YOU'; $c = 'Yellow' }
     elseif ($Kind -eq 'stopped') { $word = 'STOPPED'; $c = 'Red' }
+    elseif ($Kind -eq 'part') { $word = 'DONE IN PART'; $c = 'Yellow' }
     if ($Color) { $c = $Color }
     $lead = ' ' + $word
     if ($Head) { if ($Kind -eq 'done') { $lead += '   ' } else { $lead += ': ' } }
@@ -915,8 +916,19 @@ function Invoke-CfCheck([string]$Wb) {
     # the layout: one line for the check, what to look at under it, and the problems in the closing block
     $notes = @($x.Problems | Where-Object { $_[0] -ne 'Error' } | ForEach-Object { "{0}: {1}" -f $_[1], $_[2] }) + @($res.Problems | Where-Object { $_.Severity -ne 'Error' } | ForEach-Object { "$($_.Message)" })
     if ($res.ErrorCount -gt 0) {
-        Write-CfStep 'Check' ("{0} PROBLEM(S)" -f $res.ErrorCount) 'stop'
         $items = @($res.Problems | Where-Object { $_.Severity -eq 'Error' } | ForEach-Object { $q = [CalcFlow.Said]::PlanParts($_.Calc, $_.Code, $_.Message); @{ Where = $q[0]; What = $q[1]; Fix = $q[2] } })
+        # the calcs that are ready run all the same (2026-12-09: one template file that was gone stopped three calcs
+        # that had nothing to do with it); the run then ends on the ones that could not start. Check alone runs nothing.
+        if ($Verb -ne 'check' -and $ready -gt 0) {
+            Write-Host ("check    the {0} calc(s) that are ready run all the same; the run ends on what could not start" -f $ready) -ForegroundColor Yellow
+            Write-CfStep 'Check' ("{0} PROBLEM(S)   {1} of {2} calc(s) are ready and run all the same" -f $res.ErrorCount, $ready, $res.Calcs.Count) 'wait'
+            if (-not $script:CfShowAll) {
+                foreach ($it in ($items | Select-Object -First 4)) { Write-CfSub ("{0}: {1}" -f $it.Where, $it.What) 'x' 'Red' }
+                if ($items.Count -gt 4) { Write-CfSub ("and {0} more, in the closing block" -f ($items.Count - 4)) 'x' 'Red' }
+            }
+            return $true
+        }
+        Write-CfStep 'Check' ("{0} PROBLEM(S)" -f $res.ErrorCount) 'stop'
         Close-Cf 'stopped' ("{0} thing(s) stand in the way of the calcs" -f $res.ErrorCount) $null $items @($rerun)
         return $false
     }
@@ -1267,7 +1279,13 @@ switch ($Verb) {
             $head = 'the calcs did not all run'
             $lines2 = @(); $do2 = @('Then save and run Run all again.')
             if ($o) { if ($o.head) { $head = [string]$o.head }; if ($o.lines) { $lines2 = @($o.lines) }; if ($o.do) { $do2 = @($o.do) } }
-            Close-Cf 'stopped' $head $lines2 (Get-CfItems $o) $do2
+            # (a run that did what it could, with calcs that could not start, is not said to have stopped)
+            $kind2 = 'stopped'
+            if ($o -and "$($o.kind)" -eq 'part') { $kind2 = 'part'; $do2 = @($do2 | ForEach-Object { "$_" -replace 'run it again', 'run Run all again' }) }
+            Close-Cf $kind2 $head $lines2 (Get-CfItems $o) $do2
+            if ($kind2 -eq 'part' -and $o.summary -and [int]$o.ran -gt 0 -and -not $NoOpen -and (Test-CfWindows) -and [Environment]::UserInteractive -and (Test-Path -LiteralPath "$($o.summary)")) {
+                Invoke-Item -LiteralPath "$($o.summary)"
+            }
         }
         elseif ($waiting -gt 0) {
             Write-CfAll ("waits for you: {0} STAAD model(s) are not written or not analysed yet (the 'models' lines above say what each needs)." -f $waiting) 'Yellow'
@@ -2101,12 +2119,23 @@ switch ($Verb) {
             if ($n -gt 0) { $words = @{ 'Over limit' = 'over the limit'; 'Invalid' = 'invalid'; 'Failed' = 'failed'; 'Not run' = 'not run' }; $parts += ('{0} {1}' -f $n, $words[$st]) }
         }
         $gaps = $sum.Count('Gaps') + $sum.Count('Blocked')
-        if ($gaps -gt 0) { $parts += "$gaps with gaps" }
+        if ($gaps -gt 0) { $parts += "$gaps waiting on a fix" }
         $head = $parts -join ', '
         $tail = @(("Summary: {0}" -f $sumShort))
+        # the calcs that could not start: the plan's errors (the others ran; Check let the run go on)
+        $stuck = @($P.Set.Problems | Where-Object { $_['Severity'] -eq 'Error' })
+        $stuckItems = @($stuck | ForEach-Object { $q = [CalcFlow.Said]::PlanParts([string]$_['Calc'], [string]$_['Code'], [string]$_['Message']); @{ Where = $q[0]; What = $q[1]; Fix = $q[2] } })
+        $notReady = @($P.Set.Calcs | Where-Object { [string]$_['Status'] -ne 'Ready' }).Count
+        if ($stuck.Count -gt 0) { Write-Host ("blocked  {0} calc(s) could not start: {1} thing(s) stand in their way (the plan's errors, above the run)" -f $notReady, $stuck.Count) -ForegroundColor Red }
         if ($bad -gt 0) {
             $items = @($runner.Standing($jobs) | ForEach-Object { @{ Where = ("Calc {0}, step {1} ({2})" -f $_.Calc, $_.Step, $_.Template); What = ("{0}: {1}" -f $_.Result.ToLowerInvariant(), $_.Message); Fix = '' } })
-            Close-Cf 'stopped' ("{0} calc(s) did not come out; {1}" -f $bad, $head) $tail $items @('Open the filled-in copy the summary names for each (tab Calcs), put right what the template cannot work out, then run it again.')
+            $do = @('Open the filled-in copy the summary names for each (tab Calcs), put right what the template cannot work out, then run it again.')
+            if ($stuck.Count -gt 0) { $do += 'Fix what stands in the way of the calcs that could not start, save, and run it again.' }
+            Close-Cf 'stopped' ("{0} calc(s) did not come out; {1}" -f $bad, $head) $tail ($items + $stuckItems) $do
+            exit 1
+        }
+        if ($stuck.Count -gt 0) {
+            Close-Cf 'part' ("{0} calc(s) could not start; {1}" -f $notReady, $head) $tail $stuckItems @('Fix each, save, and run it again. What has run is kept: only what changed is calculated.')
             exit 1
         }
         $c2 = ''
