@@ -339,6 +339,10 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   a distance within 0.1 % of the clear length past the end is now read as at the end, on their word
   ("A first real model made in STAAD" in [[vault/format/frame-to-staad|frame-to-staad]]). What that model stops on
   next, if anything, is not known.
+- **Setup from a master whose template has cells left out (2026-12-09).** It stopped with `XlsxWriter: table
+  tblSchedule<n> needs a text heading in B5`: the rows `Template Cells` keeps for left-out cells, which have no
+  column name, were made columns of the tab where the templates are not read again. Fixed; waiting on the user's
+  next Setup.
 - **Seen by the user and good (2026-12-07):** Run all, the design summary after Run calcs on a real project, and a
   real plate model through Run STAAD (centre von Mises, `Stress check` = agrees).
 - **Waiting on the user:** `Setup.cmd` again on their model (the next refusals, if any; then the dated copy and
