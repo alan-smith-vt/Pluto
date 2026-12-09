@@ -508,7 +508,7 @@ switch ($Verb) {
         }
 
         # ---- check, the calcs, the models' STAAD when it is Automatic, the summary
-        Write-CfAll ("the calcs: Check, then Run calcs ({0} beam end(s) have a connection)" -f $ends) 'Cyan'
+        Write-CfAll ("the calcs: Check, then Run calcs ({0} connection(s) at beam ends)" -f $ends) 'Cyan'
         $pass = @()
         if ($PSBoundParameters.ContainsKey('RunStaad')) { $pass += @('-RunStaad', $RunStaad) }
         if ($StaadProgram) { $pass += @('-StaadProgram', $StaadProgram) }

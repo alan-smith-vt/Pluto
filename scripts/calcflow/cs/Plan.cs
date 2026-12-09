@@ -72,10 +72,10 @@ namespace CalcFlow
                 Cells.Select(c => new object[] { c.Calc, c.Type, c.Step, c.Template, c.Sheet, c.Cell, c.Input, c.Binding, c.Value, c.Unit, c.Source }));
             p = Path.Combine(dir, "cases.csv"); files.Add(p);
             Csv.Write(p, new[] { "Calc", "Step", "Template", "Row", "LC", "Connection", "Sheet", "Cell", "Binding", "Value", "Unit" },
-                CaseCells.Select(c => new object[] { c.Calc, c.Step, c.Template, c.Row, c.LC == 0 ? "ENV" : c.LC.ToString(CultureInfo.InvariantCulture), c.Connection, c.Sheet, c.Cell, c.Binding, c.Value, c.Unit }));
+                CaseCells.Select(c => new object[] { c.Calc, c.Step, c.Template, c.Row, Planner.CaseText(c.LC), c.Connection, c.Sheet, c.Cell, c.Binding, c.Value, c.Unit }));
             p = Path.Combine(dir, "demands.csv"); files.Add(p);
             Csv.Write(p, new[] { "Calc", "Step", "Template", "Mode", "Row", "LC", "Connection", "Fx (kip)", "Fy (kip)", "Fz (kip)", "Mx (kip-in)", "My (kip-in)", "Mz (kip-in)", "Note" },
-                Demands.Select(d => new object[] { d.Calc, d.Step, d.Template, d.Mode, d.Row, d.LC == 0 ? "ENV" : d.LC.ToString(CultureInfo.InvariantCulture), d.Connection,
+                Demands.Select(d => new object[] { d.Calc, d.Step, d.Template, d.Mode, d.Row, Planner.CaseText(d.LC), d.Connection,
                     Planner.Fmt(d.F[0]), Planner.Fmt(d.F[1]), Planner.Fmt(d.F[2]), Planner.Fmt(d.F[3]), Planner.Fmt(d.F[4]), Planner.Fmt(d.F[5]), d.Note }));
             p = Path.Combine(dir, "calcs.csv"); files.Add(p);
             Csv.Write(p, new[] { "Calc", "Type", "Group", "Connections", "Cells", "Cases", "Status", "Problems" },
@@ -93,6 +93,14 @@ namespace CalcFlow
         public static string Fmt(double v)
         {
             return (Math.Abs(v) < 1e-12 ? 0.0 : v).ToString("G12", Inv);
+        }
+
+        // A demand row that is no load case of the model, by what stands in its LC: 0 is the one row of the largest of
+        // each force (ENV); MaxRow and MinRow are the two rows of the rule that keeps both signs (MAX, MIN).
+        public const int MaxRow = -1, MinRow = -2;
+        public static string CaseText(int lc)
+        {
+            return lc == 0 ? "ENV" : lc == MaxRow ? "MAX" : lc == MinRow ? "MIN" : lc.ToString(Inv);
         }
 
         // STAAD's end force (member local axes, x from end A to end B) in the end's own axes: x along the member pointing
@@ -376,6 +384,7 @@ namespace CalcFlow
                 {
                     case "concurrent_envelope": return Concurrent(rows);
                     case "abs_envelope": return new List<DemandRow> { AbsEnvelope(rows) };
+                    case "minmax_envelope": return new List<DemandRow> { Extremes(rows, true), Extremes(rows, false) };
                     case "governing_set":
                         var set = Concurrent(rows);
                         var max = new double[6];
@@ -422,6 +431,28 @@ namespace CalcFlow
                     notes.Add(LibrarySchema.Components[i] + " from LC " + g.LC + (g.Conn != null && rows.Select(r => r.Conn).Distinct().Count() > 1 ? " " + g.Conn.Connection : ""));
                 }
                 env.Note = "not concurrent: " + string.Join("; ", notes.ToArray());
+                return env;
+            }
+
+            // one row of the largest of each component (max), or of the smallest of each (the most negative: min), each
+            // as it is in its load case. Not concurrent. The two together are the rule "minmax_envelope" (the
+            // engineer, 2026-12-09): where abs_envelope keeps one sign of each force, these keep both.
+            static DemandRow Extremes(List<DemandRow> rows, bool max)
+            {
+                var env = new DemandRow();
+                env.LC = max ? MaxRow : MinRow;
+                env.Source = rows.Count > 0 ? rows[0].Source : "";
+                if (rows.Count > 0 && rows.All(r => r.Conn == rows[0].Conn)) env.Conn = rows[0].Conn;
+                env.F = new double[6];
+                var notes = new List<string>();
+                for (int i = 0; i < 6; i++)
+                {
+                    int ci = i;
+                    DemandRow g = max ? rows.OrderByDescending(d => d.F[ci]).First() : rows.OrderBy(d => d.F[ci]).First();
+                    env.F[i] = g.F[i];
+                    notes.Add(LibrarySchema.Components[i] + " from LC " + g.LC + (g.Conn != null && rows.Select(r => r.Conn).Distinct().Count() > 1 ? " " + g.Conn.Connection : ""));
+                }
+                env.Note = (max ? "the largest of each force" : "the smallest of each force") + ", not concurrent: " + string.Join("; ", notes.ToArray());
                 return env;
             }
 
@@ -704,9 +735,9 @@ namespace CalcFlow
                 {
                     PkgCase c;
                     _pkg.Cases.TryGetValue(d.LC, out c);
-                    if (arg == "id") return d.LC == 0 ? "ENV" : d.LC.ToString(Inv);
-                    if (arg == "title") return d.LC == 0 ? "envelope" : (c == null ? "" : c.Title);
-                    if (arg == "kind") return d.LC == 0 ? "ENVELOPE" : (c == null ? "" : c.Kind);
+                    if (arg == "id") return CaseText(d.LC);
+                    if (arg == "title") return d.LC == 0 ? "envelope" : d.LC == MaxRow ? "largest of each force" : d.LC == MinRow ? "smallest of each force" : (c == null ? "" : c.Title);
+                    if (arg == "kind") return d.LC <= 0 ? "ENVELOPE" : (c == null ? "" : c.Kind);
                 }
                 err = "the binding is not a per-case one (load: or case:)";
                 return null;

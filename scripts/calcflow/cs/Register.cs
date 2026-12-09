@@ -30,18 +30,30 @@ namespace CalcFlow
         public static readonly string[] SettingColumns = { "Setting", "Value", "Notes" };
         public static readonly string[] Dispositions = { "Excluded", "Accepted", "Attention", "Hold" };
 
-        // a beam end's id in the workbook's words: "J4-M3B" is "beam 3, end J"; any other id (a connection's name,
-        // which is the id of a calc of several beam ends) as it is
+        // a beam end's id in the workbook's words: "J4-M3B" is "beam 3, end J", and "J4-M3B.2", the second connection
+        // at that end, "beam 3, end J, connection 2"; any other id (a connection's name, which is the id of a calc of
+        // several beam ends) as it is
         public static string IdWords(string id)
         {
-            var m = System.Text.RegularExpressions.Regex.Match(id ?? "", "^J\\d+-M(\\d+)([AB])$");
+            var m = System.Text.RegularExpressions.Regex.Match(id ?? "", "^J\\d+-M(\\d+)([AB])(?:\\.(\\d+))?$");
             if (!m.Success) return id ?? "";
-            return "beam " + m.Groups[1].Value + ", end " + (m.Groups[2].Value == "A" ? "I" : "J");
+            string at = "beam " + m.Groups[1].Value + ", end " + (m.Groups[2].Value == "A" ? "I" : "J");
+            return m.Groups[3].Success ? at + ", connection " + m.Groups[3].Value : at;
         }
 
         public static string ConnectionId(int node, int member, string end)
         {
             return "J" + node.ToString(CultureInfo.InvariantCulture) + "-M" + member.ToString(CultureInfo.InvariantCulture) + (end ?? "").ToUpperInvariant();
+        }
+
+        // The id of the n-th connection at a member end (n from 1; 2026-12-09: an end may have several). The first has
+        // the member end's own id, as when an end had one connection, so that what has run keeps its records; the
+        // others add their place (J4-M3B.2). The place is the column on 2 Beam ends, not a count: a connection keeps
+        // its id while the one before it is taken away.
+        public static string ConnectionId(int node, int member, string end, int n)
+        {
+            string id = ConnectionId(node, member, end);
+            return n <= 1 ? id : id + "." + n.ToString(CultureInfo.InvariantCulture);
         }
     }
 
@@ -87,7 +99,9 @@ namespace CalcFlow
             XWorkbook wb = Xlsx.Read(path);
             List<Dictionary<string, string>> rows = wb.TableRows("tblConnections");
             if (rows == null) { reg.Errors.Add("the register has no table tblConnections"); return reg; }
-            var seen = new HashSet<string>(StringComparer.Ordinal);
+            // (a member end may have several rows, one for each connection at it: each with an id and a type of its own)
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seenType = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var r in rows)
             {
                 var c = new RegConnection();
@@ -103,7 +117,8 @@ namespace CalcFlow
                 if (c.Node <= 0 || c.Member <= 0 || (c.End != "A" && c.End != "B")) { reg.Errors.Add("row " + c.Row + ": Node, Member and End (A or B) identify the member end"); continue; }
                 if (c.Disposition.Length > 0 && !RegisterSchema.Dispositions.Contains(c.Disposition, StringComparer.OrdinalIgnoreCase))
                     reg.Errors.Add("row " + c.Row + " (" + c.Connection + "): Disposition must be blank or one of " + string.Join(", ", RegisterSchema.Dispositions));
-                if (!seen.Add(c.Key)) { reg.Errors.Add("row " + c.Row + ": " + c.Connection + " is listed twice"); continue; }
+                if (!seen.Add(c.Connection)) { reg.Errors.Add("row " + c.Row + ": " + c.Connection + " is listed twice"); continue; }
+                if (!seenType.Add(c.Key + "|" + c.Type)) { reg.Errors.Add("row " + c.Row + ": member " + c.Member + " end " + c.End + " at joint " + c.Node + " is listed twice" + (c.Type.Length > 0 ? " with connection " + c.Type : "")); continue; }
                 reg.Connections.Add(c);
             }
             foreach (var r in wb.TableRows("tblOverrides") ?? new List<Dictionary<string, string>>())

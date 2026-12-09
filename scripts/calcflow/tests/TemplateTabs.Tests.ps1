@@ -108,8 +108,9 @@ Test 'the tabs are in the order a job is worked, coloured and shown by what they
 
 Test 'the columns a job rarely needs sit together behind a +, closed: on 2 Beam ends, Setup Templates and Setup Results; what is typed under them is read as before' {
     $b = [CalcFlow.Xlsx]::Read($wb)
-    Assert-Equal (@(0..9 | ForEach-Object { $b.Sheet('2 Beam ends').Text(1, $_) }) -join ' | ') 'Beam ID | Section | Node I | Node J | Shape | Frames into I | Frames into J | Connection I | Connection J | Comment'
-    Assert-Equal (Get-Folds $wb '2 Beam ends') 'cols 5h,6h,7h rows'
+    Assert-Equal (@(0..13 | ForEach-Object { $b.Sheet('2 Beam ends').Text(1, $_) }) -join ' | ') 'Beam ID | Section | Node I | Node J | Shape | Frames into I | Frames into J | Connection I | Connection J | Connection I (2) | Connection J (2) | Connection I (3) | Connection J (3) | Comment'
+    # (two groups: the model's columns, and the second and third connection of a beam end, closed while none is used)
+    Assert-Equal (Get-Folds $wb '2 Beam ends') 'cols 5h,6h,7h,10h,11h,12h,13h rows'
     Assert-True ((Get-SheetXml $wb '2 Beam ends') -like '*<col min="8"*collapsed="1"*') 'the column after the closed ones carries the +'
     Assert-Equal (@(0..21 | ForEach-Object { $b.Sheet('Setup Templates').Text(1, $_) }) -join ' | ') 'Template | Short name | Loads | Basis | Sign map | Forces | Makes a model | Model macro | Force unit | Moment unit | Load table at | Load table columns | Max rows | Input cells | Left out cells | Result cells | Notes | ID | File | Sheet | Sha256 | Beam ends tab'
     Assert-Equal (Get-Folds $wb 'Setup Templates') 'cols 11h,12h,13h,14h,15h,16h,18h,19h,20h,21h,22h rows'
@@ -126,16 +127,16 @@ Test 'the framed-into columns of 2 Beam ends open by themselves where a template
     Set-Cells $wb @(, @($lug, "${cap}2", 'Framed-into section'))
     $o = Invoke-CfCli refresh -Workbook $wb -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
-    Assert-Equal (Get-Folds $wb '2 Beam ends') 'cols 5,6,7 rows' ($o -join "`n")
+    Assert-Equal (Get-Folds $wb '2 Beam ends') 'cols 5,6,7,10h,11h,12h,13h rows' ($o -join "`n")
     Set-Cells $wb @(, @($lug, "${cap}2", 'Typed here'))
     $o = Invoke-CfCli refresh -Workbook $wb -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
-    Assert-Equal (Get-Folds $wb '2 Beam ends') 'cols 5h,6h,7h rows' ($o -join "`n")
+    Assert-Equal (Get-Folds $wb '2 Beam ends') 'cols 5h,6h,7h,10h,11h,12h,13h rows' ($o -join "`n")
 }
 
 Test 'each tab opens with one line of help; what it said at length is on the Help tab, a row a tab' {
     $b = [CalcFlow.Xlsx]::Read($wb)
-    Assert-Equal $b.Sheet('2 Beam ends').Text(0, 0) 'Choose a connection at each beam end that needs a calc (Connection I, Connection J). Blank = no calc there.'
+    Assert-Equal $b.Sheet('2 Beam ends').Text(0, 0) 'Choose a connection at each beam end that needs a calc (Connection I, Connection J). Blank = no calc there. More than one at an end: the columns behind the +.'
     Assert-Equal $b.Sheet($lug).Text(0, 0) 'One row per connection that uses this template. A blank cell keeps the template''s own value.'
     Assert-Match $b.Sheet($shelf).Text(0, 0) '^One row per connection that uses this template\. The tool writes a row of the template''s table for each beam end'
     Assert-Match $b.Sheet("$shelf ends").Text(0, 0) '^One row per beam end that calls a connection of this template'
@@ -315,7 +316,7 @@ Test 'the Start tab is a checklist: one link, to the menu; a row a step, with wh
     Assert-Equal $now['Name your connections, and the template each uses'] 'ok|2 connection(s)'
     # (the refresh wrote LG-1's row, with nothing in it yet; SB-1's row has only its name: both are still to fill in)
     Assert-Equal $now['Give each connection its row of values on its template''s tab'] 'to do|2 connection(s) still to fill in'
-    Assert-Equal $now['Choose a connection at each beam end that needs a calc'] 'ok|1 beam end(s) with a connection'
+    Assert-Equal $now['Choose a connection at each beam end that needs a calc'] 'ok|1 connection(s) at beam ends'
     Assert-Equal $now['Fill in what differs from one beam end to the next'] 'to do|1 cell(s) empty'
 }
 

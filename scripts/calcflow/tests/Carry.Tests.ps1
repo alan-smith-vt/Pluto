@@ -180,10 +180,10 @@ $new2 = Invoke-CfCli new -Out $proj2 -Anl $anl -Templates $lib2
 
 Test 'what is typed beside a table is not in the refreshed workbook: listed apart, the refresh ends on it with its own exit code, and the copy from before holds it' {
     Assert-Equal $LASTEXITCODE 0 ($new2 -join "`n")
-    Set-Cells $wb2 @(@('1 Connections', 'A3', 'TC-1'), @('1 Connections', 'B3', $tie), @('1 Connections', 'F3', 'ask the checker'), @('2 Beam ends', 'M5', 'see the sketch'))
+    Set-Cells $wb2 @(@('1 Connections', 'A3', 'TC-1'), @('1 Connections', 'B3', $tie), @('1 Connections', 'F3', 'ask the checker'), @('2 Beam ends', 'Q5', 'see the sketch'))
     $o = Invoke-CfCli refresh -Workbook $wb2 -NoOpen
     Assert-Equal $LASTEXITCODE 3 ($o -join "`n")
-    Assert-Equal (& $said $o '`[lost `] 2 cell(s) typed beside a table: 1 Connections!F3 (ask the checker), 2 Beam ends!M5 (see the sketch). A refresh keeps what is in a tab''s table (a column of your own inside it too), and nothing next to it') 1 ($o -join "`n")
+    Assert-Equal (& $said $o '`[lost `] 2 cell(s) typed beside a table: 1 Connections!F3 (ask the checker), 2 Beam ends!Q5 (see the sketch). A refresh keeps what is in a tab''s table (a column of your own inside it too), and nothing next to it') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'written  *CalcFlow.xlsx: 1 thing(s) you had typed are NOT in it: the line(s) marked `[lost `] above say which*') 1 ($o -join "`n")
     Assert-Equal (& $said $o '         They are in the workbook as it was: CalcFlow (before refresh *).xlsx, in *backups.') 1 ($o -join "`n")
     Assert-Equal (& $said $o '*everything you had filled in is carried over*') 0 ($o -join "`n")

@@ -62,7 +62,7 @@ namespace CalcFlow
         };
 
         public static readonly string[] Shapes = { "single_case", "case_table", "multi_connection" };
-        public static readonly string[] Demands = { "per_combo", "concurrent_envelope", "abs_envelope", "governing_set" };
+        public static readonly string[] Demands = { "per_combo", "concurrent_envelope", "abs_envelope", "minmax_envelope", "governing_set" };
         // a step's Slot says whose forces it takes: "this" (the connection's own member end), a slot of the type (the
         // member it frames into), or "reaction": the support reaction at the connection's joint, in its member end's axes
         public const string ReactionSlot = "reaction";
@@ -393,7 +393,7 @@ namespace CalcFlow
             s.Add("fn:len(slot)  fn:angle(a,b)  fn:section(slot)  fn:family(slot)  fn:beta(slot)", "member length, the angle between two member ends at the joint (deg), section name, family, BETA");
             s.Add();
             s.Add(new XCell("Units", b), new XCell("in ft mm cm m | in2 in4 | kip lbf kN N | kip-in kip-ft lbf-in lbf-ft kN-m N-mm | ksi psi MPa | deg rad. A value converts only within its dimension: a moment never goes into a force cell.", null));
-            s.Add(new XCell("Demand", b), new XCell("per_combo: every case in scope; concurrent_envelope: the max and min case of each component, with its concurrent forces (at most 12); abs_envelope: one row of the largest magnitudes (not concurrent, conservative); governing_set: the concurrent envelope plus the top cases by a normalised sum", null));
+            s.Add(new XCell("Demand", b), new XCell("per_combo: every case in scope; concurrent_envelope: the max and min case of each component, with its concurrent forces (at most 12); abs_envelope: one row of the largest magnitudes (not concurrent, conservative); minmax_envelope: two rows, the largest of each component and the smallest of each (not concurrent); governing_set: the concurrent envelope plus the top cases by a normalised sum", null));
             s.Add(new XCell("End axes", b), new XCell("A member end's forces are taken in the end's own axes: x along the member pointing away from the joint, y the member's local y (BETA included), z = x cross y. At a start joint (end A) these are STAAD's member axes; at an end joint (end B) STAAD's axes turned 180 deg about y, so Fx, Fz, Mx and Mz change sign. The sign stays STAAD's: the force on the member at that end. A frame therefore holds whichever way a member was drawn.", null));
             s.Add(new XCell("Frames", b), new XCell("Fx = +Fz means the template's Fx is the end's Fz. The forces must be a signed permutation; the moments follow it (a mirror, Mirror = Y, negates them). Action on_connection negates all six: the force on the connection instead of on the member.", null));
             s.Width(0, 34); s.Width(1, 140);

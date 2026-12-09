@@ -246,7 +246,35 @@ namespace CalcFlow
         };
         // (the columns a job rarely needs sit together, so that they fold behind one +: ModelFolded, TemplateWhere,
         // TemplateAdvanced, OutputFolded, ModelsFolded)
-        static readonly string[] ModelCols = { "Beam ID", "Section", "Node I", "Node J", "Shape", "Frames into I", "Frames into J", "Connection I", "Connection J", "Comment" };
+        static readonly string[] ModelCols = { "Beam ID", "Section", "Node I", "Node J", "Shape", "Frames into I", "Frames into J", "Connection I", "Connection J",
+            "Connection I (2)", "Connection J (2)", "Connection I (3)", "Connection J (3)", "Comment" };
+        // ---- the connections of a beam end (the engineer, 2026-12-09: up to three; it was one, and a weld check and an
+        // anchorage check at one end could not both be chosen). The first is in "Connection I" / "Connection J" as
+        // before; the second and the third are in columns of their own behind a + (ModelMore).
+        public const int EndConnections = 3;
+        public static string ConnCol(string e, int n) { return "Connection " + e + (n <= 1 ? "" : " (" + n.ToString(CultureInfo.InvariantCulture) + ")"); }
+        static readonly string[] ModelMore = { "Connection I (2)", "Connection J (2)", "Connection I (3)", "Connection J (3)" };
+        // the connections chosen at one end of a row of 2 Beam ends: each place (1 to 3) that holds a name, with it
+        internal static List<KeyValuePair<int, string>> ConnsAt(Dictionary<string, string> b, string e)
+        {
+            var list = new List<KeyValuePair<int, string>>();
+            for (int n = 1; n <= EndConnections; n++)
+            {
+                string m = V(b, ConnCol(e, n));
+                if (m.Length > 0) list.Add(new KeyValuePair<int, string>(n, m));
+            }
+            return list;
+        }
+        static int ConnCount(Dictionary<string, string> b) { return ConnsAt(b, "I").Count + ConnsAt(b, "J").Count; }
+        // The row of a template's tab of beam ends for one connection at a beam end, among the rows the tab has: the row
+        // of this beam, end and connection; else a row of this beam end whose connection is none of the end's own now
+        // (the connection was changed for another of the template: what was typed stays with the beam end, as when an
+        // end had one row). atEnd: the connections of this template at the end; taken: rows given to another of them.
+        internal static Dictionary<string, string> EndRow(List<Dictionary<string, string>> rows, string beam, string e, string mark, List<string> atEnd, HashSet<Dictionary<string, string>> taken)
+        {
+            var mine = rows.Where(r => V(r, "Beam").Trim() == beam.Trim() && (V(r, "End").Trim().ToUpperInvariant() == "J" ? "J" : "I") == e && !taken.Contains(r)).ToList();
+            return mine.FirstOrDefault(r => Same(V(r, "Connection"), mark)) ?? mine.FirstOrDefault(r => !atEnd.Any(m => Same(V(r, "Connection"), m)));
+        }
         // (Node I and Node J are shown since 2026-12-09: the test users looked for a beam's nodes to tell its ends apart)
         static readonly string[] ModelFolded = { "Shape", "Frames into I", "Frames into J" };
         static readonly string[] LibCols = { "Connection", "Template", "Description" };
@@ -266,8 +294,9 @@ namespace CalcFlow
         // what a template's forces are: the member end's own, or the support reaction at the member end's joint
         public const string EndForces = "Member end forces", SupportReaction = "Support reaction";
         // the rows a template gets: Envelope (the largest and smallest of each force with what acts with it), All cases,
-        // or one row with the largest of each force (not concurrent; for a table of one governing row a beam end)
-        public const string LargestRow = "Largest of each force";
+        // one row with the largest of each force (not concurrent; for a table of one governing row a beam end), or two
+        // rows, the largest of each force and the smallest of each (not concurrent; both signs of each force)
+        public const string LargestRow = "Largest of each force", ExtremeRows = "Largest and smallest of each force";
         static readonly string[] EndCols = { "Beam", "End", "Node", "Connection" };
 
         // the register column that carries a value typed per beam end to the planner: "<template>: <heading>"
@@ -345,7 +374,8 @@ namespace CalcFlow
             var use = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var called = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var b in config)
-                foreach (string e in new[] { "I", "J" }) { string m = V(b, "Connection " + e); if (m.Length > 0) called.Add(m); }
+                foreach (string e in new[] { "I", "J" })
+                    foreach (var at in ConnsAt(b, e)) called.Add(at.Value);
             List<Dictionary<string, string>> marks = lib.Where(l => V(l, "Connection").Length > 0 && V(l, "Template").Length > 0).ToList();
             foreach (var l in marks)
                 if (called.Contains(V(l, "Connection")) && !use.ContainsKey(V(l, "Template"))) use[V(l, "Template")] = "connection " + V(l, "Connection") + " is chosen at a beam end";
@@ -644,7 +674,7 @@ namespace CalcFlow
             if (_master != null && old != null) TakeFromMaster(oldTemplates, oldLib, oldOuts, oldMaps, notes);
             if (withoutModel)
             {
-                int ends = oldModel.Sum(b => (V(b, "Connection I").Length > 0 ? 1 : 0) + (V(b, "Connection J").Length > 0 ? 1 : 0));
+                int ends = oldModel.Sum(b => (ConnsAt(b, "I").Count > 0 ? 1 : 0) + (ConnsAt(b, "J").Count > 0 ? 1 : 0));
                 if (oldModel.Count > 0) notes.Add(oldModel.Count + " beam(s) of the project's model are left behind (" + ends + " beam end(s) had a connection): " + ModelConfig + " is filled from each project's own model");
                 if (oldCases.Count > 0) notes.Add(oldCases.Count + " load case(s) of the project's model are left behind: " + LoadCases + " is filled from each project's own model");
                 oldModel = new List<Dictionary<string, string>>();
@@ -1119,27 +1149,32 @@ namespace CalcFlow
                 XSheet was = old == null ? null : (saved != null && V(saved, "Beam ends tab").Length > 0 ? old.Sheet(V(saved, "Beam ends tab")) : null) ?? old.Sheet(tab);
                 t["Beam ends tab"] = tab;
                 if (was != null && !Same(was.Name, tab)) _renamed.Add(was.Name);
-                var kept = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
-                foreach (var r in OldTab(old, was == null ? tab : was.Name)) kept[V(r, "Beam") + "|" + V(r, "End")] = r;
+                // (a row is a beam end and one connection of this template at it: an end with two of them has two rows.
+                // What was typed is kept by beam, end and connection; a row whose connection has since been changed for
+                // another of this template is kept by its beam end, as when an end had one row)
+                var kept = OldTab(old, was == null ? tab : was.Name).Where(r => V(r, "Beam").Length > 0).ToList();
                 var marks = new HashSet<string>(oldLib.Where(x => Same(V(x, "Template"), tname)).Select(x => V(x, "Connection")).Where(x => x.Length > 0), StringComparer.OrdinalIgnoreCase);
                 var erows = new List<Dictionary<string, string>>();
-                var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var listed = new HashSet<Dictionary<string, string>>();
                 foreach (var b in beams)
                     foreach (string e in new[] { "I", "J" })
                     {
-                        if (!marks.Contains(V(b, "Connection " + e))) continue;
-                        var row = Row("Beam", V(b, "Beam ID"), "End", e, "Node", V(b, "Node " + e), "Connection", V(b, "Connection " + e));
-                        Dictionary<string, string> had;
-                        kept.TryGetValue(V(b, "Beam ID") + "|" + e, out had);
-                        foreach (string f in typed) row[f] = had == null ? "" : V(had, f);
-                        erows.Add(row);
-                        listed.Add(V(b, "Beam ID") + "|" + e);
+                        List<string> mine = ConnsAt(b, e).Select(x => x.Value).Where(m => marks.Contains(m)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                        foreach (string mark in mine)
+                        {
+                            var row = Row("Beam", V(b, "Beam ID"), "End", e, "Node", V(b, "Node " + e), "Connection", mark);
+                            Dictionary<string, string> had = EndRow(kept, V(b, "Beam ID"), e, mark, mine, listed);
+                            foreach (string f in typed) row[f] = had == null ? "" : V(had, f);
+                            erows.Add(row);
+                            if (had != null) listed.Add(had);
+                        }
                     }
                 // (a saved row of a beam end that no longer calls a connection of this template goes with it: said,
                 // with what it held, where it held something)
-                foreach (var kv in kept)
+                foreach (var gone in kept)
                 {
-                    if (listed.Contains(kv.Key)) continue;
+                    if (listed.Contains(gone)) continue;
+                    var kv = new KeyValuePair<string, Dictionary<string, string>>("", gone);
                     var held = typed.Where(f => V(kv.Value, f).Length > 0).Select(f => f + " = " + V(kv.Value, f)).ToList();
                     if (held.Count > 0)
                         notes.Add("tab " + tab + ": beam " + V(kv.Value, "Beam") + ", end " + V(kv.Value, "End") + " does not call a connection of this template now: its row is gone, with what it held (" + string.Join(", ", held.Take(6).ToArray()) + (held.Count > 6 ? " ..." : "") + ")");
@@ -1191,7 +1226,7 @@ namespace CalcFlow
             WorkbookTables.Text(tt, Array.IndexOf(TemplateCols, "Input cells")); WorkbookTables.Text(tt, Array.IndexOf(TemplateCols, "Result cells")); WorkbookTables.Text(tt, Array.IndexOf(TemplateCols, "Left out cells"));
             int tn = 2 + Math.Max(templates.Count, 1);
             string lcol = Xlsx.ColName(Array.IndexOf(TemplateCols, "Loads")), bcol = Xlsx.ColName(Array.IndexOf(TemplateCols, "Basis"));
-            Validate(tt, lcol + "3:" + lcol + tn, "\"Envelope,All cases," + LargestRow + "\"", true);
+            Validate(tt, lcol + "3:" + lcol + tn, "\"Envelope,All cases," + LargestRow + "," + ExtremeRows + "\"", true);
             Validate(tt, bcol + "3:" + bcol + tn, "\"LRFD,ASD\"", true);
             string mcol = Xlsx.ColName(Array.IndexOf(TemplateCols, "Makes a model"));
             Validate(tt, mcol + "3:" + mcol + tn, "\"Y\"", false);
@@ -1428,7 +1463,7 @@ namespace CalcFlow
                     var typedHere = b.Where(kv => kv.Key != "__row" && (kv.Value ?? "").Trim().Length > 0 && !ModelFixed.Any(c => Same(c, kv.Key)) && !Same(kv.Key, "Frames into I") && !Same(kv.Key, "Frames into J")).ToList();
                     int id;
                     bool number = int.TryParse(idText, NumberStyles.Integer, Inv, out id);
-                    if (V(b, "Connection I").Length + V(b, "Connection J").Length == 0)
+                    if (ConnCount(b) == 0)
                     {
                         if (typedHere.Count > 0)
                             notes.Add((number ? "beam " + id : "a row of " + ModelConfig + " with no beam number (" + idText + ")") + (number && pkg.Members.ContainsKey(id) ? " had a second row on " + ModelConfig : " is no longer in the model") +
@@ -1439,7 +1474,7 @@ namespace CalcFlow
                     var ghost = Row("Beam ID", idText);
                     foreach (var kv in typedHere) ghost[kv.Key] = kv.Value.Trim();
                     beams.Add(ghost);
-                    string had = string.Join(", ", new[] { "I", "J" }.Where(e => V(b, "Connection " + e).Length > 0).Select(e => V(b, "Connection " + e) + " at end " + e).ToArray());
+                    string had = string.Join(", ", new[] { "I", "J" }.SelectMany(e => ConnsAt(b, e).Select(x => x.Value + " at end " + e)).ToArray());
                     string holds = had.Length > 0 ? "with " + had : "with what was typed on it";
                     if (number && pkg.Members.ContainsKey(id))
                         notes.Add("beam " + id + " has a second row on " + ModelConfig + ": it is kept at the end of the tab, " + holds + ". Keep one of the two rows and clear the other");
@@ -1450,16 +1485,19 @@ namespace CalcFlow
             }
             else beams.AddRange(oldModel.Select(Strip));
             XOutSheet mc = WorkbookTables.Sheet(ModelConfig, "tblModelConfig", ModelCols, beams,
-                "One row per beam of the model. Choose the connection at each end (a name from 1 Connections; blank = no calc there). Frames into: the member that end connects to (a first guess; correct it).",
+                "One row per beam of the model. Choose the connection at each end (a name from 1 Connections; blank = no calc there). A second or third connection at the same end: the columns behind the + after Connection J. Frames into: the member that end connects to (a first guess; correct it).",
                 c => c == "Beam ID" ? ColumnKind.Key : (c == "Node I" || c == "Node J" || c == "Section" || c == "Shape") ? ColumnKind.Reference : ColumnKind.Input);
             foreach (string c in new[] { "Beam ID", "Node I", "Node J", "Frames into I", "Frames into J" }) WorkbookTables.Numbers(mc, Array.IndexOf(ModelCols, c), "0");
             int last = 2 + Math.Max(beams.Count, 1) + 2000;
-            Validate(mc, Xlsx.ColName(Array.IndexOf(ModelCols, "Connection I")) + "3:" + Xlsx.ColName(Array.IndexOf(ModelCols, "Connection J")) + last, "'" + ConnectionLib + "'!$A$3:$A$2000", true);
+            int lastConn = Array.IndexOf(ModelCols, ModelMore[ModelMore.Length - 1]);
+            Validate(mc, Xlsx.ColName(Array.IndexOf(ModelCols, "Connection I")) + "3:" + Xlsx.ColName(lastConn) + last, "'" + ConnectionLib + "'!$A$3:$A$2000", true);
             // the nodes, the shape and the framed-into members are folded: open where a template reads the framed-into member
             bool into = schedules.Any(x => x.Rows.Count > SourceRow && x.Rows[SourceRow] != null && Enumerable.Range(0, x.Rows[SourceRow].Length).Any(k => Shown(x.Rows[SourceRow], k).StartsWith("Framed-into", StringComparison.OrdinalIgnoreCase)));
             Fold(mc, ModelCols, ModelFolded, !into);
+            // the second and third connection of an end are folded: open once one of them is used
+            Fold(mc, ModelCols, ModelMore, !beams.Any(b => ModelMore.Any(c => V(b, c).Length > 0)));
             Hints.Table(mc, "tblModelConfig", ModelCols);
-            Needs.ModelConfig(mc, Array.IndexOf(ModelCols, "Connection I"), Array.IndexOf(ModelCols, "Connection J"), pkg == null ? -1 : Array.IndexOf(ModelCols, "Node I"));
+            Needs.ModelConfig(mc, Array.IndexOf(ModelCols, "Connection I"), lastConn, pkg == null ? -1 : Array.IndexOf(ModelCols, "Node I"));
             return mc;
         }
 
@@ -1546,7 +1584,7 @@ namespace CalcFlow
         // the one line a tab opens with (null: the tab keeps what it says)
         static string Brief(string name, string full, List<XOutSheet> schedules, List<Dictionary<string, string>> templates)
         {
-            if (Same(name, ModelConfig)) return "Choose a connection at each beam end that needs a calc (Connection I, Connection J). Blank = no calc there.";
+            if (Same(name, ModelConfig)) return "Choose a connection at each beam end that needs a calc (Connection I, Connection J). Blank = no calc there. More than one at an end: the columns behind the +.";
             if (Same(name, ConnectionLib)) return "One row per connection: a name of your own, and the template it uses. Then give it a row on that template's tab.";
             if (Same(name, LoadCases)) return "The load cases of the model. Use = Y for the ones that count.";
             if (Same(name, TemplatesTab)) return "One row per calc template, set up once: how it takes its loads, its units, whether it makes a STAAD model.";
@@ -2263,7 +2301,7 @@ namespace CalcFlow
             XOutSheet mc = tabOf(ModelConfig), lc = tabOf(LoadCases), lib = tabOf(ConnectionLib), tt = tabOf(TemplatesTab);
             if (mc != null)
             {
-                string i = Xlsx.ColName(Array.IndexOf(ModelCols, "Connection I")), j = Xlsx.ColName(Array.IndexOf(ModelCols, "Connection J"));
+                string i = Xlsx.ColName(Array.IndexOf(ModelCols, "Connection I")), j = Xlsx.ColName(Array.IndexOf(ModelCols, ModelMore[ModelMore.Length - 1]));
                 c.Beams = "COUNT(" + q(ModelConfig) + "$A$3:$A$5000)";
                 c.Ends = "COUNTA(" + q(ModelConfig) + "$" + i + "$3:$" + j + "$5000)";
                 c.ModelShown = !mc.Hidden;
@@ -2469,12 +2507,21 @@ namespace CalcFlow
                 for (int c = 0; es.Text(1, c).Trim().Length > 0; c++) heads.Add(es.Text(1, c).Trim());
                 var lacking = perEnd.Where(f => !heads.Contains(f)).ToList();
                 if (lacking.Count > 0) notes.Add(tab + ": no column yet for " + string.Join(", ", lacking.Select(f => "'" + f + "'").ToArray()) + ", typed per beam end");
-                var listed = new HashSet<string>(OldTab(wb, tab).Select(r => V(r, "Beam").Trim() + "|" + (V(r, "End").Trim().ToUpperInvariant() == "J" ? "J" : "I")));
+                var have = OldTab(wb, tab).Where(r => V(r, "Beam").Length > 0).ToList();
                 var missing = new List<string>();
                 foreach (var b in config)
                     foreach (string e in new[] { "I", "J" })
-                        if (V(b, "Beam ID").Trim().Length > 0 && marks.Contains(V(b, "Connection " + e)) && !listed.Contains(V(b, "Beam ID").Trim() + "|" + e))
-                            missing.Add(V(b, "Beam ID").Trim() + " " + e);
+                    {
+                        if (V(b, "Beam ID").Trim().Length == 0) continue;
+                        List<string> mine = ConnsAt(b, e).Select(x => x.Value).Where(m => marks.Contains(m)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                        var taken = new HashSet<Dictionary<string, string>>();
+                        foreach (string mark in mine)
+                        {
+                            Dictionary<string, string> row = EndRow(have, V(b, "Beam ID").Trim(), e, mark, mine, taken);
+                            if (row == null) missing.Add(V(b, "Beam ID").Trim() + " " + e + (mine.Count > 1 ? " (" + mark + ")" : ""));
+                            else taken.Add(row);
+                        }
+                    }
                 if (missing.Count > 0)
                     notes.Add(tab + ": " + missing.Count + " beam end(s) that call a connection of this template have no row yet: " + string.Join(", ", missing.Take(15).ToArray()) + (missing.Count > 15 ? " ..." : ""));
             }
@@ -2553,11 +2600,7 @@ namespace CalcFlow
         {
             XWorkbook wb = Open(workbook, 64);
             int n = 0;
-            foreach (var b in OldTab(wb, ModelConfig))
-            {
-                if (V(b, "Connection I").Length > 0) n++;
-                if (V(b, "Connection J").Length > 0) n++;
-            }
+            foreach (var b in OldTab(wb, ModelConfig)) n += ConnCount(b);
             return n;
         }
 
@@ -2728,7 +2771,8 @@ namespace CalcFlow
                 string forces = V(t, "Forces").Length == 0 ? EndForces : V(t, "Forces");
                 if (!Same(forces, EndForces) && !Same(forces, SupportReaction)) res.Error(TemplatesTab, "template " + name + ": Forces is '" + EndForces + "' or '" + SupportReaction + "' (got '" + forces + "')");
                 string loads = V(t, "Loads").Length == 0 ? "Envelope" : V(t, "Loads");
-                if (!Same(loads, "Envelope") && !Same(loads, "All cases") && !Same(loads, LargestRow)) res.Error(TemplatesTab, "template " + name + ": Loads is Envelope, All cases or " + LargestRow + " (got '" + loads + "')");
+                if (!Same(loads, "Envelope") && !Same(loads, "All cases") && !Same(loads, LargestRow) && !Same(loads, ExtremeRows))
+                    res.Error(TemplatesTab, "template " + name + ": Loads is Envelope, All cases, " + LargestRow + " or " + ExtremeRows + " (got '" + loads + "')");
                 // the columns of its load table: as the tab's Source row has them, where the tab shows the table; else
                 // as "Load table columns" on Setup Templates lists them
                 string[] tabFields, tabUnits, tabCols;
@@ -2860,7 +2904,7 @@ namespace CalcFlow
                         markValues[mark][EndColumn(name, LoadTable.MarkTyped(pm.Value))] = v.Length == 0 ? Blank : v;
                     }
                     rows["tblTypes"].Add(Row("Type", mark, "Description", V(lib.First(x => Same(V(x, "Connection"), mark)), "Description"), "Slots", support ? "support" : ""));
-                    rows["tblSteps"].Add(Row("Type", mark, "Step", "1", "Template", name, "Demand", Same(loads, "All cases") ? "per_combo" : Same(loads, LargestRow) ? "abs_envelope" : "concurrent_envelope", "Slot", Same(forces, SupportReaction) ? LibrarySchema.ReactionSlot : "this", "Frame", frame));
+                    rows["tblSteps"].Add(Row("Type", mark, "Step", "1", "Template", name, "Demand", Same(loads, "All cases") ? "per_combo" : Same(loads, LargestRow) ? "abs_envelope" : Same(loads, ExtremeRows) ? "minmax_envelope" : "concurrent_envelope", "Slot", Same(forces, SupportReaction) ? LibrarySchema.ReactionSlot : "this", "Frame", frame));
                 }
                 foreach (string mark in mine.Where(x => !seen.Contains(x)))
                     res.Error(name, "connection " + mark + " has no row on this tab: add one (" + ConnectionLib + " says it uses this template)");
@@ -2895,38 +2939,47 @@ namespace CalcFlow
                 return res;
             }
 
-            // ---- 2 Beam ends -> the register: every member end of the model, the ones with a connection carrying its mark
-            var marked = new Dictionary<string, string[]>(StringComparer.Ordinal);     // "member|A" -> mark, frames into, comment
+            // ---- 2 Beam ends -> the register: every member end of the model, and for an end with connections a row for
+            // each of them (2026-12-09: up to three at an end), each with its mark and an id of its own
+            var marked = new Dictionary<string, List<string[]>>(StringComparer.Ordinal);     // "member|A" -> each connection: mark, frames into, comment, place
             var inConfig = new HashSet<int>();
             foreach (var b in model)
             {
                 int id, ni, nj;
-                if (!int.TryParse(V(b, "Beam ID"), NumberStyles.Integer, Inv, out id)) { if (V(b, "Connection I").Length + V(b, "Connection J").Length > 0) res.Error(ModelConfig, "row " + Xl(b) + " has a connection but no Beam ID"); continue; }
+                if (!int.TryParse(V(b, "Beam ID"), NumberStyles.Integer, Inv, out id)) { if (ConnCount(b) > 0) res.Error(ModelConfig, "row " + Xl(b) + " has a connection but no Beam ID"); continue; }
                 if (!inConfig.Add(id)) { res.Error(ModelConfig, "beam " + id + " has two rows: keep one"); continue; }
                 PkgMember m;
                 bool known = pkg.Members.TryGetValue(id, out m);
                 foreach (string e in new[] { "I", "J" })
                 {
-                    string mark = V(b, "Connection " + e);
-                    if (mark.Length == 0) continue;
-                    if (!known) { res.Error(ModelConfig, "beam " + id + " is not in the model (renumbered or removed?), but has connection " + mark + " at end " + e); continue; }
-                    if (!markTemplate.ContainsKey(mark)) { if (!noTemplate.Contains(mark)) res.Error(ModelConfig, "beam " + id + ", end " + e + ": connection '" + mark + "' is not on the " + ConnectionLib + " tab"); continue; }
+                    List<KeyValuePair<int, string>> at = ConnsAt(b, e);
+                    if (at.Count == 0) continue;
+                    if (!known) { res.Error(ModelConfig, "beam " + id + " is not in the model (renumbered or removed?), but has connection " + string.Join(", ", at.Select(x => x.Value).ToArray()) + " at end " + e); continue; }
                     int node = e == "I" ? m.NodeA : m.NodeB;
                     string into = V(b, "Frames into " + e);
+                    var here = new List<string[]>();
+                    foreach (var c in at)
+                    {
+                        string mark = c.Value;
+                        if (!markTemplate.ContainsKey(mark)) { if (!noTemplate.Contains(mark)) res.Error(ModelConfig, "beam " + id + ", end " + e + ": connection '" + mark + "' is not on the " + ConnectionLib + " tab"); continue; }
+                        if (here.Any(x => Same(x[0], mark))) { res.Error(ModelConfig, "beam " + id + ", end " + e + ": connection " + mark + " is chosen twice at this end: clear one of the two cells"); continue; }
+                        here.Add(new[] { mark, into, V(b, "Comment"), I(c.Key) });
+                    }
+                    if (here.Count == 0) continue;
                     int fi;
                     if (into.Length > 0 && (!int.TryParse(into, NumberStyles.Integer, Inv, out fi) || pkg.EndAt(node, fi) == null))
                         res.Error(ModelConfig, "beam " + id + ", end " + e + ": 'Frames into' " + into + " is not a member at joint " + node);
-                    marked[I(id) + "|" + (e == "I" ? "A" : "B")] = new[] { mark, into, V(b, "Comment") };
+                    marked[I(id) + "|" + (e == "I" ? "A" : "B")] = here;
                 }
                 if (known && int.TryParse(V(b, "Node I"), NumberStyles.Integer, Inv, out ni) && int.TryParse(V(b, "Node J"), NumberStyles.Integer, Inv, out nj) && (ni != m.NodeA || nj != m.NodeB))
                     res.Warn(ModelConfig, "beam " + id + " runs from joint " + m.NodeA + " to " + m.NodeB + " in the model, not " + ni + " to " + nj + " as on its row (a new revision?): ends I and J follow the model");
             }
-            // what was typed per beam end, by template: "member|A" -> its row on the template's tab of beam ends
-            var typedRows = new Dictionary<string, Dictionary<string, Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
+            // what was typed per beam end, by template: the rows of the template's tab of beam ends
+            var typedRows = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
             foreach (var kv in typedOf)
             {
-                var byEnd = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
-                typedRows[kv.Key] = byEnd;
+                var ofEnds = new List<Dictionary<string, string>>();
+                typedRows[kv.Key] = ofEnds;
                 if (kv.Value.Key.Length == 0 || wb.Sheet(kv.Value.Key) == null)
                 { res.Error(TemplatesTab, "template " + kv.Key + " has columns typed per beam end (" + string.Join(", ", kv.Value.Value.ToArray()) + ") and no tab of beam ends yet: run Refresh, then fill the tab in"); continue; }
                 XSheet es = wb.Sheet(kv.Value.Key);
@@ -2936,34 +2989,46 @@ namespace CalcFlow
                 if (lacking.Count > 0)
                     res.Error(kv.Value.Key, "template " + kv.Key + " now has " + string.Join(", ", lacking.Select(f => "'" + f + "'").ToArray()) + " typed per beam end, and this tab has no column for it yet: run Refresh, then fill it in");
                 foreach (var r in Tab(wb, kv.Value.Key, res))
-                    if (V(r, "Beam").Length > 0) byEnd[V(r, "Beam") + "|" + (V(r, "End").Trim().ToUpperInvariant() == "J" ? "B" : "A")] = r;
+                    if (V(r, "Beam").Length > 0) ofEnds.Add(r);
             }
             var conns = new List<Dictionary<string, string>>();
             foreach (PkgEnd e in pkg.Ends.Values.OrderBy(x => x.Node).ThenBy(x => x.Member).ThenBy(x => x.End, StringComparer.Ordinal))
             {
-                string[] mk;
-                bool has = marked.TryGetValue(I(e.Member) + "|" + e.End, out mk);
-                var conn = Row("Connection", RegisterSchema.ConnectionId(e.Node, e.Member, e.End), "Node", I(e.Node), "Member", I(e.Member), "End", e.End,
-                    "Type", has ? mk[0] : "", "Support", has ? mk[1] : "", "Group", has && tableMarks.Contains(mk[0]) ? mk[0] : "", "Comment", has ? mk[2] : "");
-                string tplOf;
-                KeyValuePair<string, List<string>> typed;
-                if (has && markTemplate.TryGetValue(mk[0], out tplOf) && typedOf.TryGetValue(tplOf, out typed) && typedRows[tplOf].Count + (wb.Sheet(typed.Key) == null ? 0 : 1) > 0)
+                List<string[]> list;
+                if (!marked.TryGetValue(I(e.Member) + "|" + e.End, out list))
                 {
-                    Dictionary<string, string> mine1;
-                    string where = "beam " + I(e.Member) + ", end " + (e.End == "B" ? "J" : "I");
-                    if (!typedRows[tplOf].TryGetValue(I(e.Member) + "|" + e.End, out mine1))
-                        res.Error(typed.Key, where + " calls " + mk[0] + " and has no row on this tab: run Refresh, then fill its row in");
-                    foreach (string f in typed.Value)
-                    {
-                        string v = mine1 == null ? "" : V(mine1, f);
-                        if (mine1 != null && v.Length == 0) res.Warn(typed.Key, where + ": '" + f + "' is blank, so its cell in the template is left empty");
-                        conn[EndColumn(tplOf, f)] = v.Length == 0 ? Blank : v;
-                    }
+                    conns.Add(Row("Connection", RegisterSchema.ConnectionId(e.Node, e.Member, e.End), "Node", I(e.Node), "Member", I(e.Member), "End", e.End, "Type", "", "Support", "", "Group", "", "Comment", ""));
+                    continue;
                 }
-                // a table column typed once per mark: every beam end that calls the mark carries the mark's value
-                Dictionary<string, string> ofMark;
-                if (has && markValues.TryGetValue(mk[0], out ofMark)) foreach (var mv in ofMark) conn[mv.Key] = mv.Value;
-                conns.Add(conn);
+                string letter = e.End == "B" ? "J" : "I";
+                var given = new HashSet<Dictionary<string, string>>();       // the rows of beam-end tabs given to a connection of this end
+                foreach (string[] mk in list)
+                {
+                    var conn = Row("Connection", RegisterSchema.ConnectionId(e.Node, e.Member, e.End, int.Parse(mk[3], Inv)), "Node", I(e.Node), "Member", I(e.Member), "End", e.End,
+                        "Type", mk[0], "Support", mk[1], "Group", tableMarks.Contains(mk[0]) ? mk[0] : "", "Comment", mk[2]);
+                    string tplOf;
+                    KeyValuePair<string, List<string>> typed;
+                    if (markTemplate.TryGetValue(mk[0], out tplOf) && typedOf.TryGetValue(tplOf, out typed) && typedRows[tplOf].Count + (wb.Sheet(typed.Key) == null ? 0 : 1) > 0)
+                    {
+                        string where = "beam " + I(e.Member) + ", end " + letter;
+                        // (the connections of this template at this end: each has its own row on the template's tab)
+                        string t0 = tplOf;
+                        List<string> same = list.Select(x => x[0]).Where(x => markTemplate.ContainsKey(x) && Same(markTemplate[x], t0)).ToList();
+                        Dictionary<string, string> mine1 = EndRow(typedRows[tplOf], I(e.Member), letter, mk[0], same, given);
+                        if (mine1 == null) res.Error(typed.Key, where + " calls " + mk[0] + " and has no row on this tab: run Refresh, then fill its row in");
+                        else given.Add(mine1);
+                        foreach (string f in typed.Value)
+                        {
+                            string v = mine1 == null ? "" : V(mine1, f);
+                            if (mine1 != null && v.Length == 0) res.Warn(typed.Key, where + (same.Count > 1 ? " (" + mk[0] + ")" : "") + ": '" + f + "' is blank, so its cell in the template is left empty");
+                            conn[EndColumn(tplOf, f)] = v.Length == 0 ? Blank : v;
+                        }
+                    }
+                    // a table column typed once per mark: every beam end that calls the mark carries the mark's value
+                    Dictionary<string, string> ofMark;
+                    if (markValues.TryGetValue(mk[0], out ofMark)) foreach (var mv in ofMark) conn[mv.Key] = mv.Value;
+                    conns.Add(conn);
+                }
             }
             var missing = pkg.Members.Keys.Where(k => !inConfig.Contains(k)).OrderBy(k => k).ToList();
             if (missing.Count > 0)
