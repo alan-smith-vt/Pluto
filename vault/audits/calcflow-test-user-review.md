@@ -35,6 +35,7 @@ inside each filled-in copy ([[vault/decisions/2026-12-09-calcflow-review-rounds|
 > - **Round 3, the Start tab and the wording, 2026-12-09:** a step that cannot start shows a dash and what it waits for; `Node I` and `Node J` are shown; "connection" in place of "mark" in the cell notes, Check and the console; a beam end named as beam and end I or J in the closing block.
 > - **Round 4, setting up the master, 2026-12-09:** a row and a tab for every template workbook, `Template Sheets` shown in a master with the fills found; `Input fill` adds to yellow; Check works on a master; a verdict in words is found, and Start counts the templates that report nothing; a result's row follows its label; a template can be retired; a project can take the master's set-up again, with the connections it lacks.
 > - **Round 5, speed, 2026-12-09:** a refresh opens only the template workbooks that changed; the calcs run in the process that checked them; Excel is started once for 200 workbooks; the newest 20 backups are kept. **Left:** Run all still starts a process for each of its other steps, and a refresh still writes the workbook whenever it runs.
+> - **Round 6, the code, 2026-12-09:** what nothing called is out; `New-Master.cmd` makes a master; `CalcFlow.ps1` is three files and `ProjectBook.Sheets` a quarter shorter, with one options object. The verbs the tests use are kept. The loop over the templates in `Sheets` is as it was.
 > - **Not taken:** a stamp in each filled-in copy.
 
 > [!info]- How it was done

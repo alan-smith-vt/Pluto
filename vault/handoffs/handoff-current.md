@@ -293,6 +293,9 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   `<LocalApplicationData>\CalcFlow\templates`, so a refresh opens only the ones that changed; Run calcs runs in
   the process that checked; one Excel for 200 workbooks (**never run with Excel**). Left: Run all still starts a
   process a step.
+  Round 6 is built: dead code out, `New-Master.cmd`, `CalcFlow.ps1` divided into three files (`Console.ps1`,
+  `Steps.ps1`), `ProjectBook.Sheets` shorter with a `SheetsOptions`. **None of the six rounds has run in Excel
+  or under Windows PowerShell 5.1.**
   **Not seen in Excel.**
 - **The plate models written by the tool (2026-12-07, increment 3):** with `Write models` = Automatic on Start, the
   run writes each model that waits by running its template's own macro on the mark's filled-in copy, in an Excel
@@ -313,8 +316,9 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   base plate mark (send the model's `.macro.log` if it is not written); a look at the viewer or a section cut on a
   plate model, since their parser was extended and now passes over echoed comments.
 - **Next:** the user's try on their machine: a first start under Windows PowerShell 5.1 with the engine kept, the
-  console in a real window, the whole workbook in Excel, a summary's link to a filled-in copy. The rounds of
-  [[vault/decisions/2026-12-09-calcflow-review-rounds|2026-12-09-calcflow-review-rounds]] that are not built yet;
+  console in a real window, the whole workbook in Excel, a summary's link to a filled-in copy; and everything of
+  the six rounds, in the order [[vault/handoffs/handoff-2026-12-09|handoff-2026-12-09]] gives. Left from the review:
+  Run all as one process, the templates loop of `ProjectBook.Sheets`, a refresh that writes only when something changed;
   what the second Setup on the user's model shows; what the first try of `Write models` shows. On hold at the user's word: a way to link a related calc
   sheet by hand. Not planned: section dimensions looked up from the shape.
 

@@ -43,7 +43,7 @@ Each is built, tested and pushed on its own.
 | 3 | The Start tab and the wording: a dash for a step that cannot start, Node I and J shown, "connection" in place of "mark" | built 2026-12-09 |
 | 4 | Setting up the master: `Input fill`, a row and a tab for every template, a Check for the master, results, retiring a template, the set-up taken again | built 2026-12-09 |
 | 5 | Speed: a refresh reads only the templates that changed, fewer rewrites, one process for a Run all, one Excel for a run | built in part 2026-12-09: see below what was left |
-| 6 | The code: dead code out, a launcher for `master`, the two large files broken up | |
+| 6 | The code: dead code out, a launcher for `master`, the two large files broken up | built 2026-12-09 |
 
 > [!info]- What was built: round 1
 > - **The summary reads as the workbook does** (`cs/Summary.cs`): Connection is the name given on `1 Connections`, then Beam, End (I or J), Node; the tool's own columns (the id, Calc, Group, Step, Engine, Rev, Last Run) are folded at the end. Joints and the Overview name a connection the same way.
@@ -99,6 +99,14 @@ Each is built, tested and pushed on its own.
 > - **Left as it is: Run all starts a process for each of its other steps** (the model, the results, the refresh, the calcs). Each start loads the kept engine, 0.14 s under PowerShell 7 here, so a Run all with nothing to do takes 2.3 s (2.7 s before this round, 6.1 s before the engine was kept). Making it one process means every arm of `CalcFlow.ps1` returning in place of ending its process: that is the first step of round 6's work on that file, and is not something to change blind on the path every run takes.
 > - **Left as it is: when the workbook is written again.** A refresh on the menu always writes; Run all refreshes only when something of the model or the templates changed. No rewrite was found that could go without a way to tell that a workbook saved by Excel holds the same as the one about to be written.
 
+> [!info]- What was built: round 6
+> - **Taken out, as nothing called it:** the text of the launchers of before and their six names (`EngineerWorkbook.LauncherText`); the stages `Convert-Workbook.ps1` and `Probe-Com.ps1` with `Invoke-CfConvertToXlsx`; four helpers of `ExcelCom.ps1` for a register's columns.
+>   - **Kept:** the verbs `harvest`, `library-new`, `library-export`, `register-new`, `plan`, `run` and `summary`. No launcher reaches them, and the tests build their made-up projects with them.
+> - **`New-Master.cmd`** beside `CalcFlow.ps1`: asks for the templates folder and the folder to make the master in, and runs `CalcFlow.ps1 master`. The first step of all had no launcher.
+> - **`CalcFlow.ps1` is three files:** `CalcFlow.ps1` (the switches and the verbs, 1,290 lines), `Console.ps1` (the title, the step lines, the closing block, the log) and `Steps.ps1` (what the verbs are made of: Check, the run, the summary, STAAD, the models). The two are dot-sourced into the script's own scope, as `Import-CalcFlow.ps1` and `Stage.ps1` always were; nothing in them starts the script again.
+> - **`ProjectBook.Sheets` is 738 lines, from 960:** the tab of connections, the tab of beam ends, the load cases and the retiring of a template are methods of their own, and its four positional switches are one `SheetsOptions`. The loop over the templates, most of what is left, was not divided: its parts share too much to lift out without a way to run it under Excel.
+> - **No behaviour changed:** the suite is the same tests, and passes.
+
 > [!info]- Seen while building, not changed
 > - **The dated summary is still what the other tools of the run read** (the plate models' rows, the tests): the latest is a second write of the same sheets.
 > - **A retired calc's copy is moved, not deleted.** Nothing clears `No longer used`; it is the engineer's to empty.
@@ -120,4 +128,5 @@ Each is built, tested and pushed on its own.
 > - Round 3: `tests/TemplateTabs.Tests.ps1` (the Start tab's dashes, calculated by LibreOffice; the folded columns of `2 Beam ends`); the wording is read by the tests that quote it.
 > - Round 4: `tests/Master.Tests.ps1` (a row and tab for a template with nothing found, the fills listed, a fill that adds to yellow, Check on a master, a verdict in words, the Start count, retiring, the set-up taken again and what is refused as a master); `tests/Carry.Tests.ps1` (a result that follows its label, and one that cannot).
 > - Round 5: `tests/Harvest.Tests.ps1` (what is kept of a reading is every field of it; a kept reading is what a fresh read gives; a changed workbook, another fill or another reader reads again; a kept file cut short is passed over and written again). The run in one process is read by every test that runs calcs.
-> - **Not run:** Excel (the link from Start, the folded columns, the links from the latest summary), a real console window, Windows PowerShell 5.1.
+> - Round 6: the whole suite, unchanged but for one test of `New-Master.cmd` in `tests/Master.Tests.ps1`.
+> - **Not run:** Excel (the link from Start, the folded columns, the links from the latest summary, a Source cell with a `?`, the Start counts as Excel works them out, a batch of 200 workbooks), a real console window, `New-Master.cmd`, and Windows PowerShell 5.1, which is what the launchers start: every round above ran under PowerShell 7 only.

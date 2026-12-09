@@ -168,7 +168,7 @@ From these, the tool works out:
 > - `cs/Xlsx.cs`: the `.xlsx` reader with tables and defined names, and the writer, both without Excel.
 > - `cs/Win32.cs`.
 > - `cs/State.cs`: CSV, natural sort, calc run state.
-> - `Import-CalcFlow.ps1` (was `Engine.ps1`), `Stage.ps1`, `ExcelCom.ps1`, `stages/Convert-Workbook.ps1`, `stages/Probe-Com.ps1`.
+> - `Import-CalcFlow.ps1` (was `Engine.ps1`), `Stage.ps1`, `ExcelCom.ps1`. The stages `Convert-Workbook.ps1` and `Probe-Com.ps1`, the conversion in `Stage.ps1` and four helpers of `ExcelCom.ps1` came with them and were never called here: taken out on 2026-12-09.
 > - `tests/Assert.ps1` and `tests/Run-Tests.ps1`, and the Xlsx, State and Lint tests.
 >
 > The namespace became `CalcFlow` (was `PipeReview`), the prefix `Cf` (was `Pr`), and the Mathcad parts were dropped.
