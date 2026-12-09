@@ -99,7 +99,7 @@ Chosen by the builder there, to be changed on the engineer's word:
 - Nothing is asked while the workbook holds the model the `.std` on disk was read from or written as (a workbook saved again unchanged).
 - A no stops Run all; it does not go on with the old model.
 - The copy is `<name> (before <date time>).std`, beside the model.
-- A load a hair past a member's end is written back at the end, not as typed; "a hair" is the typed digits and 0.5 % of the length.
+- A load a hair past a member's end is written back at the end, not as typed; "a hair" is the typed digits and 0.5 % of the length, or, since 2026-12-09, 0.1 % of the clear length whatever the digits (the engineer's choice; "A first real model made in STAAD" in [[vault/format/frame-to-staad|frame-to-staad]]).
 - Self weight on some members, or sideways, is SAP's gravity load on each frame: it goes with the frame, and has no sheet in the workbook yet.
 - A table shape is kept by name where SAP's section library is not on the machine; angles are not.
 
