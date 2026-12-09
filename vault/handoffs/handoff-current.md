@@ -334,7 +334,11 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   project's frame workbook to have it made again from a new STAAD model, and Setup made none: it took the name on
   the Start tab on trust. It now finds or writes the frame workbook as on a first Setup, says the named one was
   gone, and changes the one Start cell when the name differs (the workbook as it was kept in `calcflow\backups`);
-  with two `.std` it stops and asks. **Not run in Excel; waiting on the user's try.**
+  with two `.std` it stops and asks. **Not run in Excel; waiting on the user's try.** Their first Setup with it
+  reached the frame workbook's reader, which stopped on loads a touch past a member's end typed with many digits:
+  a distance within 0.1 % of the clear length past the end is now read as at the end, on their word
+  ("A first real model made in STAAD" in [[vault/format/frame-to-staad|frame-to-staad]]). What that model stops on
+  next, if anything, is not known.
 - **Seen by the user and good (2026-12-07):** Run all, the design summary after Run calcs on a real project, and a
   real plate model through Run STAAD (centre von Mises, `Stress check` = agrees).
 - **Waiting on the user:** `Setup.cmd` again on their model (the next refusals, if any; then the dated copy and

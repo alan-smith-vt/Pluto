@@ -149,6 +149,31 @@ Test 'a shape kept by name: the Sections sheet says so; a SAP export is refused,
     Assert-Equal (& $said $o '`[refuse*member 4: TABLE ST L40404, a STAAD table section with no SAP row in the comment above it: SAP''s section library is not on this machine*') 1 ($o -join "`n")
 }
 
+Test 'a load that ends within a thousandth of the member''s length past its end, whatever its digits, is read as at the end and said; further, or whole in that hair, it is refused' {
+    # (2026-12-09: a first model stopped on a distributed load 0.0006 % past its member's end, typed with more digits
+    # than the rule of the typed digits covers. Member 4 here is 2.6667 long: 2.6668 is 0.005 % past it.)
+    $near = Set-Model 'near.std' $plain.Replace('2 UNI GY -0.2 0 5.0', "2 UNI GY -0.2 0 5.0`n4 UNI GZ 0.3 1 2.6668`n4 CON GX 0.7 2.6668")
+    $o = Invoke-Frame -In $near -Xlsx -Out (Join-Path $tmp 'near')
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o '`[refuse*') 0 ($o -join "`n")
+    Assert-Equal (& $said $o '*member loads typed a hair past the member''s end, read as at its end (the distance is the member''s length to the digits it is typed with, or within a thousandth of the length past it): *LOAD 2 member 4 at 2.6668 of 2.6667*') 1 ($o -join "`n")
+    # written back, both end at the member's end
+    $o = Invoke-Frame -In (Join-Path $tmp 'near.xlsx') -Std -Out (Join-Path $tmp 'near back')
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $t = Get-Commands (Join-Path $tmp 'near back.std')
+    Assert-Equal (@($t | Where-Object { $_ -like '4 UNI GZ 0.3 *' }) -join ' / ') '4 UNI GZ 0.3 1 2.6667' ($t -join "`n")
+    Assert-Equal (@($t | Where-Object { $_ -like '4 CON GX 0.7 *' }) -join ' / ') '4 CON GX 0.7 2.6667' ($t -join "`n")
+    $try = { param($name, $text) $o = Invoke-Frame -In (Set-Model "$name.std" $text) -Xlsx -Out (Join-Path $tmp $name); return ,@($o) }
+    # 2.671 is 0.16 % past the end, and not the length to its own digits
+    $o = & $try 'past' $plain.Replace('2 UNI GY -0.2 0 5.0', "2 UNI GY -0.2 0 5.0`n4 UNI GZ 0.3 1 2.671")
+    Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
+    Assert-Equal (& $said $o '`[refuse*LOAD 2: MEMBER LOAD 4 UNI GZ 0.3 1 2.671 (from 1 to 2.671, off its clear length 2.6667)') 1 ($o -join "`n")
+    # a load that lies whole past the end has no length on the member
+    $o = & $try 'whole' $plain.Replace('2 UNI GY -0.2 0 5.0', "2 UNI GY -0.2 0 5.0`n4 UNI GZ 0.3 2.66675 2.6668")
+    Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
+    Assert-Equal (& $said $o '`[refuse*LOAD 2: MEMBER LOAD 4 UNI GZ 0.3 2.66675 2.6668 (from 2.66675 to 2.6668, off its clear length 2.6667)') 1 ($o -join "`n")
+}
+
 Test 'what the frame workbook still cannot hold is refused, in words; a blank of another kind between two words is read as a blank' {
     $try = { param($name, $text) $o = Invoke-Frame -In (Set-Model "$name.std" $text) -Xlsx -Out (Join-Path $tmp $name); return ,@($o) }
     # a second TYPE that says something else; a second E with another value
