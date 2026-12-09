@@ -76,6 +76,15 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **Found with the quicker starts:** two refreshes within one second gave their copies of the workbook the same name, and the second stopped. A copy made within the second is numbered now, and so is a log.
 > - Tests: `tests/Console.Tests.ps1`, `tests/Compiled.Tests.ps1`.
 
+> [!info]- The results in one place, and what the work folder holds (2026-12-09)
+> From the test users' review ([[vault/audits/calcflow-test-user-review|calcflow-test-user-review]]); the engineer's choices are in [[vault/decisions/2026-12-09-calcflow-review-rounds|2026-12-09-calcflow-review-rounds]].
+> - **`Design_Summary.xlsx` beside the workbook is the latest summary,** and the Start tab of a project links it ("The results"). The dated copy of each day stays in `calcflow\reports`. What the summary holds: [[vault/calcflow/calcflow-calc-stage|calcflow-calc-stage]].
+> - **The console names a beam end as the workbook does:** `CLIP-1  beam 2, end I  ratio 1.87`, and the closing block names the summary beside the workbook.
+> - **`calcflow\What is in this folder.txt`** says what each folder there is, which to keep (`data`, `records`, `reports`, `backups`) and which may be deleted at any time (`package`, `generated`, `plan`, `run`, `logs`). Written by every run (`EngineerWorkbook.FolderNote`).
+> - **The copies of the workbook from before a refresh: the newest 20 are kept** (the engineer's choice). A refresh clears the older ones from `calcflow\backups` and says how many. Only files named `CalcFlow (before refresh ...).xlsx` are touched. It is the one place where the tool deletes a file of its own accord.
+> - **A connection taken off its beam end** leaves the summary, and its filled-in copy goes to `No longer used` ("What run does" in [[vault/calcflow/calcflow-calc-stage|calcflow-calc-stage]]).
+> - **Not built, on the engineer's word:** a stamp inside each filled-in copy.
+
 > [!info]- The Start tab is a checklist (2026-12-08)
 > Part 4 of the cleanup ([[vault/decisions/2026-12-08-calcflow-cleanup|2026-12-08-calcflow-cleanup]]). The tab had twelve rows of steps with a paragraph each, nine settings, a colour key and a units table, all in view. It now reads as a list of what is done and what is still to do (`EngineerWorkbook.StartSheet`).
 > - **One link,** to the menu: "Run all" in a project, "Refresh the workbook" in a workbook with no model. The cell beside it says that Enter runs it there and what else the menu has.

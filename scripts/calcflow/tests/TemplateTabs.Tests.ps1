@@ -282,7 +282,7 @@ Test 'the Start tab is a checklist: one link, to the menu; a row a step, with wh
     $w2 = Join-Path $p2 'CalcFlow.xlsx'
     $st = [CalcFlow.TemplateBook]::Open($w2).Sheet('Start')
     $files = @($st.Cells.Values | Where-Object { $_.IsFormula -and $_.Formula -like 'HYPERLINK(*' -and $_.Formula -notlike 'HYPERLINK("#*' } | ForEach-Object { $_.Formula })
-    Assert-Equal ($files -join ' | ') ('HYPERLINK("CalcFlow.cmd","' + [char]0x25B6 + '  Run all")') 'one link to a file: the menu'
+    Assert-Equal ($files -join ' | ') ('HYPERLINK("CalcFlow.cmd","' + [char]0x25B6 + '  Run all") | HYPERLINK("Design_Summary.xlsx","The results: Design_Summary.xlsx")') 'two links to a file: the menu, and the latest results beside the workbook'
     $b = [CalcFlow.Xlsx]::Read($w2)
     Assert-Equal (@((Get-Steps $b).Keys) -join ' | ') 'The model is read | Name your connections, and the template each uses | Give each connection its row of values on its template''s tab | Set up each template once: how it takes its loads, the results to report | Choose a connection at each beam end that needs a calc | Fill in what differs from one beam end to the next | Mark the load cases that count (Use = Y) | Give each force its unit'
     # the settings are a table still, read as before; folded shut with the colours and the units, each under its title
@@ -322,7 +322,7 @@ Test 'the Start tab of a workbook with no model has the steps a master has: its 
     $m = Join-Path (Join-Path $dir 'central') 'CalcFlow.xlsx'
     $st = [CalcFlow.TemplateBook]::Open($m).Sheet('Start')
     $files = @($st.Cells.Values | Where-Object { $_.IsFormula -and $_.Formula -like 'HYPERLINK(*' -and $_.Formula -notlike 'HYPERLINK("#*' } | ForEach-Object { $_.Formula })
-    Assert-Equal ($files -join ' | ') ('HYPERLINK("CalcFlow.cmd","' + [char]0x25B6 + '  Refresh the workbook")')
+    Assert-Equal ($files -join ' | ') ('HYPERLINK("CalcFlow.cmd","' + [char]0x25B6 + '  Refresh the workbook")') 'a master runs no calc: it has no results to link'
     Assert-Equal (@((Get-Steps ([CalcFlow.Xlsx]::Read($m))).Keys) -join ' | ') 'Name your connections, and the template each uses | Give each connection its row of values on its template''s tab | Set up each template once: how it takes its loads, the results to report | Give each force its unit'
 }
 

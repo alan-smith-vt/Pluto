@@ -273,6 +273,14 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   template in use takes no force of the model. The engine is compiled once and kept in
   `<LocalApplicationData>\CalcFlow\engine` (`CALCFLOW_NO_CACHE` = 1 turns it off); on Windows PowerShell the Pluto
   lib too. **That Windows PowerShell 5.1 path has never run.**
+- **The rest of the review, in six rounds (2026-12-09;
+  [[vault/decisions/2026-12-09-calcflow-review-rounds|2026-12-09-calcflow-review-rounds]], whose table says how
+  far it is).** Everything the test users suggested except a stamp inside the filled-in copies. Round 1 is
+  built: the summary reads as the workbook does (the connection's name, beam, end I or J) and has a `Forces used`
+  tab; `Design_Summary.xlsx` beside the workbook is the latest and Start links it, the dated one stays in
+  `calcflow\reports`; `calcflow\What is in this folder.txt` says what may be deleted; the newest 20 backups are
+  kept; a calc the workbook no longer has leaves the summary and its copy goes to `No longer used`.
+  **Not seen in Excel.**
 - **The plate models written by the tool (2026-12-07, increment 3):** with `Write models` = Automatic on Start, the
   run writes each model that waits by running its template's own macro on the mark's filled-in copy, in an Excel
   of its own with macros on for it only, and answers the macro's Save As window and its one-button message
@@ -292,8 +300,8 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   base plate mark (send the model's `.macro.log` if it is not written); a look at the viewer or a section cut on a
   plate model, since their parser was extended and now passes over echoed comments.
 - **Next:** the user's try on their machine: a first start under Windows PowerShell 5.1 with the engine kept, the
-  console in a real window, the whole workbook in Excel, a summary's link to a filled-in copy. The rest of the
-  review's suggestions are not taken ([[vault/audits/calcflow-test-user-review|calcflow-test-user-review]]);
+  console in a real window, the whole workbook in Excel, a summary's link to a filled-in copy. The rounds of
+  [[vault/decisions/2026-12-09-calcflow-review-rounds|2026-12-09-calcflow-review-rounds]] that are not built yet;
   what the second Setup on the user's model shows; what the first try of `Write models` shows. On hold at the user's word: a way to link a related calc
   sheet by hand. Not planned: section dimensions looked up from the shape.
 

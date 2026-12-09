@@ -788,7 +788,7 @@ Test 'what a calculated label reads in a calc comes back with the ratio: in the 
     $chk = @([CalcFlow.Csv]::ReadTable((Join-Path $work 'data/results/MT-1__s1.checks.csv')))
     Assert-Equal (@($chk | ForEach-Object { "$($_['Check'])=$($_['Mode'])" }) -join ' | ') 'Interaction ratios (C6)=Wide mode | Interaction ratios (D6)=Long mode'
     $sum = [CalcFlow.Xlsx]::Read(@(Get-ChildItem -LiteralPath (Join-Path $work 'reports') -Filter 'Design_Summary_*.xlsx')[0].FullName)
-    $conn = @($sum.TableRows('tblSummaryConnections') | Where-Object { $_['Type'] -eq 'MT-1' })[0]
+    $conn = @($sum.TableRows('tblSummaryConnections') | Where-Object { $_['Connection'] -eq 'MT-1' })[0]
     Assert-Equal "$($conn['Governing Check'])|$($conn['Governing Mode'])" 'Interaction ratios (C6)|Wide mode'
 }
 

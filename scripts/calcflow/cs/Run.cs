@@ -449,6 +449,42 @@ namespace CalcFlow
             return list;
         }
 
+        public const string RetiredFolder = "No longer used";
+
+        // The calcs of this revision that the plan no longer has (a connection taken off its beam end, a connection
+        // deleted): each leaves the records of the runs, and its filled-in copies go to a folder of their own beside
+        // the others, so that what is in FilledInCalcs\<rev> is what the summary reports. Each as "calc (template)".
+        // calcIds: every calc of the plan, ready or not (one that has gaps is still the workbook's).
+        public List<string> Retire(ICollection<string> calcIds)
+        {
+            CalcStateStore st = CalcStateStore.Load(StatePath);
+            var gone = st.ByKey.Values.Where(s => string.Equals(s.Rev, Rev, StringComparison.OrdinalIgnoreCase) && !calcIds.Contains(s.Calc, StringComparer.OrdinalIgnoreCase)).ToList();
+            var said = new List<string>();
+            if (gone.Count == 0) return said;
+            string aside = Path.Combine(FilledDir, RetiredFolder);
+            foreach (CalcState s in gone)
+            {
+                foreach (string r in s.Records.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string src = Path.GetFullPath(Path.Combine(Work, r));
+                    if (!File.Exists(src) || !InFilled(r)) continue;
+                    try
+                    {
+                        Directory.CreateDirectory(aside);
+                        string dst = Path.Combine(aside, Path.GetFileName(src));
+                        if (File.Exists(dst)) File.Delete(dst);
+                        File.Move(src, dst);
+                    }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+                st.ByKey.Remove(s.Key);
+                said.Add(RegisterSchema.IdWords(s.Calc) + " (" + s.Template + ")");
+            }
+            st.Save(StatePath);
+            return said;
+        }
+
         bool RecordsMissing(CalcState s)
         {
             foreach (string r in s.Records.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))

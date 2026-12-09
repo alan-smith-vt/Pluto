@@ -63,6 +63,10 @@ namespace CalcFlow
         public readonly List<StepStatus> Steps = new List<StepStatus>();
         public readonly List<CopyRow> Copies = new List<CopyRow>();
         public string WorkDir = "";
+        // the forces written into the calcs, a row a beam end and load case, as the plan has them (the template's
+        // units, the beam end's own axes, its sign map applied); and what the reader of the results had to say
+        public readonly List<Dictionary<string, string>> Forces = new List<Dictionary<string, string>>();
+        public readonly List<string[]> ReaderNotes = new List<string[]>();      // severity, code, message
         public readonly List<string[]> Problems = new List<string[]>();     // severity, calc, code, message
         // the calcs a STAAD model is written from (a template that makes a model), with the state of each model's files
         public readonly List<ModelRow> Models = new List<ModelRow>();
@@ -241,10 +245,29 @@ namespace CalcFlow
             res.Models.AddRange(Models.Build(plan, lib, workDir, rev, true));
             // the members: STAAD's code checks of the model the plan was made from
             res.Members = MemberChecks.Load(plan.Source("package"));
+            // the forces each calc was given, and the notes of the reader of the results (the package's manifest)
+            res.Forces.AddRange(plan.Demands);
+            try { res.ReaderNotes.AddRange(ModelData.ProblemsIn(plan.Source("package"))); } catch (Exception) { }
             return res;
         }
 
         public const string FileStem = "Design_Summary_";
+        // the latest summary, beside the engineer's workbook (2026-12-09): one name, written over by every run
+        public const string LatestName = "Design_Summary.xlsx";
+
+        // The latest summary written beside the workbook, with its links from there. Returns its path; "" when the
+        // folder is no project of the engineer's workbook (a work folder used on its own), or when the file is open
+        // in Excel and cannot be written over (the dated one in reports holds the same).
+        public static string WriteLatest(SummaryResult r, string planFolder)
+        {
+            if (string.IsNullOrEmpty(r.WorkDir)) return "";
+            string project = Path.GetDirectoryName(Path.GetFullPath(r.WorkDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            if (string.IsNullOrEmpty(project) || !File.Exists(Path.Combine(project, EngineerWorkbook.FileName))) return "";
+            string path = Path.Combine(project, LatestName);
+            if (SharedFile.IsLocked(path)) return "";
+            XlsxWriter.Write(path, Sheets(r, planFolder, project), null);
+            return path;
+        }
 
         // reports\Design_Summary_<date>.xlsx (a second one the same day while the first is open: _2, _3 ...)
         public static string Write(SummaryResult r, string reportsDir, string planFolder)
@@ -257,7 +280,13 @@ namespace CalcFlow
             return path;
         }
 
-        public const string CopiesTab = "Filled-in copies";
+        public const string CopiesTab = "Filled-in copies", ForcesTab = "Forces used";
+
+        // the end of a beam as the workbook names it: STAAD's start is I, its end J
+        public static string EndLetter(string end) { return string.Equals(end, "B", StringComparison.OrdinalIgnoreCase) ? "J" : string.Equals(end, "A", StringComparison.OrdinalIgnoreCase) ? "I" : end ?? ""; }
+
+        // a beam end in words: "beam 2, end J"
+        public static string EndWords(RegConnection c) { return "beam " + Int(c.Member) + ", end " + EndLetter(c.End); }
 
         // two records are one file (the paths are written with the slashes of the machine that ran the calc)
         static bool SameFile(string a, string b)
@@ -303,7 +332,7 @@ namespace CalcFlow
             return FileOf(recs[0]) + (recs.Length > 1 ? "  (+" + Int(recs.Length - 1) + " more: tab " + CopiesTab + ")" : "");
         }
 
-        static readonly HashSet<string> KeyCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Connection", "Joint", "Member", "End", "Calc", "Step" };
+        static readonly HashSet<string> KeyCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Connection", "Beam", "Node", "Joint", "Member", "End", "Calc", "Step" };
         static readonly HashSet<string> RefCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Type", "Group", "Disposition", "Template", "Records", "Record", "Engine", "Rev", "Last Run", "Comment", "Severity", "Code", "Message" };
 
         static ColumnKind Kind(string c)
@@ -322,11 +351,14 @@ namespace CalcFlow
             string lim = Csv.Num(r.Limit);
 
             // Connections
-            var cols = new List<string> { "Connection", "Joint", "Member", "End", "Type", "Calc", "Group", "Disposition", "Status", "Max DCR", "Governing Check", "Governing Mode", "Governing Case", "Step" };
+            // (2026-12-09, from the test users: the workbook's words. Connection is the engineer's own name for it, a
+            // beam and its end are said as on 2 Beam ends; what the tool keeps for itself comes last, folded shut)
+            var cols = new List<string> { "Connection", "Beam", "End", "Node", "Status", "Max DCR", "Governing Check", "Governing Mode", "Governing Case" };
+            string[] tools = { "Beam end", "Calc", "Group", "Disposition", "Step", "Engine", "Rev", "Last Run" };
             // A column per check, under the check's name. A check named as a column the summary has itself (Status,
             // Why ...) or as another check but for its case is a column of its own all the same: Excel takes no two
             // headings of a table for one name.
-            var own = new HashSet<string>(cols.Concat(new[] { "Why", "Records", "Engine", "Rev", "Last Run" }), Xlsx.Headings);
+            var own = new HashSet<string>(cols.Concat(new[] { "Why", "Records" }).Concat(tools), Xlsx.Headings);
             var colOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (string n in r.CheckNames)
             {
@@ -335,14 +367,15 @@ namespace CalcFlow
                 colOf[n] = c;
             }
             cols.AddRange(r.CheckNames.Select(n => colOf[n]));
-            cols.AddRange(new[] { "Why", "Records", "Engine", "Rev", "Last Run" });
+            cols.AddRange(new[] { "Why", "Records" });
+            cols.AddRange(tools);
             var recordsOf = new List<string[]>();     // each row's records
             var rows = new List<Dictionary<string, string>>();
             foreach (ConnectionStatus c in r.Connections.OrderBy(x => x.Conn.Node).ThenBy(x => x.Conn.Member).ThenBy(x => x.Conn.End, StringComparer.Ordinal))
             {
                 var d = Row();
-                d["Connection"] = c.Conn.Connection; d["Joint"] = Int(c.Conn.Node); d["Member"] = Int(c.Conn.Member); d["End"] = c.Conn.End;
-                d["Type"] = c.Conn.Type; d["Calc"] = c.Calc; d["Group"] = c.Conn.Group; d["Disposition"] = c.Conn.Disposition; d["Status"] = c.Status;
+                d["Connection"] = c.Conn.Type; d["Beam"] = Int(c.Conn.Member); d["End"] = EndLetter(c.Conn.End); d["Node"] = Int(c.Conn.Node);
+                d["Beam end"] = c.Conn.Connection; d["Calc"] = c.Calc; d["Group"] = c.Conn.Group; d["Disposition"] = c.Conn.Disposition; d["Status"] = c.Status;
                 d["Max DCR"] = double.IsNaN(c.Max) ? "" : Csv.Num(c.Max); d["Governing Check"] = c.GoverningCheck; d["Governing Mode"] = c.GoverningMode; d["Governing Case"] = c.GoverningCase;
                 d["Step"] = c.GoverningStep > 0 ? Int(c.GoverningStep) : "";
                 foreach (string n in r.CheckNames) { string v; d[colOf[n]] = c.CheckValues.TryGetValue(n, out v) ? v : ""; }
@@ -352,12 +385,13 @@ namespace CalcFlow
                 d["Why"] = c.Why; d["Records"] = RecordsText(recs); d["Engine"] = c.Engine; d["Rev"] = c.Rev; d["Last Run"] = c.LastRun;
                 rows.Add(d);
             }
-            string note = string.Format(CultureInfo.InvariantCulture, "{0} member ends: {1} OK, {2} over the limit ({3}), {4} invalid, {5} failed, {6} not run, {7} with gaps or blocked, {8} excluded. Rev {9}; plan {10}",
+            string note = string.Format(CultureInfo.InvariantCulture, "{0} beam ends with a connection: {1} OK, {2} over the limit ({3}), {4} invalid, {5} failed, {6} not run, {7} with gaps or blocked, {8} excluded. Model {9}; plan {10}",
                 r.Connections.Count, r.Count("OK"), r.Count("Over limit"), lim, r.Count("Invalid"), r.Count("Failed"), r.Count("Not run"), r.Count("Gaps") + r.Count("Blocked"), r.Count("Excluded"), r.Rev, planFolder);
             XOutSheet s = WorkbookTables.Sheet("Connections", "tblSummaryConnections", cols.ToArray(), rows, note, Kind);
-            WorkbookTables.Numbers(s, cols.IndexOf("Joint"), "0");
-            WorkbookTables.Numbers(s, cols.IndexOf("Member"), "0");
+            WorkbookTables.Numbers(s, cols.IndexOf("Beam"), "0");
+            WorkbookTables.Numbers(s, cols.IndexOf("Node"), "0");
             WorkbookTables.Numbers(s, cols.IndexOf("Step"), "0");
+            s.GroupCols(cols.IndexOf(tools[0]), cols.IndexOf(tools[tools.Length - 1]), true);
             foreach (string n in new[] { "Max DCR" }.Concat(r.CheckNames.Select(x => colOf[x]))) { int k = cols.IndexOf(n); WorkbookTables.Numbers(s, k, "0.000"); DcrColours(s, k, rows.Count, r.Limit); }
             Statuses(s, cols.IndexOf("Status"), rows.Count);
             s.Width(cols.IndexOf("Why"), 60);
@@ -368,27 +402,62 @@ namespace CalcFlow
             sheets.Add(s);
 
             // Joints
-            var jcols = new[] { "Joint", "Connections", "Worst Status", "Max DCR", "Governing Connection", "OK", "Over limit", "Invalid", "Failed", "Not run", "Gaps", "Excluded" };
+            var jcols = new[] { "Node", "Beam ends", "Worst Status", "Max DCR", "Governing Connection", "At", "OK", "Over limit", "Invalid", "Failed", "Not run", "Gaps", "Excluded" };
             var jrows = new List<Dictionary<string, string>>();
             foreach (var g in r.Connections.GroupBy(c => c.Conn.Node).OrderBy(g => g.Key))
             {
                 var d = Row();
                 var worst = g.OrderBy(c => Array.IndexOf(Worry, c.Status)).ThenByDescending(c => double.IsNaN(c.Max) ? -1 : c.Max).First();
                 var top = g.Where(c => !double.IsNaN(c.Max)).OrderByDescending(c => c.Max).FirstOrDefault();
-                d["Joint"] = Int(g.Key); d["Connections"] = Int(g.Count()); d["Worst Status"] = worst.Status;
-                d["Max DCR"] = top == null ? "" : Csv.Num(top.Max); d["Governing Connection"] = top == null ? "" : top.Conn.Connection;
+                d["Node"] = Int(g.Key); d["Beam ends"] = Int(g.Count()); d["Worst Status"] = worst.Status;
+                d["Max DCR"] = top == null ? "" : Csv.Num(top.Max); d["Governing Connection"] = top == null ? "" : top.Conn.Type; d["At"] = top == null ? "" : EndWords(top.Conn);
                 d["OK"] = Int(g.Count(c => c.Status == "OK")); d["Over limit"] = Int(g.Count(c => c.Status == "Over limit")); d["Invalid"] = Int(g.Count(c => c.Status == "Invalid"));
                 d["Failed"] = Int(g.Count(c => c.Status == "Failed")); d["Not run"] = Int(g.Count(c => c.Status == "Not run"));
                 d["Gaps"] = Int(g.Count(c => c.Status == "Gaps" || c.Status == "Blocked")); d["Excluded"] = Int(g.Count(c => c.Status == "Excluded"));
                 jrows.Add(d);
             }
-            XOutSheet js = WorkbookTables.Sheet("Joints", "tblSummaryJoints", jcols, jrows, "the worst connection at each joint (over the limit, then invalid, failed, gaps, not run, OK)",
-                c => c == "Joint" ? ColumnKind.Key : c == "Governing Connection" ? ColumnKind.Reference : ColumnKind.Tool);
-            foreach (string n in new[] { "Joint", "Connections", "OK", "Over limit", "Invalid", "Failed", "Not run", "Gaps", "Excluded" }) WorkbookTables.Numbers(js, Array.IndexOf(jcols, n), "0");
+            XOutSheet js = WorkbookTables.Sheet("Joints", "tblSummaryJoints", jcols, jrows, "the worst connection at each node of the model (over the limit, then invalid, failed, gaps, not run, OK)",
+                c => c == "Node" ? ColumnKind.Key : c == "Governing Connection" || c == "At" ? ColumnKind.Reference : ColumnKind.Tool);
+            foreach (string n in new[] { "Node", "Beam ends", "OK", "Over limit", "Invalid", "Failed", "Not run", "Gaps", "Excluded" }) WorkbookTables.Numbers(js, Array.IndexOf(jcols, n), "0");
             WorkbookTables.Numbers(js, Array.IndexOf(jcols, "Max DCR"), "0.000");
             DcrColours(js, Array.IndexOf(jcols, "Max DCR"), jrows.Count, r.Limit);
             Statuses(js, Array.IndexOf(jcols, "Worst Status"), jrows.Count);
             sheets.Add(js);
+
+            // Forces used: what each calc was given, a row a beam end and load case (the plan's demand rows)
+            if (r.Forces.Count > 0)
+            {
+                var byId = new Dictionary<string, RegConnection>(StringComparer.OrdinalIgnoreCase);
+                foreach (ConnectionStatus c in r.Connections) byId[c.Conn.Connection] = c.Conn;
+                var fixedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Calc", "Step", "Template", "Mode", "Row", "LC", "Connection", "Note" };
+                var forceCols = new List<string>();
+                foreach (var d0 in r.Forces) foreach (string k in d0.Keys) if (!fixedKeys.Contains(k) && k != "__row" && !forceCols.Contains(k, StringComparer.OrdinalIgnoreCase)) forceCols.Add(k);
+                var fcols = new List<string> { "Connection", "Beam", "End", "Load case" };
+                fcols.AddRange(forceCols);
+                fcols.AddRange(new[] { "What the row is", "Template", "Calc", "Step" });
+                var frows = new List<Dictionary<string, string>>();
+                foreach (var d0 in r.Forces)
+                {
+                    var d = Row();
+                    string id = PlanSet.V(d0, "Connection");
+                    RegConnection rc;
+                    if (id.Length > 0 && byId.TryGetValue(id, out rc)) { d["Connection"] = rc.Type; d["Beam"] = Int(rc.Member); d["End"] = EndLetter(rc.End); }
+                    else d["Connection"] = id.Length > 0 ? id : PlanSet.V(d0, "Calc");       // (the largest of a group, of no one beam end)
+                    d["Load case"] = PlanSet.V(d0, "LC");
+                    foreach (string k in forceCols) d[k] = PlanSet.V(d0, k);
+                    d["What the row is"] = PlanSet.V(d0, "Note"); d["Template"] = PlanSet.V(d0, "Template"); d["Calc"] = PlanSet.V(d0, "Calc"); d["Step"] = PlanSet.V(d0, "Step");
+                    frows.Add(d);
+                }
+                XOutSheet fs = WorkbookTables.Sheet(ForcesTab, "tblSummaryForces", fcols.ToArray(), frows,
+                    "The forces each calc was given, a row a beam end and load case, in the template's units: what the tool wrote into the filled-in copy. They are in the beam end's own axes (x along the beam, away from the node; y the beam's local y; z = x cross y) and through the template's sign map, so at end J STAAD's Fx, Fz, Mx and Mz have the other sign. " + ModelData.FileName + " has the forces as STAAD prints them.",
+                    c => c == "Connection" || c == "Beam" || c == "End" || c == "Load case" ? ColumnKind.Key : c == "What the row is" || c == "Template" || c == "Calc" || c == "Step" ? ColumnKind.Reference : ColumnKind.Tool);
+                WorkbookTables.Numbers(fs, fcols.IndexOf("Beam"), "0");
+                WorkbookTables.Numbers(fs, fcols.IndexOf("Step"), "0");
+                foreach (string k in forceCols) WorkbookTables.Numbers(fs, fcols.IndexOf(k), "0.###");
+                fs.Width(fcols.IndexOf("What the row is"), 44);
+                fs.GroupCols(fcols.IndexOf("Calc"), fcols.IndexOf("Step"), true);
+                sheets.Add(fs);
+            }
 
             // Calcs
             var ccols = new[] { "Calc", "Step", "Template", "Status", "Cases", "Invalid", "Failed", "Max DCR", "Governing Check", "Governing Mode", "Governing Case", "Why", "Record", "Engine", "Rev", "Last Run" };
@@ -429,22 +498,24 @@ namespace CalcFlow
             // Filled-in copies: every copy kept, and the rows of the run it holds
             if (r.Copies.Count > 0)
             {
-                var copyCols = new[] { "Filled-in copy", "Calc", "Step", "Template", "Member ends", "Load cases", "Rows" };
+                var copyCols = new[] { "Filled-in copy", "Template", "Beam ends", "Load cases", "Rows", "Calc", "Step" };
+                var wordsOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (ConnectionStatus c in r.Connections) wordsOf[c.Conn.Connection] = EndWords(c.Conn);
                 var copyRows = new List<Dictionary<string, string>>();
                 foreach (CopyRow cp in r.Copies)
                 {
                     var d = Row();
                     d["Filled-in copy"] = FileOf(cp.Record); d["Calc"] = cp.Calc; d["Step"] = cp.Step > 0 ? Int(cp.Step) : ""; d["Template"] = cp.Template;
-                    d["Member ends"] = string.Join(", ", cp.Connections.ToArray()); d["Load cases"] = string.Join(", ", cp.Cases.ToArray());
+                    d["Beam ends"] = string.Join("; ", cp.Connections.Select(x => wordsOf.ContainsKey(x) ? wordsOf[x] : x).ToArray()); d["Load cases"] = string.Join(", ", cp.Cases.ToArray());
                     d["Rows"] = cp.Rows > 0 ? Int(cp.Rows) : "";
                     copyRows.Add(d);
                 }
                 XOutSheet copySheet = WorkbookTables.Sheet(CopiesTab, "tblSummaryCopies", copyCols, copyRows,
-                    "one row per filled-in copy of a template that is kept (folder " + CalcRunner.FilledFolder + "): click its name to open it. A calc whose rows did not fit one copy of its template has a copy a part, each with the member ends and load cases it holds; any other calc keeps the copy of the case that governs each check.",
+                    "one row per filled-in copy of a template that is kept (folder " + CalcRunner.FilledFolder + "): click its name to open it. A calc whose rows did not fit one copy of its template has a copy a part, each with the beam ends and load cases it holds; any other calc keeps the copy of the case that governs each check.",
                     c => c == "Filled-in copy" ? ColumnKind.Key : ColumnKind.Reference);
                 foreach (string n in new[] { "Step", "Rows" }) WorkbookTables.Numbers(copySheet, Array.IndexOf(copyCols, n), "0");
                 for (int i = 0; i < copyRows.Count; i++) copySheet.Rows[2 + i][0] = LinkCell(copySheet.Rows[2 + i][0], LinkTo(r.WorkDir, reportsDir, r.Copies[i].Record), copyRows[i]["Filled-in copy"]);
-                copySheet.Width(0, 48); copySheet.Width(Array.IndexOf(copyCols, "Member ends"), 50); copySheet.Width(Array.IndexOf(copyCols, "Load cases"), 30);
+                copySheet.Width(0, 48); copySheet.Width(Array.IndexOf(copyCols, "Beam ends"), 50); copySheet.Width(Array.IndexOf(copyCols, "Load cases"), 30);
                 sheets.Add(copySheet);
             }
 
@@ -530,7 +601,10 @@ namespace CalcFlow
             // Problems
             var pcols = new[] { "Severity", "Calc", "Code", "Message" };
             var prows = r.Problems.Select(p => { var d = Row(); d["Severity"] = p[0]; d["Calc"] = p[1]; d["Code"] = p[2]; d["Message"] = p[3]; return d; }).ToList();
-            XOutSheet ps = WorkbookTables.Sheet("Problems", "tblSummaryProblems", pcols, prows, "the plan's problems and every failed or invalid calc step", Kind);
+            // (what the reader of the model's results noted: a member offset, a table converted, a print read twice.
+            // It was said on the console when the results were read, and in no workbook an engineer signs)
+            foreach (string[] p in r.ReaderNotes) { var d = Row(); d["Severity"] = p[0]; d["Calc"] = "(the model's results)"; d["Code"] = p[1]; d["Message"] = p[2]; prows.Add(d); }
+            XOutSheet ps = WorkbookTables.Sheet("Problems", "tblSummaryProblems", pcols, prows, "the plan's problems, every failed or invalid calc step, and what the reader of the model's results noted", Kind);
             Palette.Severities(ps, "A3:A" + (2 + Math.Max(1, prows.Count)).ToString(CultureInfo.InvariantCulture));
             ps.Width(3, 100);
             sheets.Add(ps);
@@ -568,7 +642,7 @@ namespace CalcFlow
             add(con, con, "Excluded", Int(r.Count("Excluded")), "", null);
             ConnectionStatus top = r.Connections.Where(c => !double.IsNaN(c.Max)).OrderByDescending(c => c.Max).FirstOrDefault();
             if (top != null)
-                add(con, con, "Largest DCR", Csv.Num(top.Max), top.Conn.Connection + (top.GoverningCheck.Length > 0 ? " (" + top.GoverningCheck + (top.GoverningCase.Length > 0 ? ", case " + top.GoverningCase : "") + ")" : ""), top.Max > r.Limit ? Palette.Bad : null);
+                add(con, con, "Largest DCR", Csv.Num(top.Max), top.Conn.Type + " at " + EndWords(top.Conn) + (top.GoverningCheck.Length > 0 ? " (" + top.GoverningCheck + (top.GoverningCase.Length > 0 ? ", case " + top.GoverningCase : "") + ")" : ""), top.Max > r.Limit ? Palette.Bad : null);
 
             // members
             MemberCheckSet m = r.Members;
@@ -611,7 +685,7 @@ namespace CalcFlow
 
             // problems
             int errors = r.Problems.Count(p => p[0] == "Error");
-            add("Problems", "Problems", "Listed", Int(r.Problems.Count), Int(errors) + " error(s), " + Int(r.Problems.Count - errors) + " other(s)", when(errors, Palette.Bad));
+            add("Problems", "Problems", "Listed", Int(r.Problems.Count + r.ReaderNotes.Count), Int(errors) + " error(s), " + Int(r.Problems.Count + r.ReaderNotes.Count - errors) + " other(s)", when(errors, Palette.Bad));
 
             XOutSheet ov = WorkbookTables.Sheet(OverviewTab, "tblSummaryOverview", cols, rows,
                 "Design summary of model " + r.Rev + ", written " + DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + ". A connection's DCR above " + Csv.Num(r.Limit) + " is over the limit; a member's status is STAAD's own; no limit is set against a plate stress. Part is a link to the tab behind the line.",
