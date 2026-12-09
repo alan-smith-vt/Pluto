@@ -432,6 +432,23 @@ namespace CalcFlow
             return due;
         }
 
+        // The calc steps that stand as invalid or failed as the workbook is now: their last run, on these inputs and
+        // this revision, ended so. An invalid step is not due again while its inputs are the same (it would end the
+        // same way), so a run that has nothing to calculate still has these to say.
+        public List<CalcState> Standing(IList<CalcJob> jobs)
+        {
+            CalcStateStore st = CalcStateStore.Load(StatePath);
+            var list = new List<CalcState>();
+            foreach (CalcJob j in jobs)
+            {
+                CalcState s = st.Get(j.Calc, j.Step);
+                if (s == null || (s.Result != "INVALID" && s.Result != "FAILED")) continue;
+                if (!string.Equals(s.InputHash, j.InputHash, StringComparison.OrdinalIgnoreCase) || !string.Equals(s.Rev, Rev, StringComparison.OrdinalIgnoreCase)) continue;
+                list.Add(s);
+            }
+            return list;
+        }
+
         bool RecordsMissing(CalcState s)
         {
             foreach (string r in s.Records.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
@@ -441,6 +458,7 @@ namespace CalcFlow
 
         // ---- the filled-in copies: <project>\FilledInCalcs\<rev>, beside the work folder (<project>\calcflow)
         public const string FilledFolder = "FilledInCalcs";
+        public const string RecordColumn = "Filled-in copy";     // of a row in a calc's results: the copy kept that holds it
         const int MaxPath = 259, MaxDir = 247;      // what Windows takes for a file's full name and for its folder
 
         string WorkFull { get { return Path.GetFullPath(Work).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); } }
@@ -487,7 +505,8 @@ namespace CalcFlow
                 foreach (string f in Directory.GetFiles(FilledDir))
                 {
                     string n = Path.GetFileNameWithoutExtension(f);
-                    if (string.Equals(n, b, StringComparison.OrdinalIgnoreCase) || n.StartsWith(b + "_LC", StringComparison.OrdinalIgnoreCase) || string.Equals(n, b + "_invalid", StringComparison.OrdinalIgnoreCase)) File.Delete(f);
+                    if (string.Equals(n, b, StringComparison.OrdinalIgnoreCase) || n.StartsWith(b + "_LC", StringComparison.OrdinalIgnoreCase) || string.Equals(n, b + "_invalid", StringComparison.OrdinalIgnoreCase)
+                        || (n.StartsWith(b, StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(n.Substring(b.Length), @"^_part\d+of\d+$", RegexOptions.IgnoreCase))) File.Delete(f);
                 }
             string sd = StampDir(Rev, j.Calc);
             if (Directory.Exists(sd))
@@ -717,7 +736,25 @@ namespace CalcFlow
             if (failed == 0 && notSaved.Count == 0)
             {
                 string baseName = RecordBase(j), why;
-                var groups = checks.Where(c => c.Connection.Length == 0 && c.Row > 0).GroupBy(c => UnitOf(cases, c.Row))
+                // A table of rows that did not fit one copy of the template (a batch of beam ends and load cases):
+                // every copy is kept, named by its place among them, so that each beam end's rows can be opened. Else
+                // one copy an evaluation that governs a check, as below.
+                bool parts = j.Shape == "case_table" && j.Units.Count > 1;
+                if (parts)
+                {
+                    int part = 0;
+                    foreach (CalcUnit u in j.Units)
+                    {
+                        part++;
+                        if (u.OutPath.Length == 0 || !File.Exists(u.OutPath)) continue;
+                        var governs = checks.Where(c => c.Connection.Length == 0 && c.Row > 0 && UnitOf(cases, c.Row) == u).ToList();
+                        string rec = WriteFilled(j, u.OutPath, baseName + PartTail(part, j.Units.Count), Stamp(j, engine, u, governs, cases), out why);
+                        if (rec == null) { notSaved.Add(why); continue; }
+                        recordOf[u] = Relative(rec);
+                        records.Add(Relative(rec));
+                    }
+                }
+                var groups = checks.Where(c => !parts && c.Connection.Length == 0 && c.Row > 0).GroupBy(c => UnitOf(cases, c.Row))
                     .Where(g => g.Key != null && g.Key.OutPath.Length > 0 && File.Exists(g.Key.OutPath)).ToList();
                 var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var g in groups)
@@ -738,7 +775,7 @@ namespace CalcFlow
                 }
                 // a calc with no check read back (a template filled in only for the model its macro writes) keeps its
                 // first copy all the same
-                CalcUnit only = groups.Count == 0 && invalid == 0 ? j.Units.FirstOrDefault(x => x.OutPath.Length > 0 && File.Exists(x.OutPath)) : null;
+                CalcUnit only = !parts && groups.Count == 0 && invalid == 0 ? j.Units.FirstOrDefault(x => x.OutPath.Length > 0 && File.Exists(x.OutPath)) : null;
                 if (only != null)
                 {
                     string rec = WriteFilled(j, only.OutPath, baseName, Stamp(j, engine, only, new List<CheckResult>(), cases), out why);
@@ -763,12 +800,19 @@ namespace CalcFlow
             foreach (CalcUnit u in j.Units) { if (u.OutPath.Length > 0) TryDelete(u.OutPath); u.OutPath = ""; }
             // a copy that could not be saved is said; the results are kept all the same
             if (notSaved.Count > 0) message = (message.Length > 0 ? message + "; " : "") + string.Join("; ", notSaved.Distinct().ToArray());
-            WriteResults(j, cases, checks);
+            WriteResults(j, cases, checks, recordOf);
             Save(st, j, engine, cases, result, message, secs, records);
             Log(string.Format(CultureInfo.InvariantCulture, "{0,-8} {1} step {2} ({3}): {4} case(s){5}{6}", result.ToLowerInvariant(), j.Calc, j.Step, j.Template, cases.Count,
                 checks.Where(c => c.Connection.Length == 0 && !double.IsNaN(c.Max)).Select(c => ", " + c.Check + " " + Csv.Num(Math.Round(c.Max, 4)) + " (case " + c.LC + ")").DefaultIfEmpty("").Aggregate((a, x) => a + x),
                 message.Length > 0 ? " -- " + message : ""));
             return result;
+        }
+
+        // what the name of one copy of a batch adds to the calc's: its place among the copies (_part02of12)
+        public static string PartTail(int part, int of)
+        {
+            string width = new string('0', of.ToString(CultureInfo.InvariantCulture).Length);
+            return "_part" + part.ToString(width, CultureInfo.InvariantCulture) + "of" + of.ToString(CultureInfo.InvariantCulture);
         }
 
         static CalcUnit UnitOf(List<CaseResult> cases, int row)
@@ -842,14 +886,17 @@ namespace CalcFlow
             return "";
         }
 
-        void WriteResults(CalcJob j, List<CaseResult> cases, List<CheckResult> checks)
+        // recordOf: the filled-in copy kept of an evaluation (none for one that was not kept)
+        void WriteResults(CalcJob j, List<CaseResult> cases, List<CheckResult> checks, Dictionary<CalcUnit, string> recordOf)
         {
             string stem = Path.Combine(ResultsDir, SafeName(j.Calc) + "__s" + j.Step.ToString(CultureInfo.InvariantCulture));
-            var head = new List<string> { "Row", "LC", "Connection", "Calculated", "Valid", "Why" };
+            var head = new List<string> { "Row", "LC", "Connection", "Calculated", "Valid", "Why", RecordColumn };
             head.AddRange(j.Reads.Select(r => r.Label));
             Csv.Write(stem + ".csv", head, cases.OrderBy(c => c.Case.Row).Select(c =>
             {
-                var row = new List<object> { c.Case.Row, c.Case.LC, c.Case.Connection, c.Ran ? "Y" : "N", c.Ran && c.Valid ? "Y" : "N", c.Why };
+                string kept;
+                if (c.Unit == null || recordOf == null || !recordOf.TryGetValue(c.Unit, out kept)) kept = "";
+                var row = new List<object> { c.Case.Row, c.Case.LC, c.Case.Connection, c.Ran ? "Y" : "N", c.Ran && c.Valid ? "Y" : "N", c.Why, kept };
                 row.AddRange(c.Values.Select(v => (object)(v ?? "")));
                 return row.ToArray();
             }));
@@ -897,12 +944,13 @@ namespace CalcFlow
                 // (a copy a model was written from takes its model and the model's results along)
                 Models.Carry(Work, prev.Rev, Rev, Path.GetFileNameWithoutExtension(dst));
             }
-            // the checks files name the records: point them at this revision's copies
-            string checks = Path.Combine(ResultsDir, SafeName(j.Calc) + "__s" + j.Step.ToString(CultureInfo.InvariantCulture) + ".checks.csv");
+            // the checks files and the rows name the records: point them at this revision's copies
+            string stemOf = Path.Combine(ResultsDir, SafeName(j.Calc) + "__s" + j.Step.ToString(CultureInfo.InvariantCulture));
+            foreach (string checks in new[] { stemOf + ".checks.csv", stemOf + ".csv" })
             if (File.Exists(checks))
             {
                 var rows = Csv.ReadAll(checks);
-                int rc = Array.IndexOf(rows[0], "Record");
+                int rc = rows.Count == 0 ? -1 : Array.IndexOf(rows[0], checks.EndsWith(".checks.csv", StringComparison.OrdinalIgnoreCase) ? "Record" : RecordColumn);
                 for (int i = 1; i < rows.Count && rc >= 0; i++)
                     if (rc < rows[i].Length && rows[i][rc].Length > 0)
                     {

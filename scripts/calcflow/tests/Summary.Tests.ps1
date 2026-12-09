@@ -71,7 +71,7 @@ Test 'joints: the worst connection at each, and the counts' {
 Test 'the colours: statuses, DCRs above the limit, problems; numbers are numbers' {
     $sheets = [CalcFlow.Summary]::Sheets($sum, 'plan')
     $c = @($sheets | Where-Object { $_.Name -eq 'Connections' })[0]
-    Assert-Equal (@($sheets | ForEach-Object { $_.Name }) -join ' | ') 'Overview | Connections | Joints | Calcs | Members | Member checks | Problems'
+    Assert-Equal (@($sheets | ForEach-Object { $_.Name }) -join ' | ') 'Overview | Connections | Joints | Calcs | Filled-in copies | Members | Member checks | Problems'
     $texts = @($c.CondFormats | Where-Object { $_.EqualsText } | ForEach-Object { $_.EqualsText })
     foreach ($t in 'OK', 'Over limit', 'Invalid', 'Failed', 'Not run', 'Excluded') { Assert-True ($texts -contains $t) "no colour for $t" }
     $over = @($c.CondFormats | Where-Object { $_.Operator -eq 'greaterThan' })
@@ -101,6 +101,40 @@ Test 'CalcFlow.ps1 summary writes reports\Design_Summary_<date>.xlsx and exits 1
     Assert-Equal (@($wb.TableRows('tblSummaryCalcs') | ForEach-Object { "$($_['Calc'])/$($_['Step'])=$($_['Status'])" }) -join ' ') "G-BP/1=Over limit J1-M4A/1=$s1 J1-M4A/2=Failed J2-M2A/1=Not run J3-M2B/1=Invalid J6-M6A/=Gaps"
 }
 
+Test 'a check named as one of the summary''s own columns is a column of its own, and the summary is written' {
+    $s2 = [CalcFlow.Summary]::Build($plan, $lib, $reg, $P.Work, 'R01')
+    foreach ($n in 'Status', 'why', 'Weld ') { $s2.CheckNames.Add($n) }
+    $cn = @([CalcFlow.Summary]::Sheets($s2, 'plan') | Where-Object { $_.Name -eq 'Connections' })[0]
+    $heads = @($cn.Rows[1] | ForEach-Object { $_.Value })
+    Assert-Equal (@($heads | Where-Object { $_ -like 'Status*' -or $_ -like 'why*' -or $_ -like 'Why*' -or $_ -like 'Weld*' }) -join ' | ') 'Status | Weld | Status (check) | why (check) | Weld (check) | Why'
+    $out = Join-Path $dir 'named-as-columns'
+    $path = [CalcFlow.Summary]::Write($s2, $out, $P.Plan)
+    Assert-Equal ([CalcFlow.XlsxCheck]::Tables($path) -join '; ') ''
+}
+
+Test 'the way from the summary to a filled-in copy: from its folder, with the slashes Excel follows; the copies have a tab' {
+    Assert-Equal ([CalcFlow.Summary]::LinkTo('/p/job/calcflow', '/p/job/calcflow/reports', '../FilledInCalcs/R01/a b.xlsx')) '..\..\FilledInCalcs\R01\a b.xlsx'
+    Assert-Equal ([CalcFlow.Summary]::LinkTo('/p/job/calcflow', '/p/job/calcflow/reports', '..\FilledInCalcs\R01\a.xlsx')) '..\..\FilledInCalcs\R01\a.xlsx' 'a record written on Windows'
+    Assert-Equal ([CalcFlow.Summary]::LinkTo('/p/job/calcflow', '', '../FilledInCalcs/R01/a.xlsx')) '' 'no folder: no link'
+    # the written summary: a group's two connections link the calc's one copy, and the copy is on the tab of copies
+    $out = Join-Path $dir 'links'
+    $path = [CalcFlow.Summary]::Write($sum, $out, $P.Plan)
+    $b = [CalcFlow.Xlsx]::Read($path)
+    $rows = @($b.TableRows('tblSummaryConnections'))
+    $bp = @($rows | Where-Object { $_['Calc'] -eq 'G-BP' })
+    Assert-Equal $bp.Count 2
+    foreach ($r in $bp) { Assert-Match $r['Records'] '^BP_.*G-BP\.xlsx$' }
+    $t = [CalcFlow.TemplateBook]::Open($path).Sheet('Connections')
+    $rc = [Array]::IndexOf([string[]]@(0..40 | ForEach-Object { $b.Sheet('Connections').Text(1, $_) }), 'Records')
+    $f = $t.Get([int]$bp[0]['__row'] - 1, $rc).Formula
+    $m = [regex]::Match($f, '^HYPERLINK\("([^"]+)","([^"]+)"\)$')
+    Assert-True $m.Success $f
+    Assert-Equal $m.Groups[2].Value $bp[0]['Records'] 'the cell shows the copy''s name'
+    Assert-True (Test-Path -LiteralPath (Join-Path $out $m.Groups[1].Value.Replace('\', '/'))) "the link leads to the copy: $($m.Groups[1].Value)"
+    $copies = @($b.TableRows('tblSummaryCopies'))
+    Assert-True (@($copies | Where-Object { $_['Calc'] -eq 'G-BP' -and $_['Filled-in copy'] -like 'BP_*G-BP.xlsx' }).Count -eq 1) 'the group''s copy is listed'
+}
+
 # ---- beside the connections: STAAD's member code checks, and the Overview
 $book = $null
 function Get-Book { if (-not $script:book) { $script:book = [CalcFlow.Xlsx]::Read([CalcFlow.Summary]::Write($sum, (Join-Path $dir 'written'), $P.Plan)) }; return $script:book }
@@ -108,7 +142,7 @@ $memberLine = { param($r) "$($r['Member'])|$($r['Section'])|$($r['Status'])|$($r
 
 Test 'the workbook is the design summary: Overview first, the members after the calcs, each tab a table' {
     $b = Get-Book
-    Assert-Equal (@($b.Sheets | ForEach-Object { $_.Name }) -join ' | ') 'Overview | Connections | Joints | Calcs | Members | Member checks | Problems' 'no template of the fixture makes a model: no Models tab'
+    Assert-Equal (@($b.Sheets | ForEach-Object { $_.Name }) -join ' | ') 'Overview | Connections | Joints | Calcs | Filled-in copies | Members | Member checks | Problems' 'no template of the fixture makes a model: no Models tab'
     Assert-Match ([IO.Path]::GetFileName(@(Get-ChildItem -LiteralPath (Join-Path $dir 'written'))[0].FullName)) '^Design_Summary_\d{4}-\d\d-\d\d\.xlsx$'
     foreach ($t in 'tblSummaryOverview', 'tblSummaryMembers', 'tblSummaryMemberChecks') { Assert-True ($null -ne $b.TableRows($t)) "table $t" }
 }
@@ -177,7 +211,7 @@ Test 'a model whose results hold no code check: no member tabs, and the Overview
         $sum.Members = [CalcFlow.MemberChecks]::Load($pkg)
         Assert-Equal "$($sum.Members.Any)|$($sum.Members.Members.Count)" 'False|0'
         $sheets = [CalcFlow.Summary]::Sheets($sum, $P.Plan)
-        Assert-Equal (@($sheets | ForEach-Object { $_.Name }) -join ' | ') 'Overview | Connections | Joints | Calcs | Problems'
+        Assert-Equal (@($sheets | ForEach-Object { $_.Name }) -join ' | ') 'Overview | Connections | Joints | Calcs | Filled-in copies | Problems'
         $path = Join-Path $dir 'no-checks.xlsx'
         [CalcFlow.XlsxWriter]::Write($path, [CalcFlow.XOutSheet[]]@($sheets), $null)
         $row = @([CalcFlow.Xlsx]::Read($path).TableRows('tblSummaryOverview') | Where-Object { $_['Part'] -eq 'Members' })
