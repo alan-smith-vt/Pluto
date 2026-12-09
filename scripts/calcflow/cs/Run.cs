@@ -397,7 +397,7 @@ namespace CalcFlow
 
     public sealed class CalcRunner
     {
-        public static readonly string[] OkStatus = { "OK", "PASS", "PASSED", "Y", "YES", "TRUE", "ADEQUATE", "ACCEPTABLE", "SATISFACTORY" };
+        public static readonly string[] OkStatus = { "OK", "O.K.", "OKAY", "PASS", "PASSES", "PASSED", "GOOD", "SAFE", "Y", "YES", "TRUE", "ADEQUATE", "ACCEPTABLE", "SATISFACTORY" };
 
         public readonly string Work, Rev, Package;
         public string StatePath { get { return Path.Combine(Path.Combine(Work, "data"), "calc-state.csv"); } }

@@ -874,7 +874,6 @@ function Invoke-CfCheck([string]$Wb) {
     $dir = Split-Path -Parent $Wb
     Assert-CfOutsideRepo $dir
     $work = Join-Path $dir 'calcflow'
-    $pkg = Get-CfCurrentPackage $dir
     $set = [CalcFlow.EngineerWorkbook]::Settings($Wb)
     $tdir = ''
     if ($Templates) { $tdir = Get-CfFull $Templates[0] }
@@ -882,6 +881,35 @@ function Invoke-CfCheck([string]$Wb) {
     if (-not $tdir) { Stop-CfArgs 'Start tab: give the "Templates folder" setting (the folder that holds the calc template workbooks).' }
     $limit = ''
     if ($set.ContainsKey([CalcFlow.EngineerWorkbook]::LimitSetting)) { $limit = $set[[CalcFlow.EngineerWorkbook]::LimitSetting] }
+    # ---- a workbook with no model (a master): its set-up is checked, and nothing is planned (2026-12-09: Check
+    # answered "run Run all first" there, and a mistake in the master was found in each project made from it)
+    $isProject = [CalcFlow.EngineerWorkbook]::IsProject($set) -or (Test-Path -LiteralPath (Join-Path $work 'current-package.txt'))
+    if (-not $isProject) {
+        Write-Host ''
+        Write-Host ("workbook {0}" -f $Wb)
+        Write-Host 'model    none: this is a master. Its set-up is checked; nothing is planned or calculated.'
+        $x = [CalcFlow.ProjectBook]::Expand($Wb, $null, (Join-Path $work 'generated'), $limit, $tdir)
+        foreach ($p in $x.Problems) {
+            $color = if ($p[0] -eq 'Error') { 'Red' } else { 'Yellow' }
+            $tag = if ($p[0] -eq 'Error') { '[fix  ]' } else { '[note ]' }
+            Write-Host ("{0} {1}: {2}" -f $tag, $p[1], $p[2]) -ForegroundColor $color
+        }
+        Write-Host ("read     {0} connections on {1} templates" -f $x.Marks, $x.Templates)
+        $notes = @($x.Problems | Where-Object { $_[0] -ne 'Error' } | ForEach-Object { "{0}: {1}" -f $_[1], $_[2] })
+        if ($x.ErrorCount -gt 0) {
+            Write-Host ("check    {0} thing(s) to fix in the workbook. Fix them, save, and check again." -f $x.ErrorCount) -ForegroundColor Red
+            Write-CfStep 'Check' ("{0} PROBLEM(S)" -f $x.ErrorCount) 'stop'
+            $items = @($x.Problems | Where-Object { $_[0] -eq 'Error' } | ForEach-Object { $q = [CalcFlow.Said]::Parts($_[1], $_[2]); @{ Where = $q[0]; What = $q[1]; Fix = $q[2] } })
+            Close-Cf 'stopped' ("{0} thing(s) to fix in {1}" -f $x.ErrorCount, [IO.Path]::GetFileName($Wb)) $null $items @('Fix each, save, and run it again.')
+            return $false
+        }
+        Write-Host ("check    the set-up of {0} connection(s) on {1} template(s) is ready for a project" -f $x.Marks, $x.Templates) -ForegroundColor Green
+        Write-CfStep 'Check' ("ok   {0} connection(s) on {1} template(s)" -f $x.Marks, $x.Templates) 'ok'
+        if (-not $script:CfShowAll) { foreach ($t in ($notes | Select-Object -First 4)) { Write-CfSub $t '!' 'Yellow' } }
+        Close-Cf 'done' ("the set-up of {0} connection(s) is ready for a project" -f $x.Marks) @('Nothing was calculated: a master has no model. A project is set up from it with Setup.cmd.') $null $null
+        return $true
+    }
+    $pkg = Get-CfCurrentPackage $dir
     Write-Host ''
     Write-Host ("workbook {0}" -f $Wb)
     Write-Host ("model    {0} ({1})" -f $pkg.Folder, $pkg.Source)
@@ -1802,7 +1830,10 @@ switch ($Verb) {
                 }
                 if ($models) { $items += , @('6', 'Run STAAD on the plate models', 'analyses each model that is written and has no results yet', 'verb', 'staad') }
             }
-            else { $items += , @('2', 'Refresh the workbook', 'rebuilds it around the templates folder, keeping what you set up', 'verb', 'refresh') }
+            else {
+                $items += , @('2', 'Refresh the workbook', 'rebuilds it around the templates folder, keeping what you set up', 'verb', 'refresh')
+                $items += , @('3', 'Check the set-up', 'lists what is missing or does not fit, before a project is made from it', 'verb', 'check')
+            }
             Write-Host ''
             Write-Host ('CalcFlow  ' + [IO.Path]::GetFileName($dir)) -ForegroundColor White
             Write-Host ('  in  ' + $dir) -ForegroundColor DarkGray

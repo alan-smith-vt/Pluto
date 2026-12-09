@@ -367,7 +367,7 @@ namespace CalcFlow
 
         public static TemplateMapResult Read(string path) { return Read(path, null); }
 
-        // inputFills: the fills that mark the cells to fill in (six hex digits each); none given = the yellow family
+        // inputFills: the fills that mark the cells to fill in beside the yellow family (six hex digits each)
         public static TemplateMapResult Read(string path, IEnumerable<string> inputFills)
         {
             return Read(TemplateBook.Open(path), TemplateLook.Read(path), inputFills);
@@ -375,7 +375,9 @@ namespace CalcFlow
 
         [ThreadStatic] static HashSet<string> _fills;       // the fills in force while one template is read
 
-        static bool IsInput(string fill) { return _fills != null && _fills.Count > 0 ? _fills.Contains(fill) : TemplateLook.IsInputColour(fill); }
+        // (2026-12-09: a fill given on the Start tab adds to the yellow family. It took its place before, so a library
+        // with yellow inputs in some templates and another colour in others lost the yellow ones.)
+        static bool IsInput(string fill) { return TemplateLook.IsInputColour(fill) || (_fills != null && _fills.Contains(fill)); }
 
         public static TemplateMapResult Read(TemplateBook book, TemplateLook look, IEnumerable<string> inputFills)
         {
