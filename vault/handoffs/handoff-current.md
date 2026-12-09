@@ -326,8 +326,9 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   came out, each tab of its filled-in copy that holds a reported result (not a `health` flag) is a PDF of its own
   in `FilledInCalcs\PDF`, named as the copy, as the template prints it; only what is missing or older than its copy
   is printed. A PDF is deleted when its calc is written again and follows its copy to `No longer used` and
-  `Earlier`. Excel prints in a child stage, LibreOffice where there is none. **The Excel stage has not run
-  anywhere: the user's first print is its test.**
+  `Earlier`. Excel prints in a child stage, LibreOffice where there is none. **Run by the user on their machine
+  the same day, with Excel: "works and looks good".** Not tried there, as far as was said: a hidden result tab, a
+  workbook with its structure protected, a PDF held open while its calc runs again.
 - **Seen by the user and good (2026-12-07):** Run all, the design summary after Run calcs on a real project, and a
   real plate model through Run STAAD (centre von Mises, `Stress check` = agrees).
 - **Waiting on the user:** `Setup.cmd` again on their model (the next refusals, if any; then the dated copy and
