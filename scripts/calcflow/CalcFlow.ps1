@@ -672,7 +672,11 @@ function New-CfEngine([string]$WorkDir) {
         foreach ($f in @($r.Result.Failed)) { if ($f) { Write-Host ("  [error] Excel: {0}: {1}" -f $f.File, $f.Message) -ForegroundColor Red } }
         [CalcFlow.Progress]::Unhide()
     }
-    return New-Object CalcFlow.DelegateEngine -ArgumentList @('Excel', $ver, 50, $recalc)
+    # One Excel for 200 workbooks (2026-12-09; it was 50, and each batch is a process of its own that starts Excel).
+    # A larger batch is safe as the stage is watched: it gives a deadline before each workbook, and what Excel saved
+    # before it stopped answering is read all the same (CalcRunner.Run). It is not all of a run at once because a
+    # calc's result is kept when its batch is read back: a run that is closed half-way keeps the batches it finished.
+    return New-Object CalcFlow.DelegateEngine -ArgumentList @('Excel', $ver, [CalcFlow.Engines]::ExcelBatch, $recalc)
 }
 
 # the .anl to read, picked in a file dialog (Windows, an interactive run); $null when none was picked
@@ -967,6 +971,137 @@ function Invoke-CfCheck([string]$Wb) {
     }
     if ($Verb -eq 'check') { Close-Cf 'done' ("{0} of {1} connection calc(s) are ready to run" -f $ready, $res.Calcs.Count) @('Nothing was calculated: Run all runs them.') $null $null }
     return $true
+}
+
+# The calcs of a plan that are due, run: Run calcs and Run all come here in the same process (2026-12-09; the run was a
+# process of its own, started by the check that made its plan), and the verb `run` on a plan folder. It ends the
+# process with the run's exit code. What it reads of the switches (-Plan, -Work, -Engine, -RunStaad ...) is the
+# script's own, which Run calcs sets from the workbook's Start tab before it comes here.
+function Invoke-CfRunVerb {
+    $P = Open-CfPlan
+    $stale = [CalcFlow.PlanManifest]::Stale($P.Dir)
+    if ($stale.Count -gt 0) {
+        foreach ($w in $stale) { Write-Host "[stale] $w" -ForegroundColor Red }
+        Stop-CfArgs 'The plan is out of date: run plan again, then run.'
+    }
+    $tdir = if ($Templates) { Get-CfFull $Templates[0] } else { $P.Set.Source('templates') }
+    $eng = New-CfEngine $P.Work
+    $jobs = [CalcFlow.CalcJob]::FromPlan($P.Set, $P.Library, $tdir)
+    $runner = New-Object CalcFlow.CalcRunner -ArgumentList @($P.Work, $P.Rev, $P.Set.Source('package'))
+    $runner.KeepRunFolder = [bool]$KeepRun
+    # (a line printed while the bar of the run is up goes above it)
+    $runner.Log = [Action[string]] { param($m) [CalcFlow.Progress]::Hide(); Write-Host "  $m"; [CalcFlow.Progress]::Unhide() }
+    $calcs = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($c in @($Calc)) { if ($c) { $calcs.Add($c) } }
+    $due = $runner.Due($jobs, [bool]$All, $calcs)
+    Write-Host ''
+    Write-Host ("plan     {0}: {1} calc steps ready, {2} due (rev {3})" -f $P.Dir, $jobs.Count, $due.Count, $P.Rev)
+    foreach ($g in @($due | Group-Object Due)) { Write-Host ("         {0}: {1}" -f $g.Name, $g.Count) -ForegroundColor DarkGray }
+    Write-Host ("engine   {0} {1}" -f $eng.Name, $eng.Version)
+    $bad = 0
+    $ran = @{}
+    foreach ($j in $due) { $ran[$j.Key] = $true }
+    if ($due.Count -gt 0) {
+        $s = $runner.Run($eng, $due)
+        foreach ($m in $s.Messages) { Write-Host "  [error] $m" -ForegroundColor Red }
+        $color = if ($s.Failed -gt 0 -or $s.Invalid -gt 0) { 'Red' } else { 'Green' }
+        Write-Host ("run      {0} calc steps: {1} OK, {2} invalid, {3} failed, {4} carried forward; {5} cases in {6} workbooks ({7:0.0} s)" -f $s.Jobs, $s.Ok, $s.Invalid, $s.Failed, $s.Carried, $s.Cases, $s.Evaluations, $s.Seconds) -ForegroundColor $color
+        $bad = $s.Failed + $s.Invalid
+    }
+    # A step that came out invalid is not run again while its inputs are the same: it is still invalid, and the
+    # run says so every time, in place of "up to date" (2026-12-09: a second Run all read as done).
+    $standing = @($runner.Standing($jobs) | Where-Object { -not $ran.ContainsKey($_.Key) })
+    if ($standing.Count -gt 0) {
+        Write-Host ("run      {0} calc step(s) stand as they ended in an earlier run, their inputs unchanged since:" -f $standing.Count) -ForegroundColor Red
+        foreach ($x in $standing) { Write-Host ("  {0,-8} {1} step {2} ({3}): {4}" -f $x.Result.ToLowerInvariant(), $x.Calc, $x.Step, $x.Template, $x.Message) -ForegroundColor Red }
+        $bad += $standing.Count
+    }
+    elseif ($due.Count -eq 0) { Write-Host 'run      every calc step is up to date' -ForegroundColor Green }
+    # (Run STAAD = Automatic: the models that are written and wait for STAAD are analysed before the summary)
+    # (Write models = Automatic: the models that wait are written by their templates' macros, before STAAD)
+    if ($WriteModels -eq 'Automatic') { $bad += (Invoke-CfWriteModels $P) }
+    if ($RunStaad -eq 'Automatic') { $bad += (Invoke-CfStaad $P $null) }
+    # the calcs the workbook no longer has (a connection taken off its beam end): out of the records, their
+    # filled-in copies set aside, and said, so that what is beside the summary is what it reports
+    $calcIds = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($c in $P.Set.Calcs) { $calcIds.Add([string]$c['Calc']) }
+    $retired = @($runner.Retire($calcIds))
+    if ($retired.Count -gt 0) {
+        Write-Host ("retired  {0} calc(s) are no longer in the workbook: {1}" -f $retired.Count, ($retired -join ', ')) -ForegroundColor Yellow
+        Write-Host ("         They are out of the summary, and their filled-in copies are in {0}\{1}\{2}." -f [CalcFlow.CalcRunner]::FilledFolder, $P.Rev, [CalcFlow.CalcRunner]::RetiredFolder) -ForegroundColor Yellow
+    }
+    $sum = Write-CfSummary $P
+    # the layout: the calcs in one line, the beam ends under it (the ones to look at first), then the summary
+    if ($due.Count -gt 0) {
+        $kind = 'ok'
+        if ($s.Failed + $s.Invalid -gt 0) { $kind = 'stop' }
+        $kept = $jobs.Count - $due.Count
+        $text = "{0} run" -f $s.Jobs
+        if ($s.Ok -ne $s.Jobs) { $text = "{0} of {1} came out" -f $s.Ok, $s.Jobs }
+        if ($kept -gt 0) { $text += ", {0} up to date" -f $kept }
+        Write-CfStep 'Calcs' ("{0}   {1:0.0} s" -f $text, $s.Seconds) $kind
+    }
+    else { Write-CfStep 'Calcs' 'up to date' 'same' }
+    if ($retired.Count -gt 0) {
+        Write-CfSub ("no longer in the workbook, and out of the summary: {0}. Their filled-in copies are in {1}\{2}\{3}." -f ($retired -join ', '), [CalcFlow.CalcRunner]::FilledFolder, $P.Rev, [CalcFlow.CalcRunner]::RetiredFolder) '-' 'Yellow'
+    }
+    $rank = @('Failed', 'Invalid', 'Over limit', 'Gaps', 'Blocked', 'Not run', 'OK')
+    $withCalc = @($sum.Connections | Where-Object { $_.Status -ne 'Excluded' } | Sort-Object @{ Expression = { [Array]::IndexOf($rank, $_.Status) } }, @{ Expression = { if ([double]::IsNaN($_.Max)) { 0 } else { $_.Max } }; Descending = $true })
+    $shown = 0
+    foreach ($c in $withCalc) {
+        if ($shown -ge 12) { break }
+        $word = 'ok'; $col = 'Gray'
+        switch ($c.Status) { 'Over limit' { $word = 'over'; $col = 'Yellow' } 'Invalid' { $word = 'invalid'; $col = 'Red' } 'Failed' { $word = 'failed'; $col = 'Red' } 'Not run' { $word = 'not run'; $col = 'Yellow' } 'Gaps' { $word = 'gaps'; $col = 'Red' } 'Blocked' { $word = 'blocked'; $col = 'Red' } }
+        $ratio = ''
+        if (-not [double]::IsNaN($c.Max)) { $ratio = 'ratio ' + $c.Max.ToString('0.00', [Globalization.CultureInfo]::InvariantCulture) }
+        $at = [CalcFlow.Summary]::EndWords($c.Conn)
+        $line = '{0,-12} {1,-18} {2}' -f $c.Conn.Type, $at, $ratio
+        if ($c.Status -ne 'OK' -and $c.Status -ne 'Over limit' -and $c.Why) { $line = '{0,-12} {1,-18} {2}' -f $c.Conn.Type, $at, $c.Why }
+        if ($line.Length -gt 98) { $line = $line.Substring(0, 95) + '...' }
+        Write-CfSub $line.TrimEnd() $word.PadRight(8) $col -Raw
+        $shown++
+    }
+    if ($withCalc.Count -gt $shown) { Write-CfSub ("and {0} more beam end(s), in the summary" -f ($withCalc.Count - $shown)) }
+    if ($sum.Models.Count -gt 0) {
+        $wait = @($sum.Models | Where-Object { $_.Waiting }).Count
+        $mk = 'ok'; if ($wait -gt 0) { $mk = 'wait' }
+        Write-CfStep 'Plate models' ("{0} model(s), {1} waiting" -f $sum.Models.Count, $wait) $mk
+    }
+    $sumShort = Get-CfShort $script:CfSummaryPath (Split-Path -Parent $P.Work)
+    Write-CfStep 'Summary' ("written  {0}" -f [IO.Path]::GetFileName($script:CfSummaryPath)) 'ok'
+    # (for Run all: whether a calc ran, and where the summary to open is)
+    $script:CfExtra = @{ ran = 0; summary = "$($script:CfSummaryLatest)" }
+    if ($due.Count -gt 0) { $script:CfExtra.ran = $s.Jobs }
+    $parts = @(('{0} beam end(s) ok' -f $sum.Count('OK')))
+    foreach ($st in 'Over limit', 'Invalid', 'Failed', 'Not run') {
+        $n = $sum.Count($st)
+        if ($n -gt 0) { $words = @{ 'Over limit' = 'over the limit'; 'Invalid' = 'invalid'; 'Failed' = 'failed'; 'Not run' = 'not run' }; $parts += ('{0} {1}' -f $n, $words[$st]) }
+    }
+    $gaps = $sum.Count('Gaps') + $sum.Count('Blocked')
+    if ($gaps -gt 0) { $parts += "$gaps waiting on a fix" }
+    $head = $parts -join ', '
+    $tail = @(("Summary: {0}" -f $sumShort))
+    # the calcs that could not start: the plan's errors (the others ran; Check let the run go on)
+    $stuck = @($P.Set.Problems | Where-Object { $_['Severity'] -eq 'Error' })
+    $stuckItems = @($stuck | ForEach-Object { $q = [CalcFlow.Said]::PlanParts([string]$_['Calc'], [string]$_['Code'], [string]$_['Message']); @{ Where = $q[0]; What = $q[1]; Fix = $q[2] } })
+    $notReady = @($P.Set.Calcs | Where-Object { [string]$_['Status'] -ne 'Ready' }).Count
+    if ($stuck.Count -gt 0) { Write-Host ("blocked  {0} calc(s) could not start: {1} thing(s) stand in their way (the plan's errors, above the run)" -f $notReady, $stuck.Count) -ForegroundColor Red }
+    if ($bad -gt 0) {
+        $items = @($runner.Standing($jobs) | ForEach-Object { $w = [CalcFlow.RegisterSchema]::IdWords($_.Calc); if ($w -eq $_.Calc) { $w = "Calc $w" } else { $w = $w.Substring(0, 1).ToUpperInvariant() + $w.Substring(1) }; @{ Where = ("{0}, step {1} ({2})" -f $w, $_.Step, $_.Template); What = ("{0}: {1}" -f $_.Result.ToLowerInvariant(), $_.Message); Fix = '' } })
+        $do = @('Open the filled-in copy the summary names for each (tab Calcs), put right what the template cannot work out, then run it again.')
+        if ($stuck.Count -gt 0) { $do += 'Fix what stands in the way of the calcs that could not start, save, and run it again.' }
+        Close-Cf 'stopped' ("{0} calc(s) did not come out; {1}" -f $bad, $head) $tail ($items + $stuckItems) $do
+        exit 1
+    }
+    if ($stuck.Count -gt 0) {
+        Close-Cf 'part' ("{0} calc(s) could not start; {1}" -f $notReady, $head) $tail $stuckItems @('Fix each, save, and run it again. What has run is kept: only what changed is calculated.')
+        exit 1
+    }
+    $c2 = ''
+    if ($sum.Count('Over limit') -gt 0) { $c2 = 'Yellow' }
+    if ($sum.Count('Invalid') + $sum.Count('Failed') + $gaps -gt 0) { $c2 = 'Red' }
+    Close-Cf 'done' $head $tail $null $null $c2
+    exit 0
 }
 
 switch ($Verb) {
@@ -1600,25 +1735,20 @@ switch ($Verb) {
         if (-not (Test-Path -LiteralPath $wb)) { Stop-CfArgs "No such workbook: $wb" }
         if (-not (Invoke-CfCheck $wb)) { exit 1 }
         $work = Join-Path (Split-Path -Parent $wb) 'calcflow'
-        $exe = (Get-Process -Id $PID).Path
-        # (the run is a process of its own that does not read the workbook: what the Start tab says of STAAD goes with it)
-        $staad = @()
+        # the run does not read the workbook: what the Start tab says of STAAD and of the models goes with it, as the
+        # switches it reads (a switch given on the command line comes first)
         $set = [CalcFlow.EngineerWorkbook]::Settings($wb)
         $k = [CalcFlow.EngineerWorkbook]::RunStaadSetting
-        if ($RunStaad -eq 'Automatic' -or ($set.ContainsKey($k) -and "$($set[$k])".Trim() -like 'auto*')) { $staad += @('-RunStaad', 'Automatic') }
+        if ($RunStaad -ne 'Automatic' -and $set.ContainsKey($k) -and "$($set[$k])".Trim() -like 'auto*') { $script:RunStaad = 'Automatic' }
         $k = [CalcFlow.EngineerWorkbook]::StaadProgramSetting
-        if ($StaadProgram) { $staad += @('-StaadProgram', $StaadProgram) }
-        elseif ($set.ContainsKey($k) -and "$($set[$k])".Trim()) { $staad += @('-StaadProgram', "$($set[$k])".Trim()) }
+        if (-not $StaadProgram -and $set.ContainsKey($k) -and "$($set[$k])".Trim()) { $script:StaadProgram = "$($set[$k])".Trim() }
         $k = [CalcFlow.EngineerWorkbook]::StaadOptionsSetting
-        if ($StaadOptions) { $staad += @('-StaadOptions', $StaadOptions) }
-        elseif ($set.ContainsKey($k) -and "$($set[$k])".Trim()) { $staad += @('-StaadOptions', "$($set[$k])".Trim()) }
-        if ($PSBoundParameters.ContainsKey('StaadSeconds')) { $staad += @('-StaadSeconds', "$StaadSeconds") }
+        if (-not $StaadOptions -and $set.ContainsKey($k) -and "$($set[$k])".Trim()) { $script:StaadOptions = "$($set[$k])".Trim() }
         $k = [CalcFlow.EngineerWorkbook]::WriteModelsSetting
-        if ($WriteModels -eq 'Automatic' -or ($set.ContainsKey($k) -and "$($set[$k])".Trim() -like 'auto*')) { $staad += @('-WriteModels', 'Automatic') }
-        if ($PSBoundParameters.ContainsKey('ModelSeconds')) { $staad += @('-ModelSeconds', "$ModelSeconds") }
-        if ($ModelWriter) { $staad += @('-ModelWriter', $ModelWriter) }
-        & $exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath run -Plan (Join-Path $work 'plan') -Work $work -Engine $Engine @staad
-        exit $LASTEXITCODE
+        if ($WriteModels -ne 'Automatic' -and $set.ContainsKey($k) -and "$($set[$k])".Trim() -like 'auto*') { $script:WriteModels = 'Automatic' }
+        $script:Plan = Join-Path $work 'plan'
+        $script:Work = $work
+        Invoke-CfRunVerb
     }
     'staad' {
         Need 'Workbook' $Workbook
@@ -1676,6 +1806,7 @@ switch ($Verb) {
                 foreach ($k in $h.Skipped) { Write-Host ("[skip ] {0}: {1}" -f $k[0], $k[1]) -ForegroundColor Yellow }
                 foreach ($p in $h.Problems) { Write-Host "[error] $p" -ForegroundColor Red }
                 Write-Host ("learned  {0} template workbook(s): {1} inputs, {2} results" -f $h.Templates.Count, $h.Inputs.Count, $h.Outputs.Count)
+                if ($h.FromKept -gt 0) { Write-Host ("         {0} opened and read, {1} unchanged since they were last read" -f $h.Opened, $h.FromKept) }
                 Show-CfColoured $h
             }
         }
@@ -2067,132 +2198,7 @@ switch ($Verb) {
         if ($res.ErrorCount -gt 0) { exit 1 }
         exit 0
     }
-    'run' {
-        $P = Open-CfPlan
-        $stale = [CalcFlow.PlanManifest]::Stale($P.Dir)
-        if ($stale.Count -gt 0) {
-            foreach ($w in $stale) { Write-Host "[stale] $w" -ForegroundColor Red }
-            Stop-CfArgs 'The plan is out of date: run plan again, then run.'
-        }
-        $tdir = if ($Templates) { Get-CfFull $Templates[0] } else { $P.Set.Source('templates') }
-        $eng = New-CfEngine $P.Work
-        $jobs = [CalcFlow.CalcJob]::FromPlan($P.Set, $P.Library, $tdir)
-        $runner = New-Object CalcFlow.CalcRunner -ArgumentList @($P.Work, $P.Rev, $P.Set.Source('package'))
-        $runner.KeepRunFolder = [bool]$KeepRun
-        # (a line printed while the bar of the run is up goes above it)
-        $runner.Log = [Action[string]] { param($m) [CalcFlow.Progress]::Hide(); Write-Host "  $m"; [CalcFlow.Progress]::Unhide() }
-        $calcs = New-Object 'System.Collections.Generic.List[string]'
-        foreach ($c in @($Calc)) { if ($c) { $calcs.Add($c) } }
-        $due = $runner.Due($jobs, [bool]$All, $calcs)
-        Write-Host ''
-        Write-Host ("plan     {0}: {1} calc steps ready, {2} due (rev {3})" -f $P.Dir, $jobs.Count, $due.Count, $P.Rev)
-        foreach ($g in @($due | Group-Object Due)) { Write-Host ("         {0}: {1}" -f $g.Name, $g.Count) -ForegroundColor DarkGray }
-        Write-Host ("engine   {0} {1}" -f $eng.Name, $eng.Version)
-        $bad = 0
-        $ran = @{}
-        foreach ($j in $due) { $ran[$j.Key] = $true }
-        if ($due.Count -gt 0) {
-            $s = $runner.Run($eng, $due)
-            foreach ($m in $s.Messages) { Write-Host "  [error] $m" -ForegroundColor Red }
-            $color = if ($s.Failed -gt 0 -or $s.Invalid -gt 0) { 'Red' } else { 'Green' }
-            Write-Host ("run      {0} calc steps: {1} OK, {2} invalid, {3} failed, {4} carried forward; {5} cases in {6} workbooks ({7:0.0} s)" -f $s.Jobs, $s.Ok, $s.Invalid, $s.Failed, $s.Carried, $s.Cases, $s.Evaluations, $s.Seconds) -ForegroundColor $color
-            $bad = $s.Failed + $s.Invalid
-        }
-        # A step that came out invalid is not run again while its inputs are the same: it is still invalid, and the
-        # run says so every time, in place of "up to date" (2026-12-09: a second Run all read as done).
-        $standing = @($runner.Standing($jobs) | Where-Object { -not $ran.ContainsKey($_.Key) })
-        if ($standing.Count -gt 0) {
-            Write-Host ("run      {0} calc step(s) stand as they ended in an earlier run, their inputs unchanged since:" -f $standing.Count) -ForegroundColor Red
-            foreach ($x in $standing) { Write-Host ("  {0,-8} {1} step {2} ({3}): {4}" -f $x.Result.ToLowerInvariant(), $x.Calc, $x.Step, $x.Template, $x.Message) -ForegroundColor Red }
-            $bad += $standing.Count
-        }
-        elseif ($due.Count -eq 0) { Write-Host 'run      every calc step is up to date' -ForegroundColor Green }
-        # (Run STAAD = Automatic: the models that are written and wait for STAAD are analysed before the summary)
-        # (Write models = Automatic: the models that wait are written by their templates' macros, before STAAD)
-        if ($WriteModels -eq 'Automatic') { $bad += (Invoke-CfWriteModels $P) }
-        if ($RunStaad -eq 'Automatic') { $bad += (Invoke-CfStaad $P $null) }
-        # the calcs the workbook no longer has (a connection taken off its beam end): out of the records, their
-        # filled-in copies set aside, and said, so that what is beside the summary is what it reports
-        $calcIds = New-Object 'System.Collections.Generic.List[string]'
-        foreach ($c in $P.Set.Calcs) { $calcIds.Add([string]$c['Calc']) }
-        $retired = @($runner.Retire($calcIds))
-        if ($retired.Count -gt 0) {
-            Write-Host ("retired  {0} calc(s) are no longer in the workbook: {1}" -f $retired.Count, ($retired -join ', ')) -ForegroundColor Yellow
-            Write-Host ("         They are out of the summary, and their filled-in copies are in {0}\{1}\{2}." -f [CalcFlow.CalcRunner]::FilledFolder, $P.Rev, [CalcFlow.CalcRunner]::RetiredFolder) -ForegroundColor Yellow
-        }
-        $sum = Write-CfSummary $P
-        # the layout: the calcs in one line, the beam ends under it (the ones to look at first), then the summary
-        if ($due.Count -gt 0) {
-            $kind = 'ok'
-            if ($s.Failed + $s.Invalid -gt 0) { $kind = 'stop' }
-            $kept = $jobs.Count - $due.Count
-            $text = "{0} run" -f $s.Jobs
-            if ($s.Ok -ne $s.Jobs) { $text = "{0} of {1} came out" -f $s.Ok, $s.Jobs }
-            if ($kept -gt 0) { $text += ", {0} up to date" -f $kept }
-            Write-CfStep 'Calcs' ("{0}   {1:0.0} s" -f $text, $s.Seconds) $kind
-        }
-        else { Write-CfStep 'Calcs' 'up to date' 'same' }
-        if ($retired.Count -gt 0) {
-            Write-CfSub ("no longer in the workbook, and out of the summary: {0}. Their filled-in copies are in {1}\{2}\{3}." -f ($retired -join ', '), [CalcFlow.CalcRunner]::FilledFolder, $P.Rev, [CalcFlow.CalcRunner]::RetiredFolder) '-' 'Yellow'
-        }
-        $rank = @('Failed', 'Invalid', 'Over limit', 'Gaps', 'Blocked', 'Not run', 'OK')
-        $withCalc = @($sum.Connections | Where-Object { $_.Status -ne 'Excluded' } | Sort-Object @{ Expression = { [Array]::IndexOf($rank, $_.Status) } }, @{ Expression = { if ([double]::IsNaN($_.Max)) { 0 } else { $_.Max } }; Descending = $true })
-        $shown = 0
-        foreach ($c in $withCalc) {
-            if ($shown -ge 12) { break }
-            $word = 'ok'; $col = 'Gray'
-            switch ($c.Status) { 'Over limit' { $word = 'over'; $col = 'Yellow' } 'Invalid' { $word = 'invalid'; $col = 'Red' } 'Failed' { $word = 'failed'; $col = 'Red' } 'Not run' { $word = 'not run'; $col = 'Yellow' } 'Gaps' { $word = 'gaps'; $col = 'Red' } 'Blocked' { $word = 'blocked'; $col = 'Red' } }
-            $ratio = ''
-            if (-not [double]::IsNaN($c.Max)) { $ratio = 'ratio ' + $c.Max.ToString('0.00', [Globalization.CultureInfo]::InvariantCulture) }
-            $at = [CalcFlow.Summary]::EndWords($c.Conn)
-            $line = '{0,-12} {1,-18} {2}' -f $c.Conn.Type, $at, $ratio
-            if ($c.Status -ne 'OK' -and $c.Status -ne 'Over limit' -and $c.Why) { $line = '{0,-12} {1,-18} {2}' -f $c.Conn.Type, $at, $c.Why }
-            if ($line.Length -gt 98) { $line = $line.Substring(0, 95) + '...' }
-            Write-CfSub $line.TrimEnd() $word.PadRight(8) $col -Raw
-            $shown++
-        }
-        if ($withCalc.Count -gt $shown) { Write-CfSub ("and {0} more beam end(s), in the summary" -f ($withCalc.Count - $shown)) }
-        if ($sum.Models.Count -gt 0) {
-            $wait = @($sum.Models | Where-Object { $_.Waiting }).Count
-            $mk = 'ok'; if ($wait -gt 0) { $mk = 'wait' }
-            Write-CfStep 'Plate models' ("{0} model(s), {1} waiting" -f $sum.Models.Count, $wait) $mk
-        }
-        $sumShort = Get-CfShort $script:CfSummaryPath (Split-Path -Parent $P.Work)
-        Write-CfStep 'Summary' ("written  {0}" -f [IO.Path]::GetFileName($script:CfSummaryPath)) 'ok'
-        # (for Run all: whether a calc ran, and where the summary to open is)
-        $script:CfExtra = @{ ran = 0; summary = "$($script:CfSummaryLatest)" }
-        if ($due.Count -gt 0) { $script:CfExtra.ran = $s.Jobs }
-        $parts = @(('{0} beam end(s) ok' -f $sum.Count('OK')))
-        foreach ($st in 'Over limit', 'Invalid', 'Failed', 'Not run') {
-            $n = $sum.Count($st)
-            if ($n -gt 0) { $words = @{ 'Over limit' = 'over the limit'; 'Invalid' = 'invalid'; 'Failed' = 'failed'; 'Not run' = 'not run' }; $parts += ('{0} {1}' -f $n, $words[$st]) }
-        }
-        $gaps = $sum.Count('Gaps') + $sum.Count('Blocked')
-        if ($gaps -gt 0) { $parts += "$gaps waiting on a fix" }
-        $head = $parts -join ', '
-        $tail = @(("Summary: {0}" -f $sumShort))
-        # the calcs that could not start: the plan's errors (the others ran; Check let the run go on)
-        $stuck = @($P.Set.Problems | Where-Object { $_['Severity'] -eq 'Error' })
-        $stuckItems = @($stuck | ForEach-Object { $q = [CalcFlow.Said]::PlanParts([string]$_['Calc'], [string]$_['Code'], [string]$_['Message']); @{ Where = $q[0]; What = $q[1]; Fix = $q[2] } })
-        $notReady = @($P.Set.Calcs | Where-Object { [string]$_['Status'] -ne 'Ready' }).Count
-        if ($stuck.Count -gt 0) { Write-Host ("blocked  {0} calc(s) could not start: {1} thing(s) stand in their way (the plan's errors, above the run)" -f $notReady, $stuck.Count) -ForegroundColor Red }
-        if ($bad -gt 0) {
-            $items = @($runner.Standing($jobs) | ForEach-Object { $w = [CalcFlow.RegisterSchema]::IdWords($_.Calc); if ($w -eq $_.Calc) { $w = "Calc $w" } else { $w = $w.Substring(0, 1).ToUpperInvariant() + $w.Substring(1) }; @{ Where = ("{0}, step {1} ({2})" -f $w, $_.Step, $_.Template); What = ("{0}: {1}" -f $_.Result.ToLowerInvariant(), $_.Message); Fix = '' } })
-            $do = @('Open the filled-in copy the summary names for each (tab Calcs), put right what the template cannot work out, then run it again.')
-            if ($stuck.Count -gt 0) { $do += 'Fix what stands in the way of the calcs that could not start, save, and run it again.' }
-            Close-Cf 'stopped' ("{0} calc(s) did not come out; {1}" -f $bad, $head) $tail ($items + $stuckItems) $do
-            exit 1
-        }
-        if ($stuck.Count -gt 0) {
-            Close-Cf 'part' ("{0} calc(s) could not start; {1}" -f $notReady, $head) $tail $stuckItems @('Fix each, save, and run it again. What has run is kept: only what changed is calculated.')
-            exit 1
-        }
-        $c2 = ''
-        if ($sum.Count('Over limit') -gt 0) { $c2 = 'Yellow' }
-        if ($sum.Count('Invalid') + $sum.Count('Failed') + $gaps -gt 0) { $c2 = 'Red' }
-        Close-Cf 'done' $head $tail $null $null $c2
-        exit 0
-    }
+    'run' { Invoke-CfRunVerb }
     'summary' {
         $P = Open-CfPlan
         $stale = [CalcFlow.PlanManifest]::Stale($P.Dir)

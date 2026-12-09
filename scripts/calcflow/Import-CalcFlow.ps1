@@ -84,15 +84,39 @@ function Import-CalcFlowEngine {
     $files = @(Get-ChildItem -LiteralPath $csDir -Filter '*.cs' | Sort-Object Name | ForEach-Object { $_.FullName })
     if ($files.Count -eq 0) { throw "No C# sources found in $csDir" }
     if ($PSVersionTable.PSEdition -eq 'Core') {
-        if (Import-CfCompiled 'CalcFlow' $files @()) { return }
-        Add-Type -Path $files -ErrorAction Stop
+        if (-not (Import-CfCompiled 'CalcFlow' $files @())) { Add-Type -Path $files -ErrorAction Stop }
     }
     else {
         Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
         $refs = @('System.IO.Compression', 'System.IO.Compression.FileSystem', 'System.Xml', 'System.Xml.Linq', 'System.Core')
-        if (Import-CfCompiled 'CalcFlow' $files $refs) { return }
-        Add-Type -Path $files -ReferencedAssemblies $refs -ErrorAction Stop
+        if (-not (Import-CfCompiled 'CalcFlow' $files $refs)) { Add-Type -Path $files -ReferencedAssemblies $refs -ErrorAction Stop }
     }
+    Set-CfTemplatesKept $files
+}
+
+# What is read of each template workbook is kept beside the compiled engine (2026-12-09), in ...\CalcFlow\templates:
+# a refresh then opens only the workbooks that changed. Each is kept under the workbook's own SHA-256 and the version
+# of these sources, so a workbook that changes, or a reader that changes, is read again. Turned off with the engine's
+# own switch (CALCFLOW_NO_CACHE = 1). Files not used for 60 days are cleared away.
+function Set-CfTemplatesKept([string[]]$Files) {
+    try {
+        $engine = Get-CfEngineCache
+        if (-not $engine) { [CalcFlow.Harvest]::KeepDir = ''; return }
+        # (beside the engine's folder, whichever that is; made when the first reading is kept)
+        $dir = Join-Path (Split-Path -Parent $engine.TrimEnd('\', '/')) 'templates'
+        [CalcFlow.Harvest]::KeepDir = $dir
+        [CalcFlow.Harvest]::KeepVersion = Get-CfSourcesKey $Files
+        if (-not (Test-Path -LiteralPath $dir -PathType Container)) { return }
+        # (once a day at most: a file in the folder says when it was last looked through)
+        $mark = Join-Path $dir 'cleared.txt'
+        if (-not (Test-Path -LiteralPath $mark) -or (Get-Item -LiteralPath $mark).LastWriteTimeUtc -lt [DateTime]::UtcNow.AddDays(-1)) {
+            [IO.File]::WriteAllText($mark, 'the readings of template workbooks not used for 60 days are cleared away')
+            foreach ($old in @(Get-ChildItem -LiteralPath $dir -Filter '*.bin' -ErrorAction SilentlyContinue)) {
+                if ($old.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddDays(-60)) { try { [IO.File]::Delete($old.FullName) } catch { } }
+            }
+        }
+    }
+    catch { try { [CalcFlow.Harvest]::KeepDir = '' } catch { } }
 }
 
 function Import-PlutoLib {

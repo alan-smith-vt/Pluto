@@ -289,6 +289,10 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   the fills found, and `Input fill` adds to yellow; Check works on a master; a result's row follows its label; a
   template is retired by taking its file out and deleting its row; a project takes the master's set-up again
   with `refresh -Master` or the menu's 7 (the set-up and the connections it lacks; its own stay).
+  Round 5 is built in part: what is read of each template workbook is kept in
+  `<LocalApplicationData>\CalcFlow\templates`, so a refresh opens only the ones that changed; Run calcs runs in
+  the process that checked; one Excel for 200 workbooks (**never run with Excel**). Left: Run all still starts a
+  process a step.
   **Not seen in Excel.**
 - **The plate models written by the tool (2026-12-07, increment 3):** with `Write models` = Automatic on Start, the
   run writes each model that waits by running its template's own macro on the mark's filled-in copy, in an Excel

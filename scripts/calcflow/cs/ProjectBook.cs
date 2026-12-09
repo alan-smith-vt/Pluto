@@ -831,7 +831,10 @@ namespace CalcFlow
                         // deleted column (check says so). Nor when the tab has no heading at all.
                         var wasOn = oldCells.Where(x => Same(V(x, "Template"), name)).ToList();
                         // the cells given by hand follow their labels where the template's rows or columns have moved
-                        if (kept != null && wasOn.Count > 0)
+                        // (only where the file is not the one this workbook was last refreshed against, by its SHA-256:
+                        // a template that has not changed is not opened for it. 2026-12-09)
+                        bool fileChanged = kept != null && !Same(V(kept, "Sha256"), V(h, "Sha256"));
+                        if (kept != null && wasOn.Count > 0 && fileChanged && V(t, "Input cells").Length + V(t, "Left out cells").Length > 0)
                         {
                             TemplateBook tb = Book(books, templatesDir, V(h, "File"));
                             if (V(t, "Input cells").Length > 0) t["Input cells"] = FollowGiven(V(t, "Input cells"), "Input cells", false, tb, hid, sheet, wasOn, name, V(h, "File"), notes);
@@ -997,7 +1000,7 @@ namespace CalcFlow
                                 notes.Add(OutputsTab + ": " + grp.Count() + " result(s) of sheet " + grp.Key + " were listed under " + name + " and are taken off it: that sheet is a calc of its own, with its own tab");
                             before = before.Except(foreign).ToList();
                         }
-                        FollowResults(before, Book(books, templatesDir, V(h, "File")), name, V(h, "File"), notes);
+                        if (fileChanged && before.Count > 0) FollowResults(before, Book(books, templatesDir, V(h, "File")), name, V(h, "File"), notes);
                         outputs.AddRange(before);
                         List<Dictionary<string, string>> results = null;
                         if (V(t, "Result cells").Length > 0)

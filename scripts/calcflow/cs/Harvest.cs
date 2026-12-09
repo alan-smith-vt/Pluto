@@ -38,6 +38,18 @@ namespace CalcFlow
         // read however far (joined by "|"). Sheets that read one another are parts of one calc.
         public readonly List<string[]> Sheets = new List<string[]>();
 
+        // how many workbooks this harvest opened, and how many it took as they were last read (Harvest.Kept)
+        public int Opened, FromKept;
+
+        // what was read of one workbook, added to the rest
+        public void Take(HarvestResult one)
+        {
+            Templates.AddRange(one.Templates); Inputs.AddRange(one.Inputs); Outputs.AddRange(one.Outputs); Layout.AddRange(one.Layout);
+            Problems.AddRange(one.Problems); Skipped.AddRange(one.Skipped);
+            foreach (string c in one.Coloured) Coloured.Add(c);
+            Tables.AddRange(one.Tables); Fills.AddRange(one.Fills); Sheets.AddRange(one.Sheets);
+        }
+
         public List<string> SheetsOf(string template)
         {
             return Sheets.Where(x => x[0] == template).Select(x => x[1]).ToList();
@@ -88,17 +100,179 @@ namespace CalcFlow
             foreach (string p in list)
             {
                 Progress.Next("harvest", Path.GetFileName(p));
-                TemplateBook b;
-                try { b = TemplateBook.Open(p); }
-                catch (Exception ex) { res.Problems.Add(Path.GetFileName(p) + ": " + ex.Message); continue; }
-                string rel = Relative(b.Path, templatesDir);
+                string rel = Relative(Path.GetFullPath(p), templatesDir);
                 string id = byName[IdOf(p)] > 1 ? IdOfRelative(rel) : IdOf(p);
                 string first = id;
                 for (int n = 2; !ids.Add(id); n++) id = first + "-" + n.ToString(CultureInfo.InvariantCulture);
-                One(b, id, rel, res);
+                // a workbook that has not changed since it was last read is not opened: what was read of it is kept
+                string key = KeyOf(p, id, rel);
+                HarvestResult one = key == null ? null : Kept(key);
+                if (one != null) { res.Take(one); res.FromKept++; continue; }
+                TemplateBook b;
+                try { b = TemplateBook.Open(p); }
+                catch (Exception ex) { res.Problems.Add(Path.GetFileName(p) + ": " + ex.Message); continue; }
+                one = new HarvestResult();
+                One(b, id, rel, one);
+                if (key != null) Keep(key, one);
+                res.Take(one);
+                res.Opened++;
             }
             Progress.End("harvest");
             return res;
+        }
+
+        // ---- what was read of a template workbook, kept (2026-12-09: a refresh opened every workbook of the folder
+        // every time, 26 s for 30 large ones). What One() makes of a workbook is written to a file in KeepDir, named by
+        // the workbook's SHA-256, its id and path in the folder, the input fills and the version of this reader. A
+        // workbook with that name on file is not opened. Nothing of it depends on where the folder is. The file is
+        // read back whole or not at all: one that does not read to its end, or holds other fields, is passed over.
+        public static string KeepDir = "";          // "" = nothing is kept
+        public static string KeepVersion = "";      // changes with the reader (CalcFlow.ps1 gives the key of the compiled engine)
+        // the fields of HarvestResult that are kept, in the order written (the tests hold this against the class)
+        public static readonly string[] KeptFields = { "Templates", "Inputs", "Outputs", "Layout", "Problems", "Skipped", "Coloured", "Tables", "Fills", "Sheets" };
+        const string KeptMark = "CalcFlow harvest 2";
+
+        static string KeyOf(string path, string id, string rel)
+        {
+            if (string.IsNullOrEmpty(KeepDir)) return null;
+            try
+            {
+                string what = SharedFile.Sha256(path) + "|" + id + "|" + rel.Replace('\\', '/') + "|" + string.Join(",", InputFills.Select(x => x.ToUpperInvariant()).OrderBy(x => x, StringComparer.Ordinal).ToArray()) + "|" + KeepVersion + "|" + KeptMark;
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                    return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(what))).Replace("-", "").Substring(0, 40).ToLowerInvariant();
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+        }
+
+        static HarvestResult Kept(string key)
+        {
+            string file = Path.Combine(KeepDir, key + ".bin");
+            if (!File.Exists(file)) return null;
+            HarvestResult kept = null;
+            try
+            {
+                using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (var gz = new System.IO.Compression.GZipStream(fs, System.IO.Compression.CompressionMode.Decompress))
+                using (var r = new BinaryReader(gz, Encoding.UTF8))
+                {
+                    if (r.ReadString() != KeptMark || r.ReadString() != string.Join(",", KeptFields)) return null;
+                    var one = new HarvestResult();
+                    ReadRows(r, one.Templates); ReadRows(r, one.Inputs); ReadRows(r, one.Outputs); ReadRows(r, one.Layout);
+                    int n = r.ReadInt32();
+                    for (int i = 0; i < n; i++) one.Problems.Add(r.ReadString());
+                    ReadArrays(r, one.Skipped);
+                    n = r.ReadInt32();
+                    for (int i = 0; i < n; i++) one.Coloured.Add(r.ReadString());
+                    n = r.ReadInt32();
+                    for (int i = 0; i < n; i++)
+                    {
+                        var t = new LoadTable();
+                        t.Template = r.ReadString(); t.Sheet = r.ReadString(); t.At = r.ReadString(); t.ForceUnit = r.ReadString(); t.MomentUnit = r.ReadString(); t.MaxRows = r.ReadInt32();
+                        int f = r.ReadInt32();
+                        for (int k = 0; k < f; k++) t.Fields.Add(r.ReadString());
+                        int c = r.ReadInt32();
+                        for (int k = 0; k < c; k++)
+                        {
+                            var lc = new LoadColumn();
+                            lc.Offset = r.ReadInt32(); lc.Field = r.ReadString(); lc.Heading = r.ReadString(); lc.Unit = r.ReadString(); lc.Example = r.ReadString(); lc.LabelCell = r.ReadString(); lc.List = r.ReadString();
+                            t.Columns.Add(lc);
+                        }
+                        one.Tables.Add(t);
+                    }
+                    ReadArrays(r, one.Fills); ReadArrays(r, one.Sheets);
+                    if (r.ReadString() != "end" || gz.ReadByte() != -1) return null;
+                    kept = one;
+                }
+                // (its date says when it was last used: what is not used for 60 days is cleared away, Import-CalcFlow.ps1)
+                try { if (File.GetLastWriteTimeUtc(file) < DateTime.UtcNow.AddDays(-1)) File.SetLastWriteTimeUtc(file, DateTime.UtcNow); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                return kept;
+            }
+            catch (IOException) { return null; }                    // (cut short, or in use: read the workbook)
+            catch (InvalidDataException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+            catch (ArgumentException) { return null; }
+            catch (OutOfMemoryException) { return null; }
+            catch (OverflowException) { return null; }
+        }
+
+        static void Keep(string key, HarvestResult one)
+        {
+            try
+            {
+                Directory.CreateDirectory(KeepDir);
+                string file = Path.Combine(KeepDir, key + ".bin"), tmp = file + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
+                // (packed: what is read of a workbook is several times its size, most of it the same words again)
+                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                using (var gz = new System.IO.Compression.GZipStream(fs, System.IO.Compression.CompressionLevel.Fastest))
+                using (var w = new BinaryWriter(gz, Encoding.UTF8))
+                {
+                    w.Write(KeptMark); w.Write(string.Join(",", KeptFields));
+                    WriteRows(w, one.Templates); WriteRows(w, one.Inputs); WriteRows(w, one.Outputs); WriteRows(w, one.Layout);
+                    w.Write(one.Problems.Count);
+                    foreach (string x in one.Problems) w.Write(x ?? "");
+                    WriteArrays(w, one.Skipped);
+                    w.Write(one.Coloured.Count);
+                    foreach (string x in one.Coloured) w.Write(x ?? "");
+                    w.Write(one.Tables.Count);
+                    foreach (LoadTable t in one.Tables)
+                    {
+                        w.Write(t.Template ?? ""); w.Write(t.Sheet ?? ""); w.Write(t.At ?? ""); w.Write(t.ForceUnit ?? ""); w.Write(t.MomentUnit ?? ""); w.Write(t.MaxRows);
+                        w.Write(t.Fields.Count);
+                        foreach (string x in t.Fields) w.Write(x ?? "");
+                        w.Write(t.Columns.Count);
+                        foreach (LoadColumn lc in t.Columns) { w.Write(lc.Offset); w.Write(lc.Field ?? ""); w.Write(lc.Heading ?? ""); w.Write(lc.Unit ?? ""); w.Write(lc.Example ?? ""); w.Write(lc.LabelCell ?? ""); w.Write(lc.List ?? ""); }
+                    }
+                    WriteArrays(w, one.Fills); WriteArrays(w, one.Sheets);
+                    w.Write("end");
+                }
+                // (one that is there was not read back, or it would not be written again: it gives way)
+                try { if (File.Exists(file)) File.Delete(file); File.Move(tmp, file); }
+                catch (IOException) { try { File.Delete(tmp); } catch (IOException) { } }
+            }
+            catch (IOException) { }                     // (nothing is kept: the next refresh reads the workbook again)
+            catch (UnauthorizedAccessException) { }
+        }
+
+        static void WriteRows(BinaryWriter w, List<Dictionary<string, string>> rows)
+        {
+            w.Write(rows.Count);
+            foreach (var d in rows)
+            {
+                w.Write(d.Count);
+                foreach (var kv in d) { w.Write(kv.Key); w.Write(kv.Value ?? ""); }
+            }
+        }
+
+        static void ReadRows(BinaryReader r, List<Dictionary<string, string>> rows)
+        {
+            int n = r.ReadInt32();
+            for (int i = 0; i < n; i++)
+            {
+                var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                int k = r.ReadInt32();
+                for (int j = 0; j < k; j++) { string key = r.ReadString(); d[key] = r.ReadString(); }
+                rows.Add(d);
+            }
+        }
+
+        static void WriteArrays(BinaryWriter w, List<string[]> rows)
+        {
+            w.Write(rows.Count);
+            foreach (string[] a in rows) { w.Write(a.Length); foreach (string x in a) w.Write(x ?? ""); }
+        }
+
+        static void ReadArrays(BinaryReader r, List<string[]> rows)
+        {
+            int n = r.ReadInt32();
+            for (int i = 0; i < n; i++)
+            {
+                var a = new string[r.ReadInt32()];
+                for (int j = 0; j < a.Length; j++) a[j] = r.ReadString();
+                rows.Add(a);
+            }
         }
 
         // "Welds/Group/WG-1.xlsx" -> "Welds-Group-WG-1"

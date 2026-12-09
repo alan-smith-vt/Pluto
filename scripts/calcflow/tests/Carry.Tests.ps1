@@ -17,7 +17,7 @@ function Set-Cells([string]$File, [object[]]$Cells) { $t = $File + '.tmp'; Save-
 
 # A one-sheet check: two inputs with the input fill, two more that are plain cells (given by hand), and a line of
 # instructions that has the fill and is no input. Shift: a row put in above "Beam depth" moves everything under it.
-function Write-Splice([int]$Shift, [string]$Thickness = 'Web plate thickness (in)', [string]$Width = 'Web plate width (in)', [string[]]$Again = @()) {
+function Write-Splice([int]$Shift, [string]$Thickness = 'Web plate thickness (in)', [string]$Width = 'Web plate width (in)', [string[]]$Again = @(), [string]$Ratio = 'Governing ratio') {
     $s = New-Object CalcFlow.XOutSheet 'Check'
     $s.Set(0, 0, 'Splice check')
     $s.Set(2, 0, 'Bolt diameter (in)'); $s.Set(2, 1, (New-Object CalcFlow.XCell 0.75, $y))
@@ -27,7 +27,7 @@ function Write-Splice([int]$Shift, [string]$Thickness = 'Web plate thickness (in
     $s.Set(6 + $Shift, 0, $Width); $s.Set(6 + $Shift, 1, 9)
     $s.Set(8 + $Shift, 1, (New-Object CalcFlow.XCell 'Type the plate sizes above', $y))
     $t = 6 + $Shift; $w = 7 + $Shift; $d = 4 + $Shift
-    $s.Set(10 + $Shift, 0, 'Governing ratio'); $s.Set(10 + $Shift, 1, (New-Object CalcFlow.XFormula "B3*B$d/(B$t*B$w*10)", '0.27'))
+    $s.Set(10 + $Shift, 0, $Ratio); $s.Set(10 + $Shift, 1, (New-Object CalcFlow.XFormula "B3*B$d/(B$t*B$w*10)", '0.27'))
     $k = 14
     foreach ($a in $Again) { $s.Set($k, 0, $a); $s.Set($k, 1, 5); $k++ }
     [CalcFlow.XlsxWriter]::Write((Join-Path $lib 'Splice Check.xlsx'), [CalcFlow.XOutSheet[]]@($s), $null)
@@ -96,18 +96,22 @@ Test 'a row put into the template: each cell given by hand follows its label, th
 }
 
 Test 'a result whose label is nowhere in the template now is not followed: its row is left as it is, and the refresh says what to correct' {
-    $b = [CalcFlow.Xlsx]::Read($wb)
-    $rr = @($b.TableRows('tblConfigOutputs') | Where-Object { $_['Template'] -eq $tpl })[0]['__row']
-    $lab = (Get-Col $b 'Setup Results' 'Label' 2) + $rr
-    Set-Cells $wb @(, @('Setup Results', $lab, 'Utilisation'))
+    # the template again, with the result's label reworded where it stands
+    Write-Splice 1 -Ratio 'Utilisation'
     $o = Invoke-CfCli refresh -Workbook $wb -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
-    Assert-Equal (& $said $o "*Setup Results: ${tpl}, 'Governing ratio' (B12): the label it was read with, 'Utilisation', is no longer at A12 in Splice Check.xlsx, and is nowhere on sheet Check now. The row is left as it is: correct its Cell and Label cell on Setup Results, or clear its Use") 1 ($o -join "`n")
+    Assert-Equal (& $said $o "*Setup Results: ${tpl}, 'Governing ratio' (B12): the label it was read with, 'Governing ratio', is no longer at A12 in Splice Check.xlsx, and is nowhere on sheet Check now. The row is left as it is: correct its Cell and Label cell on Setup Results, or clear its Use") 1 ($o -join "`n")
     $res = @([CalcFlow.Xlsx]::Read($wb).TableRows('tblConfigOutputs') | Where-Object { $_['Template'] -eq $tpl })
-    Assert-Equal (@($res | ForEach-Object { "$($_['Use'])|$($_['Cell'])|$($_['Label cell'])|$($_['Label'])" }) -join ' / ') 'Y|B12|A12|Utilisation'
-    Set-Cells $wb @(, @('Setup Results', $lab, 'Governing ratio'))
+    Assert-Equal (@($res | ForEach-Object { "$($_['Use'])|$($_['Cell'])|$($_['Label cell'])|$($_['Label'])" }) -join ' / ') 'Y|B12|A12|Governing ratio'
+    # a template that has not changed since the workbook was last refreshed is not opened to look again
     $o = Invoke-CfCli refresh -Workbook $wb -NoOpen
     Assert-Equal (& $said $o '*the label it was read with*') 0 ($o -join "`n")
+    # the template as it was: the label is where the row says, and nothing is said
+    Write-Splice 1
+    $o = Invoke-CfCli refresh -Workbook $wb -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o '*the label it was read with*') 0 ($o -join "`n")
+    Assert-Equal (Get-Given) 'also Web t = B7, Web w = B8 / B10' 'the cells given by hand are where they were'
 }
 
 Test 'a label reworded where it stands: the tool cannot tell a move from a new wording, so the entry is set aside with a ?, its values kept, and check stops' {
