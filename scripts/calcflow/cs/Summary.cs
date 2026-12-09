@@ -122,7 +122,14 @@ namespace CalcFlow
                     ss.Calc = calc; ss.Step = s.Step; ss.Template = s.Template;
                     ss.State = st.Get(calc, s.Step);
                     string checks = Path.Combine(results, CalcRunner.SafeName(calc) + "__s" + s.Step.ToString(CultureInfo.InvariantCulture) + ".checks.csv");
-                    if (status == "Gaps" || status == "Blocked") { ss.Status = status; ss.Why = "the plan has " + (status == "Gaps" ? "gaps" : "a blocked template"); }
+                    if (status == "Gaps" || status == "Blocked")
+                    {
+                        ss.Status = status;
+                        // why, in the workbook's words: the plan's error of this calc, or of its template (2026-12-09;
+                        // it read "the plan has a blocked template")
+                        var why = plan.Problems.FirstOrDefault(x => PlanSet.V(x, "Severity") == "Error" && (PlanSet.V(x, "Calc") == calc || PlanSet.V(x, "Calc") == s.Template));
+                        ss.Why = why != null ? Said.PlanParts(PlanSet.V(why, "Calc"), PlanSet.V(why, "Code"), PlanSet.V(why, "Message"))[1] : "the plan has " + (status == "Gaps" ? "gaps" : "a blocked template");
+                    }
                     else if (ss.State == null) { ss.Status = "Not run"; ss.Why = "never run"; }
                     else if (ss.State.Result == "FAILED") { ss.Status = "Failed"; ss.Why = ss.State.Message; }
                     else if (!string.Equals(ss.State.InputHash, plan.InputHash(lib, calc, s.Step, s.Template), StringComparison.OrdinalIgnoreCase)) { ss.Status = "Not run"; ss.Why = "its inputs changed since it ran (" + ss.State.LastRun + ")"; }

@@ -85,6 +85,27 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **A connection taken off its beam end** leaves the summary, and its filled-in copy goes to `No longer used` ("What run does" in [[vault/calcflow/calcflow-calc-stage|calcflow-calc-stage]]).
 > - **Not built, on the engineer's word:** a stamp inside each filled-in copy.
 
+> [!info]- Wrong or missing inputs, caught before a calc runs on them (2026-12-09)
+> From the test users' review; the engineer's choice on the Source is in [[vault/decisions/2026-12-09-calcflow-review-rounds|2026-12-09-calcflow-review-rounds]].
+> - **A Source with a `?` after it is the tool's reading of the column's label,** written when the column is new on a template's tab:
+>
+>   | The label says | The Source cell | What to do |
+>   |---|---|---|
+>   | axial | `Fx ?` | choose `Fx` to confirm, or `Typed here` |
+>   | torsion | `Mx ?` | the same |
+>   | section, shape or size, over a rolled shape's name | `Beam section ?` | the same |
+>   | shear | `Fy or Fz ?` | choose the one the template means, or `Typed here` |
+>   | moment, bending | `My or Mz ?` | the same |
+>
+>   - The cell is orange, the look of a cell that is still needed. Check stops the template's calcs on it and names the column.
+>   - A capacity, a strength, a stress, a dimension, a bolt, a weld or a plate gets no reading; nor does a column whose unit is not a force or a moment.
+>   - A label that is the force's own name (`Fx (kip)`) is taken as before, with nothing to confirm.
+>   - A refresh keeps the cell as it is, confirmed or not. A workbook made before this keeps its `Typed here`.
+> - **Text where the template's cell holds a number** (`half inch`, `0,625`) is said by Check with the connection and the column. A blank keeps the template's value and `(blank)` empties the cell, as before.
+> - **A connection with no template** is said once, where it is named.
+> - **One calc that cannot start does not hold up the others.** When the plan finds a calc it cannot make (its template's file gone, a result's cell that moved), Run all runs the ones that are ready, writes the summary with that beam end as Blocked and why, and ends as `DONE IN PART` with the fix. Put right, the next Run all takes only the calc that waited. Check on its own stops and runs nothing.
+>   - A mistake in the workbook itself (Check's own list) still stops every calc: each is listed in the one stop.
+
 > [!info]- The Start tab is a checklist (2026-12-08)
 > Part 4 of the cleanup ([[vault/decisions/2026-12-08-calcflow-cleanup|2026-12-08-calcflow-cleanup]]). The tab had twelve rows of steps with a paragraph each, nine settings, a colour key and a units table, all in view. It now reads as a list of what is done and what is still to do (`EngineerWorkbook.StartSheet`).
 > - **One link,** to the menu: "Run all" in a project, "Refresh the workbook" in a workbook with no model. The cell beside it says that Enter runs it there and what else the menu has.

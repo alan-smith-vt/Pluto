@@ -39,7 +39,7 @@ Each is built, tested and pushed on its own.
 | Round | What | State |
 |---|---|---|
 | 1 | Results that can be checked: the summary in the workbook's words, the forces used, one fixed place linked from Start, what a run dropped | built 2026-12-09 |
-| 2 | Wrong or missing inputs: a Source from the label, text in a number cell caught at Check, the ready calcs run when another is blocked, two open faults | |
+| 2 | Wrong or missing inputs: a Source from the label, text in a number cell caught at Check, the ready calcs run when another is blocked, two open faults | built 2026-12-09 |
 | 3 | The Start tab and the wording: a dash for a step that cannot start, Node I and J shown, "connection" in place of "mark" | |
 | 4 | Setting up the master: `Input fill`, a row and a tab for every template, a Check for the master, results, retiring a template, the set-up taken again | |
 | 5 | Speed: a refresh reads only the templates that changed, fewer rewrites, one process for a Run all, one Excel for a run | |
@@ -55,12 +55,30 @@ Each is built, tested and pushed on its own.
 > - **A calc the workbook no longer has** (`CalcRunner.Retire`, called by `run`): out of the record of runs, its filled-in copies moved to `FilledInCalcs\<rev>\No longer used`, and said by beam and end.
 > - How each runs: "The design summary" and "What run does" in [[vault/calcflow/calcflow-calc-stage|calcflow-calc-stage]]; "The results in one place" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]].
 
+> [!info]- What was built: round 2
+> - **A Source read from the label, to confirm** (`ProjectBook.LabelGuess`, used where a column is new on a template's tab):
+>   - axial is offered `Fx ?`, torsion `Mx ?`, a label that says section, shape or size over a value that reads as a rolled shape `Beam section ?`;
+>   - a shear gets `Fy or Fz ?` and a moment `My or Mz ?`: nothing is offered, and the cell waits;
+>   - a label that names a capacity, a strength, a stress, an area, a dimension, a bolt, a weld or a plate is no demand of the model and gets nothing; so does one whose unit is not a force or a moment.
+>   - The cell looks like one that is still needed, and Check stops that template's calcs until it holds a choice of the list: the reading, another, or `Typed here`.
+>   - Torsion was not in the engineer's answer; it was added as a label that cannot be read two ways.
+> - **Text where the template holds a number** is said by Check, with the connection and the column (`Expand`, from the kind the template's cell has). It was found at the run only, as `#VALUE!` with no input named.
+>   - `0,625` as text was calculated as 625: the program that calculates reads the comma as a thousands mark. Check now stops on it, so it does not reach a calc.
+> - **The calcs that are ready run when another cannot start** (`Invoke-CfCheck`, `run` in `CalcFlow.ps1`): under Run all and Run calcs the plan's errors no longer stop the others. The step line says how many run all the same, the run ends as `DONE IN PART` with what stands in the way and its fix, and its exit code is 1. Check on its own stops as before.
+>   - A blocked beam end's Why in the summary is the problem in the workbook's words (it read "the plan has a blocked template").
+> - **A connection named with no template** is said once, on `1 Connections`, and no longer again as "not on the 1 Connections tab" where it is used.
+> - How each runs: "Wrong or missing inputs" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]].
+
 > [!info]- Seen while building, not changed
 > - **The dated summary is still what the other tools of the run read** (the plate models' rows, the tests): the latest is a second write of the same sheets.
 > - **A retired calc's copy is moved, not deleted.** Nothing clears `No longer used`; it is the engineer's to empty.
+> - **A workbook made before round 2 keeps its Sources.** A column that says `Typed here` there was written by the tool, not chosen, and cannot be told from one that was: it is not turned back into a reading. The warning for a template that takes no force of the model still covers the worst case.
+> - **A mistake in the workbook itself still stops every calc** (Check's own list: a unit missing, a row missing, text in a number cell). Only the plan's problems, which belong to one calc or one template, let the others run. Each of the first kind is listed in one stop and is quick to put right.
+> - **A column of a template's load table is not checked for text.** The kind of its cells is not kept; only the single cells typed for a connection are.
 > - **The latest summary is not written while it is open in Excel.** The dated one of that run is, under a numbered name if that is open too, and the run says so.
 
 > [!info]- Verification
 > - Strict C# 5 compile of CalcFlow alone and with the lib and arms; the full CalcFlow suite under PowerShell 7 on Linux with LibreOffice as the engine, at each round.
 > - Round 1: `tests/Summary.Tests.ps1` (the columns, the forces tab, the reader's notes, the latest file and its links), `tests/Console.Tests.ps1` (the lines of a run, the folder note, a retired calc, the 20 backups), `tests/TemplateTabs.Tests.ps1` (the Start link).
+> - Round 2: `tests/Inputs.Tests.ps1` (what each label reads as, the Source row of a new workbook, Check on a reading that is not confirmed, text in a number cell, a connection with no template, a run past a calc that cannot start).
 > - **Not run:** Excel (the link from Start, the folded columns, the links from the latest summary), a real console window, Windows PowerShell 5.1.

@@ -280,6 +280,9 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   tab; `Design_Summary.xlsx` beside the workbook is the latest and Start links it, the dated one stays in
   `calcflow\reports`; `calcflow\What is in this folder.txt` says what may be deleted; the newest 20 backups are
   kept; a calc the workbook no longer has leaves the summary and its copy goes to `No longer used`.
+  Round 2 is built: a Source read from a column's label (`Fx ?`, `Fy or Fz ?`) waits to be confirmed and Check
+  stops on it; Check says text typed where the template holds a number; the calcs that are ready run when the
+  plan cannot make another (`DONE IN PART`, exit code 1); a connection with no template is said once.
   **Not seen in Excel.**
 - **The plate models written by the tool (2026-12-07, increment 3):** with `Write models` = Automatic on Start, the
   run writes each model that waits by running its template's own macro on the mark's filled-in copy, in an Excel
