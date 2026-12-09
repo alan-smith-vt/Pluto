@@ -107,7 +107,7 @@ for ($r = 2; $r -lt $out.Rows.Count; $r++) {
         $cells.Add(@('Setup Results', "E$($r + 1)", $(if ($out.Text($r, 8) -eq 'Converged') { 'TRUE' } else { 'FALSE' })))
     }
 }
-$cells.Add(@('2 Beam ends', 'H4', 'WELD-A')); $cells.Add(@('2 Beam ends', 'I4', 'WELD-B')); $cells.Add(@('2 Beam ends', 'H3', 'BP-A')); $cells.Add(@('2 Beam ends', 'J4', 'check the weld access'))
+$cells.Add(@('2 Beam ends', 'H4', 'WELD-A')); $cells.Add(@('2 Beam ends', 'I4', 'WELD-B')); $cells.Add(@('2 Beam ends', 'H3', 'BP-A')); $cells.Add(@('2 Beam ends', 'N4', 'check the weld access'))
 $trow = @(2..40 | Where-Object { $b.Sheet('Setup Templates').Text($_, 0) -eq $weld })[0] + 1
 $cells.Add(@('Setup Templates', ((Get-Col $b 'Setup Templates' 'Basis' 2) + $trow), 'LRFD'))
 $lrow = @(2..40 | Where-Object { $b.Sheet('3 Load cases').Text($_, 0) -eq '3' })[0] + 1

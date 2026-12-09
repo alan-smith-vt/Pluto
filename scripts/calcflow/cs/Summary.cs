@@ -392,7 +392,8 @@ namespace CalcFlow
                 d["Why"] = c.Why; d["Records"] = RecordsText(recs); d["Engine"] = c.Engine; d["Rev"] = c.Rev; d["Last Run"] = c.LastRun;
                 rows.Add(d);
             }
-            string note = string.Format(CultureInfo.InvariantCulture, "{0} beam ends with a connection: {1} OK, {2} over the limit ({3}), {4} invalid, {5} failed, {6} not run, {7} with gaps or blocked, {8} excluded. Model {9}; plan {10}",
+            // (a row is a connection at a beam end: an end with two connections has two rows, and counts twice)
+            string note = string.Format(CultureInfo.InvariantCulture, "{0} connections at beam ends: {1} OK, {2} over the limit ({3}), {4} invalid, {5} failed, {6} not run, {7} with gaps or blocked, {8} excluded. Model {9}; plan {10}",
                 r.Connections.Count, r.Count("OK"), r.Count("Over limit"), lim, r.Count("Invalid"), r.Count("Failed"), r.Count("Not run"), r.Count("Gaps") + r.Count("Blocked"), r.Count("Excluded"), r.Rev, planFolder);
             XOutSheet s = WorkbookTables.Sheet("Connections", "tblSummaryConnections", cols.ToArray(), rows, note, Kind);
             WorkbookTables.Numbers(s, cols.IndexOf("Beam"), "0");
@@ -409,14 +410,14 @@ namespace CalcFlow
             sheets.Add(s);
 
             // Joints
-            var jcols = new[] { "Node", "Beam ends", "Worst Status", "Max DCR", "Governing Connection", "At", "OK", "Over limit", "Invalid", "Failed", "Not run", "Gaps", "Excluded" };
+            var jcols = new[] { "Node", "Connections", "Worst Status", "Max DCR", "Governing Connection", "At", "OK", "Over limit", "Invalid", "Failed", "Not run", "Gaps", "Excluded" };
             var jrows = new List<Dictionary<string, string>>();
             foreach (var g in r.Connections.GroupBy(c => c.Conn.Node).OrderBy(g => g.Key))
             {
                 var d = Row();
                 var worst = g.OrderBy(c => Array.IndexOf(Worry, c.Status)).ThenByDescending(c => double.IsNaN(c.Max) ? -1 : c.Max).First();
                 var top = g.Where(c => !double.IsNaN(c.Max)).OrderByDescending(c => c.Max).FirstOrDefault();
-                d["Node"] = Int(g.Key); d["Beam ends"] = Int(g.Count()); d["Worst Status"] = worst.Status;
+                d["Node"] = Int(g.Key); d["Connections"] = Int(g.Count()); d["Worst Status"] = worst.Status;
                 d["Max DCR"] = top == null ? "" : Csv.Num(top.Max); d["Governing Connection"] = top == null ? "" : top.Conn.Type; d["At"] = top == null ? "" : EndWords(top.Conn);
                 d["OK"] = Int(g.Count(c => c.Status == "OK")); d["Over limit"] = Int(g.Count(c => c.Status == "Over limit")); d["Invalid"] = Int(g.Count(c => c.Status == "Invalid"));
                 d["Failed"] = Int(g.Count(c => c.Status == "Failed")); d["Not run"] = Int(g.Count(c => c.Status == "Not run"));
@@ -425,7 +426,7 @@ namespace CalcFlow
             }
             XOutSheet js = WorkbookTables.Sheet("Joints", "tblSummaryJoints", jcols, jrows, "the worst connection at each node of the model (over the limit, then invalid, failed, gaps, not run, OK)",
                 c => c == "Node" ? ColumnKind.Key : c == "Governing Connection" || c == "At" ? ColumnKind.Reference : ColumnKind.Tool);
-            foreach (string n in new[] { "Node", "Beam ends", "OK", "Over limit", "Invalid", "Failed", "Not run", "Gaps", "Excluded" }) WorkbookTables.Numbers(js, Array.IndexOf(jcols, n), "0");
+            foreach (string n in new[] { "Node", "Connections", "OK", "Over limit", "Invalid", "Failed", "Not run", "Gaps", "Excluded" }) WorkbookTables.Numbers(js, Array.IndexOf(jcols, n), "0");
             WorkbookTables.Numbers(js, Array.IndexOf(jcols, "Max DCR"), "0.000");
             DcrColours(js, Array.IndexOf(jcols, "Max DCR"), jrows.Count, r.Limit);
             Statuses(js, Array.IndexOf(jcols, "Worst Status"), jrows.Count);
@@ -639,7 +640,7 @@ namespace CalcFlow
 
             // connections
             const string con = "Connections";
-            add(con, con, "Beam ends with a connection", Int(r.Connections.Count), "", null);
+            add(con, con, "Connections at beam ends", Int(r.Connections.Count), "", null);
             add(con, con, "OK", Int(r.Count("OK")), "", when(r.Count("OK"), Palette.Good));
             add(con, con, "Over limit", Int(r.Count("Over limit")), "a DCR above " + Csv.Num(r.Limit), when(r.Count("Over limit"), Palette.Bad));
             add(con, con, "Invalid", Int(r.Count("Invalid")), "", when(r.Count("Invalid"), Palette.Bad));

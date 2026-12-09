@@ -433,7 +433,7 @@ namespace CalcFlow
             if (project)
             {
                 stepRow("AND(" + cnt.Beams + ">0," + cnt.Connections + ">0)", "once the model is read and a connection is named", cnt.Ends + ">0", "Choose a connection at each beam end that needs a calc", where(ProjectBook.ModelConfig),
-                    cnt.Ends + "&\" beam end(s) with a connection\"", "0 beam end(s) with a connection");
+                    cnt.Ends + "&\" connection(s) at beam ends\"", "0 connection(s) at beam ends");
                 if (cnt.EmptyEnds.Count > 0)
                     stepRow(cnt.Ends + ">0", "once a beam end has a connection", emptyEnds + "=0", "Fill in what differs from one beam end to the next", new XCell("the tabs named '... ends'", cellB),
                         "IF(" + emptyEnds + "=0,\"nothing empty\"," + emptyEnds + "&\" cell(s) empty\")", "nothing empty");

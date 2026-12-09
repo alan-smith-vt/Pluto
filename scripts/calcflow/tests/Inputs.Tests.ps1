@@ -219,7 +219,7 @@ Test 'Run all then ends as done in part, with what stands in the way and its fix
     Assert-Equal (& $said $o '       blocked  TC-1         beam 2, end I      step 1: A template file is not in the templates folder*') 1 ($o -join "`n")
     Assert-Equal (& $said $o '       ok       BR-1         beam 1, end I      ratio *') 1 ($o -join "`n")
     $c = Get-Closing $o
-    Assert-Equal $c[1] ' DONE IN PART: 1 calc(s) could not start; 1 beam end(s) ok, 1 waiting on a fix'
+    Assert-Equal $c[1] ' DONE IN PART: 1 calc(s) could not start; 1 connection(s) ok, 1 waiting on a fix'
     Assert-Equal (@($c | Where-Object { $_ -match '^  1  |^     Fix: |^ What to do$|^   1\. ' }) -join "`n") (@(
         '  1  Tab Start, Templates folder',
         "     Fix: Put the file back, or correct 'Templates folder' on the Start tab; then run Refresh.",
@@ -229,5 +229,5 @@ Test 'Run all then ends as done in part, with what stands in the way and its fix
     $o = Invoke-CfShown all -Workbook $wb -Engine libreoffice -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-Match (Get-Steps $o)[4] '^  5  Calcs             1 run, 1 up to date   \d+\.\d s$'
-    Assert-Equal (Get-Closing $o)[1] ' DONE   2 beam end(s) ok'
+    Assert-Equal (Get-Closing $o)[1] ' DONE   2 connection(s) ok'
 }

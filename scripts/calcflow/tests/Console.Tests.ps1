@@ -129,7 +129,7 @@ Test 'Run all to the end: the check, the calcs with each beam end, the summary, 
     Assert-Equal $steps[5] '  6  Summary           written  Design_Summary.xlsx'
     Assert-Equal @($o | Where-Object { $_ -eq '       ok       TC-1         beam 1, end I      ratio 0.40' }).Count 1 ($o -join "`n")
     $c = Get-Closing $o
-    Assert-Equal $c[1] ' DONE   1 beam end(s) ok'
+    Assert-Equal $c[1] ' DONE   1 connection(s) ok'
     Assert-Equal $c[3] ' Summary: Design_Summary.xlsx' 'the latest, beside the workbook'
     $proj = Split-Path $wb -Parent
     Assert-True (Test-Path -LiteralPath (Join-Path $proj 'Design_Summary.xlsx')) 'the latest summary is beside the workbook'
@@ -142,7 +142,7 @@ Test 'Run all to the end: the check, the calcs with each beam end, the summary, 
     $o = Invoke-CfShown all -Workbook $wb -Engine libreoffice -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-Equal @(Get-Steps $o)[4] '  5  Calcs             up to date'
-    Assert-Equal (Get-Closing $o)[1] ' DONE   1 beam end(s) ok'
+    Assert-Equal (Get-Closing $o)[1] ' DONE   1 connection(s) ok'
 }
 
 Test 'with -Detail the working lines are on the screen as well, between the step lines' {
@@ -190,7 +190,7 @@ Test 'a connection taken off its beam end: the run says its calc is no longer in
     Set-Cells $wb @(, @('2 Beam ends', 'H4', 'TC-1'))
     $o = Invoke-CfShown all -Workbook $wb -Engine libreoffice -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
-    Assert-Equal (Get-Closing $o)[1] ' DONE   2 beam end(s) ok'
+    Assert-Equal (Get-Closing $o)[1] ' DONE   2 connection(s) ok'
     $filled = Join-Path $proj 'FilledInCalcs'
     $both = @(Get-ChildItem -LiteralPath $filled -Filter '*.xlsx' | ForEach-Object { $_.Name } | Sort-Object)
     Assert-Equal $both.Count 2 ($both -join ', ')
@@ -202,7 +202,7 @@ Test 'a connection taken off its beam end: the run says its calc is no longer in
     $k = [Array]::IndexOf([string[]]$o, "       - no longer in the workbook, and out of the summary: beam 2, end I ($tie). Their filled-in")
     Assert-True ($k -gt 0) ($o -join "`n")
     Assert-Equal $o[$k + 1] '         copies are in FilledInCalcs\No longer used.'
-    Assert-Equal (Get-Closing $o)[1] ' DONE   1 beam end(s) ok'
+    Assert-Equal (Get-Closing $o)[1] ' DONE   1 connection(s) ok'
     Assert-Equal (@(Get-ChildItem -LiteralPath $filled -Filter '*.xlsx' | ForEach-Object { $_.Name }) -join ', ') (@($both | Where-Object { $_ -ne $second }) -join ', ') 'the folder holds what the summary reports'
     Assert-True (Test-Path -LiteralPath (Join-Path (Join-Path $filled 'No longer used') $second)) 'the copy is kept, apart'
     $state = @([CalcFlow.Csv]::ReadTable((Join-Path $proj 'calcflow/data/calc-state.csv')) | ForEach-Object { $_['Calc'] })
@@ -282,7 +282,7 @@ Test 'copies kept the way before, in a folder of their model: Run all says that 
     Assert-True ($k -gt 0) ($o -join "`n")
     Assert-Equal ($o[$k + 1].Replace('/', '\')) '         models in FilledInCalcs\STD Models. The copies from before are left as they were, in'
     Assert-Equal ($o[$k + 2].Replace('/', '\')) '         FilledInCalcs\frame-demo: delete that folder when you like.'
-    Assert-Equal (Get-Closing $o)[1] ' DONE   1 beam end(s) ok'
+    Assert-Equal (Get-Closing $o)[1] ' DONE   1 connection(s) ok'
     Assert-True (Test-Path -LiteralPath (Join-Path $filled $names[0])) 'the copy is written again, in FilledInCalcs itself'
     Assert-True (Test-Path -LiteralPath (Join-Path $old $names[0])) 'the one from before is left where it was'
     # said once: the next run finds the calc up to date
@@ -323,7 +323,7 @@ Test 'the model under a new name: a copy of the model before that cannot be move
     $k = [Array]::IndexOf([string[]]$o, '       - The model has a new name: the 1 filled-in calc(s) of model frame-demo are now in')
     Assert-True ($k -gt 0) ($o -join "`n")
     Assert-Equal ($o[$k + 1].Replace('/', '\')) '         FilledInCalcs\Earlier\frame-demo.'
-    Assert-Equal (Get-Closing $o)[1] ' DONE   1 beam end(s) ok'
+    Assert-Equal (Get-Closing $o)[1] ' DONE   1 connection(s) ok'
     Assert-True (Test-Path -LiteralPath (Join-Path $filled "Earlier/frame-demo/$name")) 'the copy of the model before'
     Assert-True (Test-Path -LiteralPath (Join-Path $filled $name)) 'the copy of the model in use'
     Assert-Equal @(Get-ChildItem -LiteralPath (Join-Path $filled 'Earlier/frame-demo/No longer used') -Filter '*.xlsx').Count 1 'the copy taken out during the model before goes with it'

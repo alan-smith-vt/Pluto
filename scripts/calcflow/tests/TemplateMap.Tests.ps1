@@ -287,6 +287,73 @@ Test 'check: each row of a table the tool writes carries its beam end''s own val
     Assert-Equal "$(& $cell 'PL-1' 1 'A3') $(& $cell 'PL-1' 1 'B3')" '3 32.224'
 }
 
+Test 'a beam end with more than one connection: each template''s tab of beam ends has a row for each of its connections at the end, what was typed stays with its row, and each connection is planned with its own values' {
+    $p5 = Join-Path $dir 'proj-two-at-end'
+    Copy-Item -LiteralPath $proj -Destination $p5 -Recurse
+    $w5 = Join-Path $p5 'CalcFlow.xlsx'
+    # beam 2, end I has the clip CL-1: the brace BR-1 as well, a second template at that end ("Connection I (2)", column
+    # J). Beam 5, end J has CL-1: a second clip CL-2 as well, the same template twice ("Connection J (2)", column K)
+    Set-Cells $w5 @(@('1 Connections', 'A6', 'CL-2'), @('1 Connections', 'B6', 'T002 Clip-Batch'), @('T002 Clip-Batch', 'A7', 'CL-2'),
+        @('2 Beam ends', 'J4', 'BR-1'), @('2 Beam ends', 'K7', 'CL-2'))
+    $o = Invoke-CfCli check -Workbook $w5
+    Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
+    Assert-Match ($o -join "`n") '\[fix  \] T002 Clip-Batch ends: beam 5, end J calls CL-2 and has no row on this tab: run Refresh, then fill its row in'
+    Assert-Match ($o -join "`n") '\[fix  \] T001 Brace-Batch ends: beam 2, end I calls BR-1 and has no row on this tab: run Refresh, then fill its row in'
+    $o = Invoke-CfCli refresh -Workbook $w5 -NoWait -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $b = [CalcFlow.Xlsx]::Read($w5)
+    Assert-Equal "$($b.Sheet('2 Beam ends').Text(3, 9))|$($b.Sheet('2 Beam ends').Text(6, 10))" 'BR-1|CL-2' 'the second connections are kept where they were typed'
+    # a row for each connection of the template at an end; the rows that were there keep what was typed
+    Assert-Equal (@($b.TableRows('tblEnds2') | ForEach-Object { "$($_['Beam'])$($_['End'])=$($_['Connection']):$($_['Stiffened?'])" }) -join ' ') '2I=CL-1:Yes 5J=CL-1:No 5J=CL-2:'
+    Assert-Equal (@($b.TableRows('tblEnds1') | ForEach-Object { "$($_['Beam'])$($_['End'])=$($_['Connection']):$($_['Shape'])" }) -join ' ') '2I=BR-1: 4I=BR-1:HSS4X4X1/4'
+    Set-Cells $w5 @(@('T002 Clip-Batch ends', 'E5', 'Yes'),
+        @('T001 Brace-Batch ends', 'E3', 'HSS3X3X1/4'), @('T001 Brace-Batch ends', 'F3', 'A500'), @('T001 Brace-Batch ends', 'G3', 'Yes'), @('T001 Brace-Batch ends', 'H3', 48))
+    $o = Invoke-CfCli check -Workbook $w5
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like 'check *4 of 4 connection calcs are ready: 0 error(s)*' }).Count -eq 1) ($o -join "`n")
+    # the calcs: a connection of a table template is one calc with a row a beam end; the second connection at an end
+    # has an id of its own, the beam end's with its place
+    $calcs = @{}
+    foreach ($c in [CalcFlow.Csv]::ReadTable((Join-Path $p5 'calcflow/plan/calcs.csv'))) { $calcs[$c['Calc']] = (@($c['Connections'] -split ' ' | Sort-Object) -join ' ') }
+    Assert-Equal "$($calcs['CL-1']) | $($calcs['CL-2']) | $($calcs['BR-1'])" 'J2-M2A J5-M5B | J5-M5B.2 | J1-M4A J2-M2A.2'
+    $cases = @([CalcFlow.Csv]::ReadTable((Join-Path $p5 'calcflow/plan/cases.csv')))
+    $cell = { param($calc, $row, $at) @($cases | Where-Object { $_['Calc'] -eq $calc -and $_['Row'] -eq "$row" -and $_['Cell'] -eq $at })[0]['Value'] }
+    # the second clip at beam 5: its own row of the tab of beam ends, not the first clip's
+    Assert-Equal "$(& $cell 'CL-2' 1 'A9') $(& $cell 'CL-2' 1 'B9') $(& $cell 'CL-2' 1 'C9') | $(& $cell 'CL-1' 4 'A9') $(& $cell 'CL-1' 4 'B9') $(& $cell 'CL-1' 4 'C9')" 'Yes 5 5 | No 5 5'
+    # the brace: a row a beam end, each with what was typed for that beam end
+    $br = @($cases | Where-Object { $_['Calc'] -eq 'BR-1' -and $_['Cell'] -like 'A*' } | Sort-Object { [int]$_['Row'] } | ForEach-Object { "$($_['Connection'])=$($_['Value'])" })
+    Assert-Equal ($br -join ' ') 'J1-M4A=HSS4X4X1/4 J2-M2A.2=HSS3X3X1/4'
+    # a refresh keeps each row with its connection
+    $o = Invoke-CfCli refresh -Workbook $w5 -NoWait -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $b = [CalcFlow.Xlsx]::Read($w5)
+    Assert-Equal (@($b.TableRows('tblEnds2') | ForEach-Object { "$($_['Beam'])$($_['End'])=$($_['Connection']):$($_['Stiffened?'])" }) -join ' ') '2I=CL-1:Yes 5J=CL-1:No 5J=CL-2:Yes'
+    Assert-Equal (@($b.TableRows('tblEnds1') | ForEach-Object { "$($_['Beam'])$($_['End'])=$($_['Connection']):$($_['Shape'])" }) -join ' ') '2I=BR-1:HSS3X3X1/4 4I=BR-1:HSS4X4X1/4'
+    Assert-Equal ([CalcFlow.XlsxCheck]::Tables($w5) + [CalcFlow.XlsxCheck]::Validations($w5)).Count 0
+}
+
+Test 'Loads = Largest and smallest of each force: a table gets two rows a beam end, the maxima and the minima, said as MAX and MIN' {
+    $p6 = Join-Path $dir 'proj-two-rows'
+    Copy-Item -LiteralPath $proj -Destination $p6 -Recurse
+    $w6 = Join-Path $p6 'CalcFlow.xlsx'
+    Set-Cells $w6 @(, @('Setup Templates', "$loadsCol$braceRow", 'Largest and smallest of each force'))
+    $o = Invoke-CfCli check -Workbook $w6
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $d = @([CalcFlow.Csv]::ReadTable((Join-Path $p6 'calcflow/plan/demands.csv')) | Where-Object { $_['Calc'] -eq 'BR-1' })
+    Assert-Equal (@($d | ForEach-Object { "$($_['Row']) $($_['LC']) $($_['Mode'])" }) -join ' | ') '1 MAX minmax_envelope | 2 MIN minmax_envelope'
+    foreach ($f in 'Fx (kip)', 'Fy (kip)', 'Fz (kip)', 'Mx (kip-in)', 'My (kip-in)', 'Mz (kip-in)') { Assert-True ([double]$d[0][$f] -ge [double]$d[1][$f]) "$f`: the first row holds the largest, the second the smallest" }
+    Assert-Match $d[0]['Note'] '^the largest of each force, not concurrent: '
+    # the one-row rule on the same project, for comparison: its value of each force is one of the two
+    $one = @([CalcFlow.Csv]::ReadTable((Join-Path $proj 'calcflow/plan/demands.csv')) | Where-Object { $_['Calc'] -eq 'BR-1' })
+    Assert-Equal "$($one.Count) $($one[0]['LC'])" '1 ENV'
+    foreach ($f in 'Fx (kip)', 'Mz (kip-in)') { Assert-True (@([double]$d[0][$f], [double]$d[1][$f]) -contains [double]$one[0][$f]) "$f of the one row is the maximum or the minimum" }
+    # a name that is no rule is still said
+    Set-Cells $w6 @(, @('Setup Templates', "$loadsCol$braceRow", 'Biggest'))
+    $o = Invoke-CfCli check -Workbook $w6
+    Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
+    Assert-Match ($o -join "`n") "Loads is Envelope, All cases, Largest of each force or Largest and smallest of each force \(got 'Biggest'\)"
+}
+
 Test 'what fills a column of the template''s table is said on its tab: check reads the Source and Unit rows there, and Refresh repeats them on Setup Templates' {
     $p2 = Join-Path $dir 'proj-source'
     Copy-Item -LiteralPath $proj -Destination $p2 -Recurse
@@ -536,7 +603,7 @@ Test 'the colours of what is still needed: no rule fires in a finished project, 
         '1 Connections!A3:A2000 AND($A3<>"",$B3<>"",IFERROR(COUNTIF(INDIRECT("''"&$B3&"''!$A$6:$A$2000"),$A3),1)=0)',
         '1 Connections!A3:A2000 AND($A3<>"",COUNTIF($A$3:$A$2000,$A3)>1)',
         '3 Load cases!D3:D2000 AND($A3<>"",COUNTIF($D$3:$D$2000,"Y*")=0)',
-        '2 Beam ends!H3:I2000 AND(H3<>"",COUNTIF(INDIRECT("''1 Connections''!$A$3:$A$2000"),H3)=0)',
+        '2 Beam ends!H3:M2000 AND(H3<>"",COUNTIF(INDIRECT("''1 Connections''!$A$3:$A$2000"),H3)=0)',
         'Setup Results!B3:B2000 AND($A3<>"",COUNTIFS($A$3:$A$2000,$A3,$B$3:$B$2000,"Y*")=0,COUNTIF(INDIRECT("''1 Connections''!$B$3:$B$2000"),$A3)>0)',
         'T003 Plate!L6:O2000 AND($A6<>"",L$2<>"Typed here")',
         'Setup Templates!M3:M2000 AND($K3<>"",M3="")') | Sort-Object) -join "`n")

@@ -234,7 +234,7 @@ Test 'the second run, with a connection chosen, brings its template''s tab up, d
     Assert-Equal (& $said $o 'all      the workbook: Refresh (1 thing(s) changed since it was set up)') 1 ($o -join "`n")
     Assert-Equal (& $said $o '*tab T001 Tie-Check is hidden, and connection TC-1 is chosen at a beam end') 1 ($o -join "`n")
     Assert-True (-not [CalcFlow.Xlsx]::Read($wb).Sheet('T001 Tie-Check').Hidden) 'the tab is shown'
-    Assert-Equal (& $said $o 'all      the calcs: Check, then Run calcs (1 beam end(s) have a connection)') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'all      the calcs: Check, then Run calcs (1 connection(s) at beam ends)') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'run      1 calc steps: 1 OK,*') 1 ($o -join "`n")
     Assert-Equal (& $said $o 'all      done:*') 1 ($o -join "`n")
     Assert-Equal (& $runs) 1 'STAAD did not run again'

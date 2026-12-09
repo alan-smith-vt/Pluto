@@ -141,6 +141,34 @@ Test 'other demand modes: per_combo takes every case in scope, abs_envelope one 
     Assert-Match $env[0].Note 'not concurrent'
 }
 
+Test 'minmax_envelope: two rows a beam end, the largest of each force and the smallest of each, each with its sign and the load case it came from; the plan writes them as MAX and MIN' {
+    $all = Invoke-Plan (New-LibraryVariant 'every-case' @{ 'steps.csv' = @('BC-WELD,1,WG-I,concurrent_envelope', 'BC-WELD,1,WG-I,per_combo') }) $reg
+    $two = Invoke-Plan (New-LibraryVariant 'two-rows' @{ 'steps.csv' = @('BC-WELD,1,WG-I,concurrent_envelope', 'BC-WELD,1,WG-I,minmax_envelope') }) $reg
+    Assert-Equal $two.ErrorCount 0
+    foreach ($calc in 'J2-M2A', 'J3-M2B') {
+        $cases = @($all.Demands | Where-Object { $_.Calc -eq $calc })
+        Assert-True ($cases.Count -ge 3) "$calc has several load cases to choose from"
+        $d = @($two.Demands | Where-Object { $_.Calc -eq $calc })
+        Assert-Equal (($d | ForEach-Object { "$($_.Row):$($_.LC)" }) -join ' ') '1:-1 2:-2' "$calc"
+        foreach ($i in 0..5) {
+            $vals = @($cases | ForEach-Object { $_.F[$i] })
+            Assert-Near $d[0].F[$i] (($vals | Measure-Object -Maximum).Maximum) 1e-12 "${calc}: the largest of force $i"
+            Assert-Near $d[1].F[$i] (($vals | Measure-Object -Minimum).Minimum) 1e-12 "${calc}: the smallest of force $i"
+            Assert-True ($d[0].F[$i] -ge $d[1].F[$i])
+        }
+        Assert-Match $d[0].Note '^the largest of each force, not concurrent: Fx from LC \d+; Fy from LC \d+; '
+        Assert-Match $d[1].Note '^the smallest of each force, not concurrent: Fx from LC \d+; '
+    }
+    # the two rows are not one: at least one force is larger in the first than in the second
+    $d = @($two.Demands | Where-Object { $_.Calc -eq 'J2-M2A' })
+    Assert-True (@(0..5 | Where-Object { $d[0].F[$_] -gt $d[1].F[$_] }).Count -ge 1) 'the load cases differ at this beam end'
+    $out = Join-Path $dir 'two-rows-plan'
+    [void]$two.Write($out)
+    $rows = @([CalcFlow.Csv]::ReadTable((Join-Path $out 'demands.csv')) | Where-Object { $_['Calc'] -eq 'J2-M2A' })
+    Assert-Equal (($rows | ForEach-Object { "$($_['Row']) $($_['LC']) $($_['Mode'])" }) -join ' | ') '1 MAX minmax_envelope | 2 MIN minmax_envelope'
+    Assert-Equal ([CalcFlow.Planner]::CaseText(0) + ' ' + [CalcFlow.Planner]::CaseText(-1) + ' ' + [CalcFlow.Planner]::CaseText(-2) + ' ' + [CalcFlow.Planner]::CaseText(101)) 'ENV MAX MIN 101'
+}
+
 Test 'gaps are named: an unknown type, a missing parameter, a missing slot, a template moved, an unpinned revision, new connections' {
     $r = Invoke-Plan $example (New-Register 'gaps' $assign {
             param($conns, $ov, $combos)

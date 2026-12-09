@@ -712,7 +712,7 @@ function Invoke-CfRunVerb {
         Write-CfSub $line.TrimEnd() $word.PadRight(8) $col -Raw
         $shown++
     }
-    if ($withCalc.Count -gt $shown) { Write-CfSub ("and {0} more beam end(s), in the summary" -f ($withCalc.Count - $shown)) }
+    if ($withCalc.Count -gt $shown) { Write-CfSub ("and {0} more connection(s), in the summary" -f ($withCalc.Count - $shown)) }
     if ($sum.Models.Count -gt 0) {
         $wait = @($sum.Models | Where-Object { $_.Waiting }).Count
         $mk = 'ok'; if ($wait -gt 0) { $mk = 'wait' }
@@ -723,7 +723,8 @@ function Invoke-CfRunVerb {
     # (for Run all: whether a calc ran, and where the summary to open is)
     $script:CfExtra = @{ ran = 0; summary = "$($script:CfSummaryLatest)" }
     if ($due.Count -gt 0) { $script:CfExtra.ran = $s.Jobs }
-    $parts = @(('{0} beam end(s) ok' -f $sum.Count('OK')))
+    # (a row is a connection at a beam end: an end with a weld and an anchorage check counts twice; 2026-12-09)
+    $parts = @(('{0} connection(s) ok' -f $sum.Count('OK')))
     foreach ($st in 'Over limit', 'Invalid', 'Failed', 'Not run') {
         $n = $sum.Count($st)
         if ($n -gt 0) { $words = @{ 'Over limit' = 'over the limit'; 'Invalid' = 'invalid'; 'Failed' = 'failed'; 'Not run' = 'not run' }; $parts += ('{0} {1}' -f $n, $words[$st]) }

@@ -65,7 +65,7 @@ Test 'joints: the worst connection at each, and the counts' {
     $rows = @{}
     for ($r = 2; $r -lt $j.Rows.Count; $r++) { $cells = @($j.Rows[$r] | ForEach-Object { if ($_ -is [CalcFlow.XCell]) { "$($_.Value)" } else { "$_" } }); $rows[$cells[0]] = $cells }
     # Node, Beam ends, Worst Status, Max DCR, Governing Connection, At, OK, Over limit, Invalid, Failed, Not run, Gaps, Excluded
-    Assert-Equal (@($j.Rows[1] | ForEach-Object { $_.Value })[0, 1, 4, 5] -join '|') 'Node|Beam ends|Governing Connection|At'
+    Assert-Equal (@($j.Rows[1] | ForEach-Object { $_.Value })[0, 1, 4, 5] -join '|') 'Node|Connections|Governing Connection|At'
     Assert-Equal (($rows['1'])[2, 1, 7, 9] -join ' ') 'Over limit 2 1 1'
     Assert-Match (($rows['1'])[4, 5] -join ' ') '^\S+ beam \d+, end [IJ]$' 'the worst one by the name given to it, and the beam end it is at'
     Assert-Equal ($rows['3'])[2] 'Invalid'
@@ -258,7 +258,7 @@ Test 'Overview: the counts behind the tabs, each line a link to its tab; the lar
     $b = Get-Book
     $rows = @($b.TableRows('tblSummaryOverview'))
     $of = { param($part, $what) @($rows | Where-Object { $_['Part'] -eq $part -and $_['What'] -eq $what })[0] }
-    Assert-Equal (@('Beam ends with a connection', 'OK', 'Over limit', 'Invalid', 'Failed', 'Not run', 'Gaps / Blocked', 'Excluded' | ForEach-Object { (& $of 'Connections' $_)['Value'] }) -join ' ') '7 0 2 1 1 1 1 1'
+    Assert-Equal (@('Connections at beam ends', 'OK', 'Over limit', 'Invalid', 'Failed', 'Not run', 'Gaps / Blocked', 'Excluded' | ForEach-Object { (& $of 'Connections' $_)['Value'] }) -join ' ') '7 0 2 1 1 1 1 1'
     $top = @($sum.Connections | Where-Object { -not [double]::IsNaN($_.Max) } | Sort-Object Max -Descending)[0]
     $dcr = & $of 'Connections' 'Largest DCR'
     Assert-Near ([double]$dcr['Value']) $top.Max 1e-9

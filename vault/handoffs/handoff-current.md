@@ -343,6 +343,14 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   tblSchedule<n> needs a text heading in B5`: the rows `Template Cells` keeps for left-out cells, which have no
   column name, were made columns of the tab where the templates are not read again. Fixed; waiting on the user's
   next Setup.
+- **Up to three connections at a beam end (2026-12-09;
+  [[vault/decisions/2026-12-09-calcflow-end-connections|2026-12-09-calcflow-end-connections]]).** `2 Beam ends`
+  has `Connection I (2)`, `J (2)`, `I (3)`, `J (3)` behind a `+`. Each connection at an end is a calc with an id of
+  its own (the first cell's is the beam end's as before, the others add their place: `J4-M3B.2`), its own copy and
+  its own summary row; the totals count connections. A template's tab of beam ends has a row for each of its
+  connections at an end. **Not seen in Excel.**
+- **A two-row load rule (2026-12-09):** `Largest and smallest of each force` on `Setup Templates` gives the maxima
+  and the minima of the six forces as two rows a beam end (`MAX`, `MIN`), not concurrent.
 - **Seen by the user and good (2026-12-07):** Run all, the design summary after Run calcs on a real project, and a
   real plate model through Run STAAD (centre von Mises, `Stress check` = agrees).
 - **Waiting on the user:** `Setup.cmd` again on their model (the next refusals, if any; then the dated copy and
