@@ -263,6 +263,16 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   it does not carry (cells typed beside a table, a tab that is not the tool's), and Run all stops on it. A calc
   that stays invalid is said by every run. **Not seen in Excel.** A result's cell that moved is caught by Check as
   before, not followed.
+- **What a run shows (2026-12-09, the sixth part of the cleanup).** Run all, Setup, Refresh and Check print a
+  title, one line a step and one closing block: `DONE` with the beam ends by status, `WAITING FOR YOU` with what
+  to do, or `STOPPED` with each problem as where, what and fix (`cs/Said.cs`). The working lines are in
+  `calcflow\logs`, and on the screen with `-Detail`; the tests show them (`CALCFLOW_DETAIL`). **Not seen in a
+  real console window.**
+- **Fewer runs, and a start that does not compile (2026-12-09).** A refresh writes a row for each connection that
+  has none; Run all waits once for those rows and lists with them what Check would stop on; Check warns when a
+  template in use takes no force of the model. The engine is compiled once and kept in
+  `<LocalApplicationData>\CalcFlow\engine` (`CALCFLOW_NO_CACHE` = 1 turns it off); on Windows PowerShell the Pluto
+  lib too. **That Windows PowerShell 5.1 path has never run.**
 - **The plate models written by the tool (2026-12-07, increment 3):** with `Write models` = Automatic on Start, the
   run writes each model that waits by running its template's own macro on the mark's filled-in copy, in an Excel
   of its own with macros on for it only, and answers the macro's Save As window and its one-button message
@@ -281,10 +291,9 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   failed it now says why at once), and the rest of their try of `Setup.cmd`; a first try of `Write models` = Automatic on one
   base plate mark (send the model's `.macro.log` if it is not written); a look at the viewer or a section cut on a
   plate model, since their parser was extended and now passes over echoed comments.
-- **Next:** the console (part 6 of the cleanup, with the review's points on it); then a refresh that writes each
-  new connection's row, a stop that lists everything Check would, and a warning for a calc that takes nothing from
-  the model; then the engine compiled once. The user's try of the whole workbook in Excel and of `CalcFlow.cmd` in
-  a real window is still open;
+- **Next:** the user's try on their machine: a first start under Windows PowerShell 5.1 with the engine kept, the
+  console in a real window, the whole workbook in Excel, a summary's link to a filled-in copy. The rest of the
+  review's suggestions are not taken ([[vault/audits/calcflow-test-user-review|calcflow-test-user-review]]);
   what the second Setup on the user's model shows; what the first try of `Write models` shows. On hold at the user's word: a way to link a related calc
   sheet by hand. Not planned: section dimensions looked up from the shape.
 

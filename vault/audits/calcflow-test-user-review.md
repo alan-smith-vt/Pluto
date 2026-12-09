@@ -27,7 +27,9 @@ from the model; compiling the engine once. The rest is not decided.
 >   - "(0 note(s) above)" is gone.
 > - **Looked at and left:** a result's cell that moved is still caught by Check and not followed; `0,625` as text was not looked into (Excel shows 625 as it is typed).
 > - **The console, 2026-12-09** ("What a run shows" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]]): a title, a line a step and a closing block, the working lines in a log; each problem as where, what and fix, the plan's in the workbook's words; `DONE` coloured by the result, with the count of beam ends; how many calcs ran and how many were up to date; a refresh that could not read a template file says so in its step line; the names of things that are no longer there are gone.
+> - **Fewer runs and a quicker start, 2026-12-09** ("Fewer runs to a first summary" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]]): a refresh writes each connection's row; Run all waits once for the rows it wrote and lists with them what Check would stop on; Check warns when a template in use takes no force of the model; the engine is compiled once and kept.
 > - **Still open from the faults list:** the second line for a connection with no template ("is not on the 1 Connections tab" for one that is there).
+> - **Not taken:** the rest of the suggestions below (the summary in the workbook's words and in one fixed place, a stamp in each filled-in copy, the master's set-up, one process for a Run all, fewer rewrites of the workbook, the code).
 
 > [!info]- How it was done
 > - Four agents, each with one part of the process: a new engineer's first project; the owner of the template

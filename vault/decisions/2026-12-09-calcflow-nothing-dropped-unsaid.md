@@ -47,6 +47,26 @@ between two ways for each of three faults:
 - **A calc that came out invalid is said by every run** until its inputs change, with exit code 1; it was "up to
   date" at the second run.
 
+## Also taken from the review, the same day
+
+The engineer's third and fourth items, with the builder's choices in them:
+
+- **A refresh writes a row for each connection that has none on its template's tab,** so the name is not typed a
+  second time, and a connection with no row is a reason for Run all to refresh.
+  - Run all then **waits once** for the rows it has just written, as it does for the beam ends it has just
+    listed: a row left as it is runs on the template's own values, and that should be a choice.
+  - **That stop lists what Check would stop on next** (a name that is on no tab, a unit that is missing), so that
+    it is all put right in one go.
+- **Check warns when a template in use takes no force of the model** and has a typed column with a force unit: its
+  calcs run on what is typed, the same for every beam end and load case. A warning, not a stop: a template that is
+  typed by design is the engineer's to judge.
+- **The engine is compiled once and kept,** in a folder of the user's own
+  (`<LocalApplicationData>\CalcFlow\engine`), under a name made from the sources themselves; a start loads it.
+  - Where the folder cannot be used, or the assembly does not load, the sources are compiled as before.
+  - `CALCFLOW_NO_CACHE` = 1 turns it off, `CALCFLOW_CACHE` names another folder.
+  - On Windows PowerShell the Pluto lib is kept the same way, and the frame workbook's runner loads it too.
+    **That path has never run:** it needs Windows PowerShell 5.1, which is not on the build machine.
+
 ## How it runs
 
 - The workbook's side: "What a refresh carries" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]].
@@ -59,3 +79,5 @@ between two ways for each of three faults:
   left them, and nothing to hold them against: the labels kept are the ones read then. Its hand-given cells are
   the engineer's to check once.
 - **Excel.** None of it was run there: the red row, the `?` in a cell, the summary's links.
+- **Windows PowerShell 5.1.** The kept assembly was run under PowerShell 7 only. Under 5.1 the compiler writes
+  the file by the same command with one switch more; if that fails there, the start compiles as it always did.
