@@ -98,7 +98,7 @@ Test 'CalcFlow.ps1 summary writes reports\Design_Summary_<date>.xlsx and exits 1
     Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
     $path = Join-Path (Join-Path $P.Work 'reports') ('Design_Summary_' + (Get-Date -Format 'yyyy-MM-dd') + '.xlsx')
     Assert-True (Test-Path -LiteralPath $path) ($o -join "`n")
-    Assert-True (@($o | Where-Object { $_ -like 'summary *7 member ends -- 0 OK, 2 over the limit, 1 invalid, 1 failed, 1 not run, 1 gaps / blocked, 1 excluded' }).Count -eq 1) ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like 'summary *7 beam ends -- 0 OK, 2 over the limit, 1 invalid, 1 failed, 1 not run, 1 gaps / blocked, 1 excluded' }).Count -eq 1) ($o -join "`n")
     $wb = [CalcFlow.Xlsx]::Read($path)
     Assert-Equal @($wb.TableRows('tblSummaryConnections')).Count 7
     $brace = @([CalcFlow.Csv]::ReadTable((Join-Path $P.Work 'data/results/J1-M4A__s1.checks.csv')) | Where-Object { $_['Connection'] -eq '' })[0]

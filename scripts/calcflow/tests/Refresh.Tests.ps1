@@ -281,7 +281,7 @@ Test "a template's Input cells and Result cells given by hand become its columns
     Assert-Equal (@($outs | ForEach-Object { "$($_['Result']):$($_['Kind']):$($_['Use']):$($_['Cell'])" }) -join ' ') 'Anchor DCR:dcr:Y:E3 N anchors:value:Y:E1 Depth seen:value:Y:E2'
 }
 
-Test 'a table typed in one cell fills its block per mark and empties the rest; (blank) empties a cell' {
+Test 'a table typed in one cell fills its block per connection and empties the rest; (blank) empties a cell' {
     if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
     $b = [CalcFlow.Xlsx]::Read($w5)
     $an = Get-Col $b $ap 'Anchors' 5; $wd = Get-Col $b $ap 'Plate width (in)' 5; $dp = Get-Col $b $ap 'Plate depth (in)' 5

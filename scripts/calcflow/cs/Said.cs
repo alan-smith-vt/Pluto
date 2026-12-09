@@ -68,7 +68,9 @@ namespace CalcFlow
         // a problem of the plan: { where, what, fix }. templatesTab ... : the names of the tabs to send the engineer to
         public static string[] PlanParts(string calc, string code, string message)
         {
-            string m = (message ?? "").Trim(), where = calc != null && calc.Length > 0 ? "Calc " + calc : "The plan", fix = "";
+            // (a beam end's calc is named as the workbook names the beam end: "Beam 3, end J")
+            string words = RegisterSchema.IdWords(calc ?? "");
+            string m = (message ?? "").Trim(), where = calc != null && calc.Length > 0 ? (words != calc ? Cap(words) : "Calc " + calc) : "The plan", fix = "";
             switch ((code ?? "").ToUpperInvariant())
             {
                 case "OUTPUT_NOT_FORMULA":

@@ -75,7 +75,7 @@ Test 'a run: every case calculated from its own written loads, the largest DCR p
     }
 }
 
-Test 'records: the filled-in copy of each governing case beside the work folder, in FilledInCalcs\<rev>, named by its template and mark; its stamp in the work folder; the state names them' {
+Test 'records: the filled-in copy of each governing case beside the work folder, in FilledInCalcs\<rev>, named by its template and connection; its stamp in the work folder; the state names them' {
     $st = [CalcFlow.CalcStateStore]::Load((Join-Path $work 'data/calc-state.csv'))
     foreach ($j in $jobs) {
         $s = $st.Get($j.Calc, $j.Step)
@@ -84,7 +84,7 @@ Test 'records: the filled-in copy of each governing case beside the work folder,
         $rec = Join-Path $work $s.Records
         Assert-True (Test-Path -LiteralPath $rec) "no record $rec"
         Assert-Match $s.Records ("^\.\.[\\/]FilledInCalcs[\\/]R01[\\/]" + [regex]::Escape($j.Template) + "_") $s.Records
-        Assert-True ([IO.Path]::GetFileName($s.Records).Length -lt 80) 'a name of the template and the mark, not of every check'
+        Assert-True ([IO.Path]::GetFileName($s.Records).Length -lt 80) 'a name of the template and the connection, not of every check'
         $json = [IO.File]::ReadAllText((Join-Path $work "records/R01/$($j.Calc)/s$($j.Step).calcflow.json")) | ConvertFrom-Json
         Assert-Equal "$($json.engine) $($json.rev) $($json.inputHash)" "Scripted R01 $($j.InputHash)"
         $top = @(Read-Checks $work $j.Calc $j.Step | Where-Object { $_['Connection'] -eq '' })[0]
@@ -295,7 +295,7 @@ Test 'a filled-in copy whose path Windows would not take is not written: the run
     Assert-Equal "$($s.Ok) $($s.Failed)" '1 0'
     $x = [CalcFlow.CalcStateStore]::Load((Join-Path $wd 'data/calc-state.csv')).Get('J2-M2A', 1)
     Assert-Equal "$($x.Result)|$($x.Records)" 'OK|'
-    Assert-Match $x.Message "^the filled-in copy was not saved: its path has \d+ characters, more than Windows takes \(259\): .*FilledInCalcs.*\. Shorten the template's Short name, the mark or the path of the project folder"
+    Assert-Match $x.Message "^the filled-in copy was not saved: its path has \d+ characters, more than Windows takes \(259\): .*FilledInCalcs.*\. Shorten the template's Short name, the connection's name or the path of the project folder"
     Assert-True (Test-Path -LiteralPath (Join-Path $wd 'data/results/J2-M2A__s1.csv')) 'the results are kept'
     Assert-Equal $r.Due([CalcFlow.CalcJob]::FromPlan($plan, $lib, $P.Templates), $false, [string[]]@('J2-M2A')).Count 0 'and the step is not run again and again'
 }

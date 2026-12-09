@@ -561,7 +561,7 @@ namespace CalcFlow
             if (rec.Length > MaxPath || FilledDir.Length > MaxDir)
             {
                 why = "the filled-in copy was not saved: its path has " + rec.Length.ToString(CultureInfo.InvariantCulture) + " characters, more than Windows takes (" + MaxPath.ToString(CultureInfo.InvariantCulture) + "): " + rec +
-                    ". Shorten the template's Short name, the mark or the path of the project folder, then run it again";
+                    ". Shorten the template's Short name, the connection's name or the path of the project folder, then run it again";
                 return null;
             }
             try

@@ -357,7 +357,7 @@ namespace CalcFlow
 
     public static class TemplateMap
     {
-        public const string PerMark = "Typed per mark", PerEnd = "Typed per beam end", MarkTable = "Typed per mark (a table)";
+        public const string PerMark = "Typed per connection", PerEnd = "Typed per beam end", MarkTable = "Typed per connection (a table)";
         // a cell with the input fill that holds a formula: the template's own value, until the engineer types over it
         public const string Own = "Template's own value";
         // a sheet with more such cells than this has a table of formulas in the input fill: they are counted, not offered

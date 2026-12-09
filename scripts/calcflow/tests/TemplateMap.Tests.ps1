@@ -81,7 +81,7 @@ $cols = { param($b) @($b.Columns | ForEach-Object { "$($_.Cells)=$($_.Heading)[$
 Test 'a batch table under merged headings: one table of rows the tool writes, each column named across the heading rows; a merged cell counts once' {
     $m = [CalcFlow.TemplateMap]::Read($clipPath)
     Assert-Equal (& $say $m) 'Clip!B3:C3 Cell | Clip!B4:C4 Cell | Clip!A9:I18 Table (tool)'
-    Assert-Equal "$($m.Blocks[0].Columns[0].Heading)|$($m.Blocks[0].Columns[0].Example)|$($m.Blocks[0].Columns[0].FilledBy)|$($m.Blocks[0].Columns[0].Notes)" 'Girder|W12X26|Typed per mark|merged cells B3:C3'
+    Assert-Equal "$($m.Blocks[0].Columns[0].Heading)|$($m.Blocks[0].Columns[0].Example)|$($m.Blocks[0].Columns[0].FilledBy)|$($m.Blocks[0].Columns[0].Notes)" 'Girder|W12X26|Typed per connection|merged cells B3:C3'
     $t = $m.Blocks[2]
     Assert-Equal $t.Rows 10
     Assert-Equal (& $cols $t) 'A9:A18=Stiffened?[]>Typed per beam end | B9:B18=Beam #[]>Beam number | C9:C18=Node #[]>Node | D9:D18=FX (kip)[kip]>Fx | E9:E18=FY (kip)[kip]>Fy | F9:F18=FZ (kip)[kip]>Fz | G9:G18=MX (kip-in)[kip-in]>Mx | H9:H18=MY (kip-in)[kip-in]>My | I9:I18=MZ (kip-in)[kip-in]>Mz'
@@ -98,11 +98,11 @@ Test 'one row a member: the table is the tool''s, a pale yellow counts, an axial
     Assert-Equal "$($m.Blocks[0].Columns[5].Notes)|$($m.Blocks[0].Columns[5].Group)" 'Fx is a guess from the word axial|' 'the label of the summary cell above is not its heading'
 }
 
-Test 'a sheet of another layout: a grid typed for the mark, a row of cells under grouped headings, values with their own labels and units, loads on another sheet' {
+Test 'a sheet of another layout: a grid typed for the connection, a row of cells under grouped headings, values with their own labels and units, loads on another sheet' {
     $m = [CalcFlow.TemplateMap]::Read($platePath)
     Assert-Equal (& $say $m) 'Pattern!D4:E9 Table | Pattern!G5:K5 Row of cells | Pattern!H8 Cell | Pattern!H9 Cell | Pattern!H10 Cell | Pattern!H12 Cell | Loads!A3:D8 Table (tool)'
-    Assert-Equal (& $cols $m.Blocks[0]) 'D4:D9=u (in)[in]>Typed per mark (a table) | E4:E9=v (in)[in]>Typed per mark (a table)'
-    Assert-Equal (& $cols $m.Blocks[1]) 'G5=Mark[]>Typed per mark | H5=Joint[]>Node | I5=Face[]>Typed per mark | J5=left (in)[in]>Typed per mark | K5=right (in)[in]>Typed per mark'
+    Assert-Equal (& $cols $m.Blocks[0]) 'D4:D9=u (in)[in]>Typed per connection (a table) | E4:E9=v (in)[in]>Typed per connection (a table)'
+    Assert-Equal (& $cols $m.Blocks[1]) 'G5=Mark[]>Typed per connection | H5=Joint[]>Node | I5=Face[]>Typed per connection | J5=left (in)[in]>Typed per connection | K5=right (in)[in]>Typed per connection'
     Assert-Equal $m.Blocks[1].Columns[3].Group 'Clearances'
     Assert-Equal (@($m.Blocks[2..4] | ForEach-Object { $c = $_.Columns[0]; "$($c.Heading)=$($c.Example) $($c.Unit)" }) -join ' | ') 't=0.75 in | d=0.875 in | Fy=36 ksi'
     Assert-Equal (& $cols $m.Blocks[6]) 'A3:A8=LC[]>Load case | B3:B8=Fx (kip)[kip]>Fx | C3:C8=Fy (kip)[kip]>Fy | D3:D8=Mz (kip-ft)[kip-ft]>Mz'
@@ -155,7 +155,7 @@ Test 'a first answer is only offered where the heading and the value agree: Beam
     $p = Join-Path $dir 'Answers.xlsx'
     [CalcFlow.XlsxWriter]::Write($p, [CalcFlow.XOutSheet[]]@($s), $null)
     $m = [CalcFlow.TemplateMap]::Read($p)
-    Assert-Equal (@($m.Blocks | ForEach-Object { $c = $_.Columns[0]; "$($c.Heading)>$($c.FilledBy)>$($c.Check)" }) -join ' | ') 'Beam>Typed per mark> | Beam #>Beam number>taken from the model by its heading | Node>Node>taken from the model by its heading | Fy (ksi)>Typed per mark> | Fy (kip)>Fy>taken from the model by its heading | >Typed per mark>no heading found: named by its cell'
+    Assert-Equal (@($m.Blocks | ForEach-Object { $c = $_.Columns[0]; "$($c.Heading)>$($c.FilledBy)>$($c.Check)" }) -join ' | ') 'Beam>Typed per connection> | Beam #>Beam number>taken from the model by its heading | Node>Node>taken from the model by its heading | Fy (ksi)>Typed per connection> | Fy (kip)>Fy>taken from the model by its heading | >Typed per connection>no heading found: named by its cell'
     Assert-Equal "$($m.Blocks[0].Columns[0].LabelCell) $($m.Blocks[4].Columns[0].LabelCell)" 'A2 A6' 'the cell each heading was read from'
     # the fills of a real library: the yellows are inputs, black and the blues are not
     Assert-Equal (@('FFF2CC', '000000', 'FFF2C9', 'FFEEB9', '4472C4', 'FFFF00', 'B4C7E7' | ForEach-Object { "$_=$([CalcFlow.TemplateLook]::IsInputColour($_))" }) -join ' ') 'FFF2CC=True 000000=False FFF2C9=True FFEEB9=True 4472C4=False FFFF00=True B4C7E7=False'
@@ -217,7 +217,7 @@ Test 'new on templates with yellow cells: a tab holds the cells typed once, then
     Assert-Equal (& $headsOf $b 'T002 Clip-Batch') 'Girder<Typed here | Post<Typed here | Stiffened?<Typed per beam end | Beam #<Beam number | Node #<Node | FX (kip)<Fx | FY (kip)<Fy | FZ (kip)<Fz | MX (kip-in)<Mx | MY (kip-in)<My | MZ (kip-in)<Mz'
     # a template whose only yellow cells are its table still shows what it takes: the table's headings, each with what fills it
     Assert-Equal (& $headsOf $b 'T001 Brace-Batch') 'Shape<Typed per beam end | Grade<Typed per beam end | Slotted?<Typed per beam end | Span (in)<Typed per beam end | Member #<Beam number | Axial (kip)<Fx'
-    Assert-Match @($b.TableRows('tblHelp') | Where-Object { $_['Tab'] -eq 'T001 Brace-Batch' })[0]['In full'] '^This template is a table of load rows: a mark is ONE copy of it'
+    Assert-Match @($b.TableRows('tblHelp') | Where-Object { $_['Tab'] -eq 'T001 Brace-Batch' })[0]['In full'] '^This template is a table of load rows: a connection is ONE copy of it'
     Assert-Match $b.Sheet('T001 Brace-Batch').Text(0, 0) '^One row per connection that uses this template\. The tool writes a row of the template''s table for each beam end'
     Assert-Equal (& $headsOf $b 'T003 Plate') 'Bolt pattern<Typed here | Mark<Typed here | Joint<Node | Face<Typed here | left (in)<Typed here | right (in)<Typed here | t<Typed here | d<Typed here | Fy<Typed here | Twice t<Template''s own value | LC<Load case | Fx (kip)<Fx | Fy (kip)<Fy | Mz (kip-ft)<Mz'
     # a column of the table has its unit and the template's own first value above its heading, like any other
@@ -245,7 +245,7 @@ Set-Cells $wb @(
     @('Setup Templates', "$loadsCol$braceRow", 'Largest of each force')
 )
 
-Test 'a beam end that calls a mark needs its row of values typed per beam end: check says to refresh, and refresh lists the beam ends' {
+Test 'a beam end that calls a connection needs its row of values typed per beam end: check says to refresh, and refresh lists the beam ends' {
     $o = Invoke-CfCli check -Workbook $wb
     Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
     Assert-Match ($o -join "`n") '\[fix  \] T002 Clip-Batch ends: beam 2, end I calls CL-1 and has no row on this tab: run Refresh, then fill its row in'
@@ -320,8 +320,8 @@ Test 'what fills a column of the template''s table is said on its tab: check rea
     Assert-Match ($o -join "`n") "\[fix  \] T001 Brace-Batch ends: template T001 Brace-Batch now has 'Member #' typed per beam end, and this tab has no column for it yet: run Refresh"
 }
 
-Test 'a column of the template''s table can be typed once per mark: with Source = Typed here, the mark''s value goes on every row of its table' {
-    $p4 = Join-Path $dir 'proj-mark'
+Test 'a column of the template''s table can be typed once per connection: with Source = Typed here, the connection''s value goes on every row of its table' {
+    $p4 = Join-Path $dir 'proj-connection'
     Copy-Item -LiteralPath $proj -Destination $p4 -Recurse
     $w4 = Join-Path $p4 'CalcFlow.xlsx'
     $b = [CalcFlow.Xlsx]::Read($w4)
@@ -388,7 +388,7 @@ Test 'calcs: the ratios of every row come back, each beam end with its own' {
     Assert-Near (& $of $cl 'Bolt ratio' 'J2-M2A') (37.312 / 20) 1e-9
     Assert-True ((& $of $cl 'Shear ratio' 'J5-M5B') -gt (& $of $cl 'Shear ratio' 'J2-M2A')) 'beam 5 has its own rows'
     Assert-Near ([double]@(& $chk 'BR-1')[0]['Max DCR']) (47.488 / 50) 1e-9
-    Assert-Near ([double]@(& $chk 'PL-1')[0]['Max DCR']) (32.224 / (1 * 100)) 1e-9 'the thickness typed for the mark, 1 in place of 0.75'
+    Assert-Near ([double]@(& $chk 'PL-1')[0]['Max DCR']) (32.224 / (1 * 100)) 1e-9 'the thickness typed for the connection, 1 in place of 0.75'
     # the record of the clip: the rows written, the rest of the ten emptied
     $rec = [CalcFlow.TemplateBook]::Open((Join-Path (Join-Path $proj 'calcflow') @($cl)[0]['Record']))
     $s = $rec.Sheet('Clip')
@@ -418,13 +418,13 @@ $oBig = Invoke-CfCli new -Out $projBig -Anl $fixtureAnl -Templates $big
 $bigExit = $LASTEXITCODE
 $wbBig = Join-Path $projBig 'CalcFlow.xlsx'
 
-Test 'a large library: every template is listed, and a tab is made only for the ones a mark uses' {
+Test 'a large library: every template is listed, and a tab is made only for the ones a connection uses' {
     Assert-Equal $bigExit 0 ($oBig -join "`n")
     $b = [CalcFlow.Xlsx]::Read($wbBig)
     Assert-Equal @($b.TableRows('tblConfigTemplates')).Count 23
     Assert-Equal (@($b.Sheets | ForEach-Object { $_.Name }) -join '|') 'Start|1 Connections|2 Beam ends|3 Load cases|Setup Templates|Setup Results|Setup Sign maps|Help|Template Sheets|Template Cells'
-    Assert-Match @($b.TableRows('tblTemplateSheets'))[4]['Says'] '^A calc of its own, with no tab yet: it is made when a mark on 1 Connections uses template T005 T05\.'
-    Assert-True (@($oBig | Where-Object { $_ -like 'sheets *23 sheets in the template workbooks: 0 with a calc tab, 23 whose tab is made when a mark on 1 Connections uses the template*' }).Count -eq 1) ($oBig -join "`n")
+    Assert-Match @($b.TableRows('tblTemplateSheets'))[4]['Says'] '^A calc of its own, with no tab yet: it is made when a connection on 1 Connections uses template T005 T05\.'
+    Assert-True (@($oBig | Where-Object { $_ -like 'sheets *23 sheets in the template workbooks: 0 with a calc tab, 23 whose tab is made when a connection on 1 Connections uses the template*' }).Count -eq 1) ($oBig -join "`n")
     Assert-True (@($oBig | Where-Object { $_ -like 'inputs *23 template workbook(s) read from their coloured cells, 0 with none*' }).Count -eq 1) ($oBig -join "`n")
     # a mark on a template with no tab yet: check says what to do, and Refresh makes the tab
     Set-Cells $wbBig @(@('1 Connections', 'A3', 'M-5'), @('1 Connections', 'B3', 'T005 T05'), @('2 Beam ends', 'H4', 'M-5'))
@@ -450,7 +450,7 @@ Test 'a large library: every template is listed, and a tab is made only for the 
     $b = [CalcFlow.Xlsx]::Read($wbBig)
     Assert-Equal (@($b.Sheets | ForEach-Object { $_.Name }) -join '|') 'Start|1 Connections|2 Beam ends|3 Load cases|Setup Templates|Setup Results|Setup Sign maps|T005 T05|T023 Z-Braces|T023 Z-Braces ends|Help|Template Sheets|Template Cells'
     Assert-Equal (& $headsOf $b 'T023 Z-Braces') 'Shape<Typed per beam end | Grade<Typed per beam end | Slotted?<Typed per beam end | Span (in)<Typed per beam end | Member #<Beam number | Axial (kip)<Fx'
-    Assert-Match @($b.TableRows('tblHelp') | Where-Object { $_['Tab'] -eq 'T023 Z-Braces' })[0]['In full'] '^This template is a table of load rows: a mark is ONE copy of it, and the tool writes a row for each beam end that calls the mark'
+    Assert-Match @($b.TableRows('tblHelp') | Where-Object { $_['Tab'] -eq 'T023 Z-Braces' })[0]['In full'] '^This template is a table of load rows: a connection is ONE copy of it, and the tool writes a row for each beam end that calls the connection'
     Assert-Match @($b.TableRows('tblTemplateSheets') | Where-Object { $_['File'] -eq 'Z Braces.xlsx' })[0]['Says'] 'It is a table of load rows \(from A6, 3 rows\)'
 }
 
@@ -491,7 +491,7 @@ Test 'a sheet on which no input is found any more keeps its tab, and the tab say
 Test 'the colours of what is still needed: no rule fires in a finished project, and each fires for the choice it watches' {
     $nd = Join-Path $dir 'needs'
     New-Item -ItemType Directory -Force -Path $nd | Out-Null
-    $v0 = Join-Path $nd 'done.xlsx'; $v1 = Join-Path $nd 'missing.xlsx'; $v2 = Join-Path $nd 'no-mark.xlsx'; $v3 = Join-Path $nd 'no-template.xlsx'; $v4 = Join-Path $nd 'no-tab.xlsx'
+    $v0 = Join-Path $nd 'done.xlsx'; $v1 = Join-Path $nd 'missing.xlsx'; $v2 = Join-Path $nd 'no-connection.xlsx'; $v3 = Join-Path $nd 'no-template.xlsx'; $v4 = Join-Path $nd 'no-tab.xlsx'
     Copy-Item -LiteralPath $wb -Destination $v0
     $b = [CalcFlow.Xlsx]::Read($wb)
     Assert-Equal ([CalcFlow.XlsxCheck]::FormatRules($wb)).Count 0
@@ -540,7 +540,7 @@ Test 'the colours of what is still needed: no rule fires in a finished project, 
         'Setup Templates!M3:M2000 AND($K3<>"",M3="")') | Sort-Object) -join "`n")
     # (the row of CL-1 on its template's tab turns red with it: CL-1 is no longer a mark of that template)
     $orphan = 'T002 Clip-Batch!A6:A2000 AND($A6<>"",COUNTIFS(INDIRECT("''1 Connections''!$A$3:$A$2000"),$A6,INDIRECT("''1 Connections''!$B$3:$B$2000"),"T002 Clip-Batch")=0)'
-    Assert-Equal ((& $asks 'no-mark.xlsx') -join "`n") ((@(
+    Assert-Equal ((& $asks 'no-connection.xlsx') -join "`n") ((@(
         $orphan,
         '1 Connections!A3:A2000 AND($A3="",$B3<>"")',
         '1 Connections!B3:B2000 AND($B3<>"",COUNTIF(INDIRECT("''Setup Templates''!$A$3:$A$2000"),$B3)=0)',
@@ -713,7 +713,7 @@ Test 'a template is renamed by its Short name: Refresh renames its tab and every
     Assert-Equal (& $tplOf $wbTwin)[0] 'T001 Size 1 can turn=T001/Size 1 can turn/Detail A - Size One.xlsx/Variant Can Turn/A31'
     Assert-True ($b.Sheet('T001 Variant Can Turn') -eq $null) 'the tab has its new name only'
     $s = $b.Sheet('T001 Size 1 can turn')
-    Assert-Equal "$($s.Text(5, 0))|$($s.Text(5, 1))" 'V-1|14' 'the mark and its value are on the renamed tab'
+    Assert-Equal "$($s.Text(5, 0))|$($s.Text(5, 1))" 'V-1|14' 'the connection and its value are on the renamed tab'
     Assert-Equal @($b.TableRows('tblConnectionLib'))[0]['Template'] 'T001 Size 1 can turn'
     Assert-Equal @($b.TableRows('tblConfigOutputs'))[0]['Template'] 'T001 Size 1 can turn'
     $o = Invoke-CfCli check -Workbook $wbTwin
@@ -763,7 +763,7 @@ Test 'a workbook from before templates had IDs: Refresh numbers them, keeps each
     $b = [CalcFlow.Xlsx]::Read($wOld)
     Assert-Equal @($b.TableRows('tblConnectionLib'))[0]['Template'] 'T004 Variant Cannot Turn 2'
     $s = $b.Sheet('T004 Variant Cannot Turn 2')
-    Assert-Equal "$($s.Text(5, 0))|$($s.Text(5, 1))" 'V-2|9' 'the mark and its value are carried to the tab under its new name'
+    Assert-Equal "$($s.Text(5, 0))|$($s.Text(5, 1))" 'V-2|9' 'the connection and its value are carried to the tab under its new name'
     Assert-Equal (@($b.TableRows('tblConfigOutputs') | ForEach-Object { $_['Template'] }) -join '|') 'T001 Variant Can Turn|T002 Variant Cannot Turn|T003 Variant Can Turn 2|T004 Variant Cannot Turn 2'
     $o = Invoke-CfCli check -Workbook $wOld
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
@@ -960,7 +960,7 @@ Test 'a workbook saved while the plate calc was set up on another of its sheets:
     $b = [CalcFlow.Xlsx]::Read($wo)
     Assert-Equal @($b.TableRows('tblConfigTemplates'))[0]['Loads'] 'All cases' 'the rule of a table of forces, not the one saved for the sheet without it'
     $s = $b.Sheet($pt); $th = @(1..20 | Where-Object { $s.Text(4, $_) -eq 'Plate thickness (in)' })[0]
-    Assert-Equal "$($s.Text(5, 0))|$($s.Text(5, $th))" 'BP-9|2' 'the mark and the value typed for it'
+    Assert-Equal "$($s.Text(5, 0))|$($s.Text(5, $th))" 'BP-9|2' 'the connection and the value typed for it'
     Assert-Equal @($b.TableRows('tblConnectionLib'))[0]['Template'] $pt
 }
 
@@ -1004,7 +1004,7 @@ $seenHeads = "Bracket type<Typed here | Leg length (in)<Typed here | Capacity (k
 Test 'a label is not read from a hidden column; a cell with the input fill that holds a formula is offered, left to the template' {
     $m = [CalcFlow.TemplateMap]::Read($bracketPath)
     Assert-Equal (& $say $m) 'Bracket!F3 Cell | Bracket!F4 Cell | Bracket!F7 Cell | Bracket!B10 Cell | Bracket!F5 Cell'
-    Assert-Equal (@($m.Blocks | ForEach-Object { $c = $_.Columns[0]; "$($c.Heading)>$($c.FilledBy)" }) -join ' | ') "Bracket type>Typed per mark | Leg length (in)>Typed per mark | Capacity (kip)>Typed per mark | Fill in the cells shaded like this one>Typed per mark | Depth d1 (in)>Template's own value" 'the text of the hidden column E names nothing'
+    Assert-Equal (@($m.Blocks | ForEach-Object { $c = $_.Columns[0]; "$($c.Heading)>$($c.FilledBy)" }) -join ' | ') "Bracket type>Typed per connection | Leg length (in)>Typed per connection | Capacity (kip)>Typed per connection | Fill in the cells shaded like this one>Typed per connection | Depth d1 (in)>Template's own value" 'the text of the hidden column E names nothing'
     Assert-Equal "$($m.Blocks[4].Columns[0].Formula)|$($m.Blocks[4].Columns[0].Example)|$($m.Blocks[4].Columns[0].Check)" '=F4*2|8|'
     Assert-Match ($m.Notes -join '; ') 'Bracket: of the cells with the input fill that hold a formula, 1 are offered as inputs left to the template \(F5\)'
 }
@@ -1124,7 +1124,7 @@ Test 'a column whose heading is read differently now keeps what was typed: it is
     $b = [CalcFlow.Xlsx]::Read($w)
     $col = Get-Col $b $bt 'Bracket type' 5
     $ci = 0; $ri = 0; [void][CalcFlow.Xlsx]::ParseRef("${col}1", [ref]$ci, [ref]$ri)
-    Assert-Equal "$($b.Sheet($bt).Text(5, $ci))|$($b.Sheet($bt).Text(1, $ci))" "Channel|Template's own value" 'the mark''s value and the Source chosen under the old heading'
+    Assert-Equal "$($b.Sheet($bt).Text(5, $ci))|$($b.Sheet($bt).Text(1, $ci))" "Channel|Template's own value" 'the connection''s value and the Source chosen under the old heading'
     Assert-True (@($o | Where-Object { $_ -like '*no longer an input*' }).Count -eq 0) ($o -join "`n")
 }
 
@@ -1329,7 +1329,7 @@ Test 'the tab of a template has the template''s drop-downs: typed into the valid
     Assert-Equal (& $list $bp 'Coating') '"None,Zinc,Epoxy"'
     Assert-Equal (& $list $bp 'Detail') '' 'no drop-down: its list depends on the hole type'
     $dv = @($tabs[$bp].Validations | Where-Object { $_.PromptTitle -eq 'Detail' -and $_.Sqref -match '^[A-Z]+6:' })[0]
-    Assert-Match $dv.Prompt '^Template cell B6\. Type the mark''s value: in the template its list depends on other cells \(INDIRECT\(\$B\$4\)\), so there is no drop-down here\. As the template stands: D1, D2\.'
+    Assert-Match $dv.Prompt '^Template cell B6\. Type the connection''s value: in the template its list depends on other cells \(INDIRECT\(\$B\$4\)\), so there is no drop-down here\. As the template stands: D1, D2\.'
     Assert-True ($dv.Prompt.Length -le 255) "a note of $($dv.Prompt.Length) characters"
     # the Lists tab: a column a list, under a heading that says who uses it
     $ls = $tabs['Lists']

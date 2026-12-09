@@ -128,6 +128,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **The row a setting is on can move** from one refresh to the next, with the number of steps. Nothing reads a setting by its row.
 > - **Not opened in Excel.** LibreOffice calculates the counts as the tests expect.
 > - Tests: `tests/TemplateTabs.Tests.ps1` (the counts, calculated by LibreOffice, for a project with known gaps; a master's steps).
+> - **A step that cannot start yet shows a dash** (2026-12-09), with what it waits for in Now: "once a connection is named", "once the model is read". `ok` and `to do` are for steps that can be done. The step for the connections' rows says that Run all brings up the template tabs in use.
 
 > [!info]- The engineer's workbook and its launcher
 > **Since 2026-12-08 the one launcher is `CalcFlow.cmd`, a menu (the section above).** What follows is how the launchers were first built.
@@ -243,6 +244,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **One heading colour** (`Palette.OneHeader`, a slate): what a column is for is said by its cells, not by the heading. The four heading colours stay in the tool's other workbooks (the template map, Model_Data.xlsx, the summary), which are not typed in.
 > - **Not opened in Excel.** LibreOffice draws the looks; the written workbooks pass the Open XML check.
 > - Tests: `tests/TemplateTabs.Tests.ps1` (a workbook under the old names), `tests/ProjectBook.Tests.ps1`.
+> - **One word for it: connection** (2026-12-09). The notes beside the cells, the help lines, Check and the console said "mark"; all say "connection" now. `Node I` and `Node J` are shown on `2 Beam ends`. A table column's Source `Connection mark` reads `Connection name`; the old word in a saved workbook is still read.
 
 > [!info]- What a refresh carries, and what it says it does not (2026-12-09)
 > From the test users' review ([[vault/audits/calcflow-test-user-review|calcflow-test-user-review]]); the choices are the engineer's ([[vault/decisions/2026-12-09-calcflow-nothing-dropped-unsaid|2026-12-09-calcflow-nothing-dropped-unsaid]]). A refresh writes the workbook anew around its tables. Three things could go with that and nothing said; none does now.
