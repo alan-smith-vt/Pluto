@@ -223,6 +223,18 @@ var FEAFiles = (function () {
         if (elAuto) elAuto.checked = !!on;
     }
 
+    // What the viewer's address asks for beside the model: &auto=1 opens it with Auto-reload on. A runner that
+    // writes the model's files again on every save of their source opens the viewer so (Build-Frame.ps1 -View),
+    // and the model then follows the source by itself. q: a URLSearchParams. Returns whether it was turned on.
+    function fromQuery(q) {
+        var a = q && typeof q.get === 'function' ? q.get('auto') : null;
+        if (a !== '1' && a !== 'true') return false;
+        if (!canReload()) return false;
+        setAuto(true);
+        say('Auto-reload is on: the model is read again whenever its files change.');
+        return true;
+    }
+
     // files: [{ file: File, handle?: FileSystemFileHandle }]
     async function ingest(files) {
         var bins = files.filter(function (f) { return !isJson(f.file.name); });
@@ -368,6 +380,7 @@ var FEAFiles = (function () {
         syncUI: syncUI,
         reload: reload,
         setAuto: setAuto,
+        fromQuery: fromQuery,
         setUrlSource: setUrlSource,
         canReload: canReload,
         classify: classify,
@@ -376,6 +389,7 @@ var FEAFiles = (function () {
         _sidecarModel: sidecarModel,
         _setSource: setSource,
         _poll: poll,
+        _auto: function () { return !!autoTimer; },
         _source: function () { return source; }
     };
 })();

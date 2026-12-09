@@ -74,9 +74,13 @@
 #                   folder and the model's two files at http://localhost:<a free port>/ (System.Net.HttpListener), the
 #                   default browser opened at index.html?bin=model/<base>.bin&features=model/<base>.features.json.
 #                   It serves until Enter is pressed in its window, then stops; the viewer's Reload and Auto-reload
-#                   work while it serves. Where the listener cannot start (access denied, the port taken) it says so
+#                   work while it serves. With a frame workbook (-In <name>.xlsx) it follows the workbook meanwhile:
+#                   every save writes the viewer's two files again (those two only: no .s2k, .std or workbook), and
+#                   the viewer, opened with Auto-reload on (&auto=1 in its address), reads them again by itself. A
+#                   save that does not build is said in this window; the viewer keeps the model of the last save
+#                   that did. Where the listener cannot start (access denied, the port taken) it says so
 #                   in one line, opens viewer\index.html as a file and the model's folder, and says which two files
-#                   to choose there. Not with -Watch.
+#                   to choose there. Not with -Watch (it follows the workbook itself).
 #                   -NoOpen: nothing is opened (no browser, no folder); the address is said, and served all the same.
 #                   For a test: -ViewSeconds <n> stops serving after n seconds (with no window to press Enter in, 60
 #                   by default) and -ViewPort <n> takes that port, not a free one.
@@ -347,7 +351,7 @@ if ($In) {
     if ($Menu -and $kind -ne "xlsx") { Fail "Build-Frame: -Menu takes -In <frame workbook>.xlsx" }
     if ($Menu -and ($S2k -or $Std -or $Xlsx -or $Json -or $Preview -or $View -or $Watch -or $Open -or $RunStaad -or $Refresh -or $Launchers -or $Merge -or $NewDesign)) { Fail "Build-Frame: -Menu is the workbook's menu, and its choices are the steps: give it -In <frame workbook>.xlsx (and -Out) only" }
     if ($View -and ($Refresh -or $Launchers)) { Fail "Build-Frame: -View shows a model it builds: not with -Refresh or -Launchers" }
-    if ($View -and $Watch) { Fail "Build-Frame: -View is not for -Watch (it serves the viewer until Enter; -Preview -Watch rebuilds its files on every save)" }
+    if ($View -and $Watch) { Fail "Build-Frame: -View is not for -Watch: it follows the workbook itself while it serves the viewer (every save rebuilds the viewer's files). Leave -Watch out." }
     if ($View -and ($ViewSeconds -lt 0 -or $ViewPort -lt 0 -or $ViewPort -gt 65535)) { Fail "Build-Frame: -ViewSeconds is a number of seconds, and -ViewPort a port (1 to 65535)" }
     if ($View) { $Preview = $true }
     if ($Watch -and $kind -ne "xlsx") { Fail "Build-Frame: -Watch follows a frame workbook: -In <name>.xlsx (a CAESAR model seeds once: -In <job> -Xlsx, then watch that workbook)" }
@@ -643,6 +647,38 @@ function Confirm-Std([byte[]]$bytes, [string]$hash) {
 # only: http://localhost:<port>/ gives the repo's viewer\ folder, and /model/<name> the model's two files (no other
 # file of the model's folder). The viewer loads them from its address (index.html?bin=...&features=...) and can
 # read them again (Reload, Auto-reload: a HEAD for each file's time and size).
+# A frame workbook is followed while its viewer is served (2026-12-09): a save of it writes the two files again
+# (Update-View), and the viewer is opened with Auto-reload on, so the model shown follows the workbook.
+
+# the state of the input file that a save changes: its time and size ("" when it is not there)
+function Input-State {
+    $fi = New-Object IO.FileInfo($inPath)
+    if (-not $fi.Exists) { return "" }
+    return ("{0}|{1}" -f $fi.LastWriteTimeUtc.Ticks, $fi.Length)
+}
+
+# The viewer's two files written again from the workbook as it was just saved, while the viewer is served. Only
+# those two: what else this run was asked for (-S2k, -Std, -Xlsx, -Json, STAAD, SAP) was written once, before the
+# viewer opened, and a save does not write it again. A save that does not build leaves the files of the last one
+# that did, and says why here. Sets $script:viewBuilt (whether it built); its lines go to the report, as a build's do
+# (so nothing is returned: what a function returns here would take those lines with it).
+function Update-View {
+    $was = @{ S2k = $S2k; Std = $Std; Xlsx = $Xlsx; Json = $Json; RunStaad = $RunStaad; Open = $Open; Outs = $outs }
+    $script:S2k = $false; $script:Std = $false; $script:Xlsx = $false; $script:Json = $false; $script:RunStaad = $false; $script:Open = $false
+    $script:outs = @($binFile, $scFile)
+    $script:viewUpdate = $true
+    $script:viewBuilt = $false
+    try { Build-Once; $script:viewBuilt = $true }
+    catch {
+        Say "error" (BuildError $_)
+        Say "view" "The viewer keeps the model of the last save that built. Correct the workbook and save it again."
+    }
+    finally {
+        $script:viewUpdate = $false
+        $script:S2k = $was.S2k; $script:Std = $was.Std; $script:Xlsx = $was.Xlsx; $script:Json = $was.Json; $script:RunStaad = $was.RunStaad; $script:Open = $was.Open
+        $script:outs = $was.Outs
+    }
+}
 
 # a port nothing listens on
 function Free-Port {
@@ -737,6 +773,9 @@ function Show-Viewer {
         # the viewer reads its address once (bin=model/<name>), then asks for that: the name is escaped for both
         $modelFiles = @{ ("/model/" + $binName) = $binFile; ("/model/" + $scName) = $scFile }
         $url = "http://localhost:{0}/index.html?bin=model/{1}&features=model/{2}" -f $script:servedPort, [Uri]::EscapeDataString([Uri]::EscapeDataString($binName)), [Uri]::EscapeDataString([Uri]::EscapeDataString($scName))
+        # a frame workbook is followed while this serves: the viewer opens with Auto-reload on
+        $follow = ($kind -eq "xlsx")
+        if ($follow) { $url += "&auto=1" }
         Say "view" ("Pluto's viewer with {0}: {1}" -f $binName, $url)
         if (-not $NoOpen) { try { Start-Process -FilePath $url } catch { Say "view" ("No browser opened ({0}): open the address above yourself." -f (Innermost $_)) "33" } }
         $window = $false
@@ -745,15 +784,31 @@ function Show-Viewer {
         if ($limit -le 0 -and -not $window) { $limit = 60 }
         if ($limit -gt 0) { Say "view" ("This run serves it for {0} s, then stops." -f $limit) }
         else { Say "view" "This window serves it: press Enter here to stop. (The viewer keeps what it shows, and can no longer reload.)" }
+        if ($follow) { Say "view" ("It follows {0}: save the workbook, and the viewer shows the model as saved a few seconds later." -f [IO.Path]::GetFileName($inPath)) }
         # (keys typed before this line are not an answer to it)
         if ($window) { try { while ([Console]::KeyAvailable) { $null = [Console]::ReadKey($true) } } catch { } }
         $clock = [Diagnostics.Stopwatch]::StartNew(); $answered = 0
+        # the workbook as the model shown was built from; a state seen that differs, and since when (a save must hold
+        # still before it is read: Excel writes the file in steps)
+        $built = $script:builtFrom; $seen = $null; $seenAt = 0.0; $looked = 0.0; $updates = 0
         $next = $listener.GetContextAsync()
         while ($true) {
             $ready = $false
             try { $ready = $next.Wait(200) } catch { break }      # the listener ended
             if ($ready) { Answer-View $next.Result $viewerDir $modelFiles; $answered++; $next = $listener.GetContextAsync() }
             if ($limit -gt 0 -and $clock.Elapsed.TotalSeconds -ge $limit) { break }
+            if ($follow -and ($clock.Elapsed.TotalSeconds - $looked) -ge 0.5) {
+                $looked = $clock.Elapsed.TotalSeconds
+                $state = Input-State
+                if (-not $state -or $state -eq $built) { $seen = $null }
+                elseif ($state -ne $seen) { $seen = $state; $seenAt = $looked }
+                elseif (($looked - $seenAt) -ge 0.6) {
+                    $built = $state; $seen = $null
+                    Say "view" ("{0} -- {1} saved: the viewer's files are written again" -f [DateTime]::Now.ToString("HH:mm:ss"), [IO.Path]::GetFileName($inPath))
+                    Update-View
+                    if ($script:viewBuilt) { $updates++ }
+                }
+            }
             if ($window) {
                 $enter = $false
                 try { while ([Console]::KeyAvailable) { if ([Console]::ReadKey($true).Key -eq [ConsoleKey]::Enter) { $enter = $true } } }
@@ -761,8 +816,8 @@ function Show-Viewer {
                 if ($enter) { break }
             }
         }
-        Say "view" ("No longer served ({0} request{1} answered)." -f $answered, $(if ($answered -eq 1) { "" } else { "s" }))
-        $script:viewJson = "{""served"":true,""url"":" + (Q $url) + ",""port"":" + $script:servedPort + ",""requests"":" + $answered + "}"
+        Say "view" ("No longer served ({0} request{1} answered{2})." -f $answered, $(if ($answered -eq 1) { "" } else { "s" }), $(if ($updates -gt 0) { "; the viewer's files written again {0} time{1}" -f $updates, $(if ($updates -eq 1) { "" } else { "s" }) } else { "" }))
+        $script:viewJson = "{""served"":true,""url"":" + (Q $url) + ",""port"":" + $script:servedPort + ",""requests"":" + $answered + ",""follows"":" + $(if ($follow) { "true" } else { "false" }) + ",""updates"":" + $updates + "}"
     } finally {
         try { $listener.Stop() } catch { }
         try { $listener.Close() } catch { }
@@ -773,6 +828,8 @@ function Show-Viewer {
 function Build-Once {
     $script:step = "reading " + [IO.Path]::GetFileName($inPath)
     $script:sw.Reset(); $script:sw.Start()
+    # (the input as it is when it is read: -View holds the workbook against this, and a save since is built again)
+    if (-not $script:viewUpdate) { $script:builtFrom = Input-State }
     Reset-Report
     $now = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
     # the workbook question first, before any file is written
@@ -1060,8 +1117,15 @@ function Build-Once {
     }
     # the viewer last: every file is written by now, and it stays until Enter (its time is not the build's)
     $script:sw.Stop()
-    $script:viewJson = "null"
-    if ($View) { $script:step = "showing the viewer"; Show-Viewer }
+    $took = $script:sw.Elapsed.TotalSeconds          # (a save while the viewer is served builds again, on the same clock)
+    # (an update of the viewer's files, made while the viewer is served, opens no viewer of its own)
+    if ($script:viewUpdate) { $script:viewModel = $hash; $script:viewCounts = $counts }       # (what the viewer's files now hold)
+    else { $script:viewJson = "null"; $script:viewModel = $null }
+    if ($View -and -not $script:viewUpdate) {
+        $script:step = "showing the viewer"; Show-Viewer
+        # the model the files hold when the viewer closes: the last save that built, where there was one
+        if ($script:viewModel) { $hash = $script:viewModel; $counts = $script:viewCounts }
+    }
     $res = "RESULT {""input"":" + (Q $inPath) + ",""kind"":" + (Q $kind) + ",""model"":" + (Q $hash)
     $res += ",""identical"":" + $(if ($identical -eq $null) { "null" } elseif ($identical) { "true" } else { "false" })
     $res += ",""s2k"":" + $(if ($S2k) { Q $s2kFile } else { "null" }) + ",""std"":" + $(if ($Std) { Q $stdFile } else { "null" }) + ",""xlsx"":" + $(if ($Xlsx -and $xlsxGo -ne "keep") { Q ($outBase + ".xlsx") } else { "null" }) + ",""json"":" + $(if ($Json) { Q $jsonFile } else { "null" })
@@ -1070,7 +1134,7 @@ function Build-Once {
     $res += ",""notices"":" + ($notes.Count + $stdNotes.Count) + ",""counts"":" + (Q $counts) + "}"
     $nOut = $outs.Count - $(if ($Xlsx -and $xlsxGo -eq "keep") { 1 } else { 0 })
     $first = $(if ($outs.Count -eq 0) { "a report only: no file asked for" } elseif ($nOut -eq 0) { "nothing written" } else { "{0} file{1} written" -f $nOut, $(if ($nOut -eq 1) { "" } else { "s" }) })
-    Result ($res.Substring(7)) $first ((", {0:0.0} s" -f $script:sw.Elapsed.TotalSeconds) + $staadTail)
+    Result ($res.Substring(7)) $first ((", {0:0.0} s" -f $took) + $staadTail)
 }
 
 if (-not $Watch) {
