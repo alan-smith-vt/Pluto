@@ -192,3 +192,92 @@ Test 'a retired template that a connection still names: the refresh says which, 
     Assert-Equal (& $said $o "``[fix  ``] 1 Connections: connection ST-1: no template '$seat' on the Setup Templates tab") 1 ($o -join "`n")
     Set-Cells $m @(@('1 Connections', 'A4', ''), @('1 Connections', 'B4', ''))
 }
+
+# ---- the set-up taken from the master again, in a project that exists (the engineer's choice, 2026-12-09: the
+# set-up, and the connections the project does not have; what the project has of its own stays)
+$lib2 = Join-Path $dir 'library2'
+New-Item -ItemType Directory -Force -Path $lib2 | Out-Null
+Copy-Item -LiteralPath (Join-Path $lib 'Tie Check.xlsx') -Destination $lib2
+$s = New-Object CalcFlow.XOutSheet 'Check'
+$s.Set(1, 0, 'Strap width (in)'); $s.Set(1, 1, (New-Object CalcFlow.XCell 4, $y))
+$s.Set(2, 0, 'Strap gauge'); $s.Set(2, 1, (New-Object CalcFlow.XCell 12, $y))
+$s.Set(3, 0, 'Governing ratio'); $s.Set(3, 1, (New-Object CalcFlow.XFormula 'B3/(B2*10)', '0.3'))
+[CalcFlow.XlsxWriter]::Write((Join-Path $lib2 'Strap Check.xlsx'), [CalcFlow.XOutSheet[]]@($s), $null)
+$central2 = Join-Path $dir 'central2'
+$m2 = Join-Path $central2 'CalcFlow.xlsx'
+$strap = 'T001 Strap-Check'; $tie2 = 'T002 Tie-Check'
+$proj = Join-Path $dir 'proj'
+$pw = Join-Path $proj 'CalcFlow.xlsx'
+$new2 = Invoke-CfCli master -Out $central2 -Templates $lib2
+function Get-Rows([string]$Book, [string]$Tab) {
+    $t = [CalcFlow.Xlsx]::Read($Book).Sheet($Tab)
+    $heads = @(1..8 | ForEach-Object { $t.Text(4, $_) } | Where-Object { $_ })
+    $out = @()
+    for ($r = 5; $t.Text($r, 0).Length -gt 0; $r++) { $out += ($t.Text($r, 0) + ': ' + (@(1..$heads.Count | ForEach-Object { $t.Text($r, $_) }) -join ',')) }
+    return ($out -join ' | ')
+}
+
+Test 'a project made from a master keeps the master''s path on its Start tab, and its menu offers to take the set-up again' {
+    Assert-Equal $LASTEXITCODE 0 ($new2 -join "`n")
+    Set-Cells $m2 @(@('1 Connections', 'A3', 'TC-1'), @('1 Connections', 'B3', $tie2), @($tie2, 'A6', 'TC-1'), @($tie2, 'B6', 30))
+    [void][CalcFlow.EngineerWorkbook]::CopyFromMaster($m2, $proj, 'frame.xlsx')
+    Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings($pw))['Master workbook'] ([IO.Path]::GetFullPath($m2))
+    Assert-True (-not [CalcFlow.EngineerWorkbook]::Settings($m2).ContainsKey('Master workbook')) 'a master names none'
+    Assert-Equal (Get-Rows $pw $tie2) 'TC-1: 30,'
+    $menu = @('q' | & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $script:CalcFlow 'CalcFlow.ps1') menu -Workbook $pw 2>&1 | ForEach-Object { "$_" })
+    Assert-Equal @($menu | Where-Object { $_ -match '^  7  Take the master''s set-up +how each template is set up, and the connections this project lacks; yours stay$' }).Count 1 ($menu -join "`n")
+}
+
+Test 'the set-up taken again: how each template is set up is the master''s, the master''s new connections come with their values, and what the project had stays as it was' {
+    # the project goes its own way: its own value for TC-1, and a connection of its own
+    Set-Cells $pw @(@($tie2, 'B6', 55), @('1 Connections', 'A4', 'PX-1'), @('1 Connections', 'B4', $tie2), @($tie2, 'A7', 'PX-1'), @($tie2, 'B7', 70))
+    # the master moves on: a Source, how the loads are taken, a check's name, two more connections; and another value for TC-1
+    $b = [CalcFlow.Xlsx]::Read($m2)
+    $orow = @($b.TableRows('tblConfigOutputs') | Where-Object { $_['Template'] -eq $tie2 })[0]['__row']
+    $trow = @($b.TableRows('tblConfigTemplates') | Where-Object { $_['Template'] -eq $tie2 })[0]['__row']
+    Set-Cells $m2 @(@($tie2, 'C2', 'Fx'), @($tie2, 'B6', 99),
+        @('Setup Templates', ((Get-Col $b 'Setup Templates' 'Loads' 2) + $trow), 'All cases'),
+        @('Setup Results', ((Get-Col $b 'Setup Results' 'Check' 2) + $orow), 'Tie ratio'),
+        @('1 Connections', 'A4', 'TC-2'), @('1 Connections', 'B4', $tie2), @($tie2, 'A7', 'TC-2'), @($tie2, 'B7', 44),
+        @('1 Connections', 'A5', 'SC-1'), @('1 Connections', 'B5', $strap), @($strap, 'A6', 'SC-1'), @($strap, 'B6', 6))
+    $o = Invoke-CfCli refresh -Workbook $pw -Master $m2 -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o "*template ${tie2}: Loads on Setup Templates is the master's now") 1 ($o -join "`n")
+    Assert-Equal (& $said $o "*from the master: 1 row(s) of Setup Results (Use, Check, Kind, Expect, Per row) are the master's now") 1 ($o -join "`n")
+    Assert-Equal (& $said $o '*from the master: 2 connection(s) the project did not have, each with its row of values: SC-1, TC-2') 1 ($o -join "`n")
+    Assert-Equal (& $said $o "*tab ${tie2}: 1 cell(s) of its Source and Unit rows are the master's now") 1 ($o -join "`n")
+    Assert-Equal (& $said $o '*from the master: the set-up of 1 template(s) on Setup Templates changed. The connections the project already had, and everything of its model, are as they were') 1 ($o -join "`n")
+    Assert-Equal (& $said $o '`[lost `]*') 0 ($o -join "`n")
+    $b = [CalcFlow.Xlsx]::Read($pw)
+    Assert-Equal (@($b.TableRows('tblConnectionLib') | Where-Object { $_['Connection'] } | ForEach-Object { "$($_['Connection'])=$($_['Template'])" }) -join ' | ') "TC-1=$tie2 | PX-1=$tie2 | TC-2=$tie2 | SC-1=$strap"
+    Assert-Equal (Get-Rows $pw $tie2) 'TC-1: 55, | PX-1: 70, | TC-2: 44,' 'TC-1 keeps the project''s 55, not the master''s 99'
+    Assert-Equal (Get-Rows $pw $strap) 'SC-1: 6,'
+    Assert-Equal $b.Sheet($tie2).Text(1, 2) 'Fx' 'the Source the master chose'
+    Assert-Equal @($b.TableRows('tblConfigTemplates') | Where-Object { $_['Template'] -eq $tie2 })[0]['Loads'] 'All cases'
+    Assert-Equal @($b.TableRows('tblConfigOutputs') | Where-Object { $_['Template'] -eq $tie2 })[0]['Check'] 'Tie ratio'
+    # the master is not changed, and the project's workbook from before is kept
+    Assert-Equal (Get-Rows $m2 $tie2) 'TC-1: 99, | TC-2: 44,'
+    Assert-True (@(Get-ChildItem -LiteralPath (Join-Path $proj 'calcflow/backups') -Filter 'CalcFlow (before refresh *).xlsx').Count -ge 1) 'the workbook as it was'
+    # again, with nothing new in the master: nothing changes, and it says so
+    $o = Invoke-CfCli refresh -Workbook $pw -Master $m2 -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o '*from the master: the set-up of 0 template(s) on Setup Templates changed.*') 1 ($o -join "`n")
+    Assert-Equal (& $said $o '*connection(s) the project did not have*') 0 ($o -join "`n")
+    Assert-Equal (Get-Rows $pw $tie2) 'TC-1: 55, | PX-1: 70, | TC-2: 44,'
+}
+
+Test 'what is given as the master must be one: a project''s workbook, the workbook itself and a file that is not there are refused, and nothing is changed' {
+    $before = (Get-Item -LiteralPath $pw).LastWriteTimeUtc
+    $o = Invoke-CfCli refresh -Workbook $pw -Master $pw -NoOpen
+    Assert-Equal $LASTEXITCODE 2 ($o -join "`n")
+    Assert-Match ($o -join "`n") 'The master is this workbook itself: give the master the project was set up from\.'
+    $other = Join-Path $dir 'proj-other'
+    [void][CalcFlow.EngineerWorkbook]::CopyFromMaster($m2, $other, 'frame.xlsx')
+    $o = Invoke-CfCli refresh -Workbook $pw -Master (Join-Path $other 'CalcFlow.xlsx') -NoOpen
+    Assert-Equal $LASTEXITCODE 2 ($o -join "`n")
+    Assert-Match ($o -join "`n") "is a project's workbook \(its Start tab names a model\), not a master\."
+    $o = Invoke-CfCli refresh -Workbook $pw -Master (Join-Path $dir 'nowhere.xlsx') -NoOpen
+    Assert-Equal $LASTEXITCODE 2 ($o -join "`n")
+    Assert-Match ($o -join "`n") 'No such master workbook: '
+    Assert-Equal (Get-Item -LiteralPath $pw).LastWriteTimeUtc $before 'the workbook was not written'
+}

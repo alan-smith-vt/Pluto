@@ -135,7 +135,7 @@ namespace CalcFlow
                 "Beam ends tab", "The tab where the values this template takes per beam end are typed (the columns in square brackets of its load table). Blank = it has none." + Tool) },
             { "tblTemplateSheets", D(
                 "*", "What became of this sheet of a template workbook: the inputs and results found on it, and the tab that holds its inputs." + Tool,
-                "Fills found", "The fill colours of the sheet's cells that hold a typed value, with how many cells: (inputs) marks the ones taken as inputs. Yellow always is; add another to Input fill on the Start tab." + Tool,
+                "Fills found", "The fill colours of the sheet's typed cells, with how many: (inputs) marks those taken as inputs. To take another, add it to Input fill on the Start tab." + Tool,
                 "Says", "What the tool made of this sheet, and what to do when it needs an input that was not picked up." + Tool) },
             { "tblModels", D(
                 "*", "A STAAD model written from a connection's filled-in copy: where its file goes." + Tool,

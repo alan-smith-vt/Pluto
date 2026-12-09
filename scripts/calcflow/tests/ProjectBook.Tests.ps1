@@ -95,7 +95,8 @@ Test 'a note beside every cell to fill says what it is and what is expected: on 
     Assert-Match (& $note 'Setup Sign maps' 'I3:I*').Prompt '^on_member: '
     Assert-Equal (& $note 'Setup Sign maps' 'I3:I*').List '"on_member,on_connection"'
     Assert-Match (& $note '3 Load cases' 'D3:D*').Prompt '^Y = the calcs take this load case'
-    Assert-Match (& $note 'Template Sheets' 'F3:F*').Prompt 'what to do when it needs an input that was not picked up'
+    Assert-Match (& $note 'Template Sheets' 'G3:G*').Prompt 'what to do when it needs an input that was not picked up'
+    Assert-Match (& $note 'Template Sheets' 'F3:F*').Prompt '^The fill colours of the sheet''s typed cells, with how many'
     # a schedule tab: the three rows above the headings, the mark, and each input with its template cell and value
     Assert-Match (& $note $weld 'B2:*').Prompt "^Where this column's value comes from"
     Assert-Match (& $note $weld 'B3:*').Prompt 'needs one, such as kip'

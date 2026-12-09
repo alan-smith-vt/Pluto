@@ -285,6 +285,10 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   plan cannot make another (`DONE IN PART`, exit code 1); a connection with no template is said once.
   Round 3 is built: a Start step that cannot start shows a dash; `Node I` and `Node J` are shown; the texts say
   "connection", not "mark" (stored words such as `Mark` in `Load table columns` are kept).
+  Round 4 is built: every template workbook has a row and a tab, `Template Sheets` is shown in a master with
+  the fills found, and `Input fill` adds to yellow; Check works on a master; a result's row follows its label; a
+  template is retired by taking its file out and deleting its row; a project takes the master's set-up again
+  with `refresh -Master` or the menu's 7 (the set-up and the connections it lacks; its own stay).
   **Not seen in Excel.**
 - **The plate models written by the tool (2026-12-07, increment 3):** with `Write models` = Automatic on Start, the
   run writes each model that waits by running its template's own macro on the mark's filled-in copy, in an Excel

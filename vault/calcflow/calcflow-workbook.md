@@ -106,6 +106,34 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **One calc that cannot start does not hold up the others.** When the plan finds a calc it cannot make (its template's file gone, a result's cell that moved), Run all runs the ones that are ready, writes the summary with that beam end as Blocked and why, and ends as `DONE IN PART` with the fix. Put right, the next Run all takes only the calc that waited. Check on its own stops and runs nothing.
 >   - A mistake in the workbook itself (Check's own list) still stops every calc: each is listed in the one stop.
 
+> [!info]- Setting up the master: every template listed, a Check of its own, retiring, and the set-up taken again (2026-12-09)
+> From the test users' review; the engineer's choice on the set-up taken again is in [[vault/decisions/2026-12-09-calcflow-review-rounds|2026-12-09-calcflow-review-rounds]].
+> - **Every template workbook in the folder has a row on `Setup Templates` and a tab,** also one on which no input was found. That tab has no column and says why in its first words.
+> - **`Template Sheets` is shown in a master.** It lists every sheet of every template workbook, what became of it, and under `Fills found` the fill colours of its cells with how many (`FFFF99 x12 (inputs); DDEBF7 x30`).
+> - **`Input fill` on Start adds colours to yellow.** Yellow cells are always inputs. Where a template colours its inputs otherwise, the six digits from `Fills found` go in `Input fill`, then Refresh.
+> - **Check on a master** (its menu's 3) checks the set-up: each connection has a template and a row, no Source waits to be confirmed, a force has its unit, a number is not text, a template in use reports a result. It needs no model and plans nothing. Templates that no connection uses are not checked, and it says how many.
+> - **Results.** A verdict in words is a result of kind `status`: OK, PASS, ADEQUATE, SAFE, GOOD, O.K. and the like pass, any other text is NG. The Start tab counts the templates in use that report no result (`Use` = Y on `Setup Results`).
+> - **A result's row follows its cell** when rows are put into its template, by its label, as an input given by hand does ("What a refresh carries"). Where the label is gone or stands in several places the row is left and the refresh says what to correct.
+> - **To retire a template:**
+>   1. take its file out of the templates folder;
+>   2. delete its row on `Setup Templates`;
+>   3. run Refresh.
+>
+>   Its tab, its rows on `Setup Results` and its cells leave the workbook, and the refresh says so and names the connections that still use it. The workbook from before the refresh holds them. With the file gone and the row still there, the template is kept as it was.
+> - **To take the set-up from the master again** in a project that exists: the project menu's 7, `Take the master's set-up` (or `refresh -Master <the master's CalcFlow.xlsx>`).
+>
+>   | Comes from the master | Stays the project's |
+>   |---|---|
+>   | each template's row on `Setup Templates` (Loads, Basis, Sign map, Forces, the load table, the units, the cells given by hand) | the connections the project has, their templates and their values |
+>   | the Source and Unit rows of each template's tab | `2 Beam ends`, the values typed per beam end |
+>   | Use, Check, Kind, Expect and Per row on `Setup Results`; the sign maps | `3 Load cases`, the Start settings |
+>   | a template the project does not have | |
+>   | each connection the project does not have, with its row of values | |
+>
+>   - It is a refresh: the workbook as it was goes to `calcflow\backups`, and the notes say what changed.
+>   - The master is read as it was last saved and is not changed. Refresh the master first.
+>   - Setup writes the master's full path on the project's Start tab (`Master workbook`); the menu entry is there while that is filled.
+
 > [!info]- The Start tab is a checklist (2026-12-08)
 > Part 4 of the cleanup ([[vault/decisions/2026-12-08-calcflow-cleanup|2026-12-08-calcflow-cleanup]]). The tab had twelve rows of steps with a paragraph each, nine settings, a colour key and a units table, all in view. It now reads as a list of what is done and what is still to do (`EngineerWorkbook.StartSheet`).
 > - **One link,** to the menu: "Run all" in a project, "Refresh the workbook" in a workbook with no model. The cell beside it says that Enter runs it there and what else the menu has.

@@ -476,6 +476,119 @@ namespace CalcFlow
             return list;
         }
 
+        // ================================================================= the set-up taken from the master again
+        // (2026-12-09, the engineer's choice: the set-up, and the connections the project does not have.) While a
+        // master is given, a refresh of a project's workbook takes from it:
+        //   - how each template is set up: its row on Setup Templates (Loads, Basis, Sign map, Forces, the load table,
+        //     the units, the cells given by hand), the Source and Unit rows of its tab, and what its rows on Setup
+        //     Results say (Use, Check, Kind, Expect, Per row); the sign maps; a template the project does not have;
+        //   - each connection the master names and the project does not, with its row of values.
+        // A connection the project already has is not touched: its template, its values and where it is used are the
+        // project's. A template is known in both by its file and sheet.
+        [ThreadStatic] static XWorkbook _master;
+        [ThreadStatic] static Dictionary<string, string> _masterTab;      // file + "\n" + sheet -> the template's tab in the master
+        [ThreadStatic] static HashSet<string> _masterNew;                 // the connections this refresh brings from the master
+
+        public static void WithMaster(XWorkbook master)
+        {
+            _master = master;
+            _masterTab = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            _masterNew = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        public static void NoMaster() { _master = null; _masterTab = null; _masterNew = null; }
+
+        static readonly string[] ResultKept = { "Use", "Check", "Kind", "Expect", "Per row" };
+
+        static void TakeFromMaster(List<Dictionary<string, string>> oldTemplates, List<Dictionary<string, string>> oldLib, List<Dictionary<string, string>> oldOuts, List<Dictionary<string, string>> oldMaps, List<string> notes)
+        {
+            var nameOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);       // a template's name in the master -> in the project
+            var fresh = new List<string>();
+            int setUp = 0, results = 0, maps = 0;
+            foreach (var mt in OldTab(_master, TemplatesTab))
+            {
+                string mname = V(mt, "Template");
+                if (mname.Length == 0) continue;
+                _masterTab[V(mt, "File") + "\n" + V(mt, "Sheet")] = mname;
+                var pt = oldTemplates.FirstOrDefault(x => V(x, "Template").Length > 0 && Same(V(x, "File"), V(mt, "File")) && Same(V(x, "Sheet"), V(mt, "Sheet")));
+                if (pt != null)
+                {
+                    nameOf[mname] = V(pt, "Template");
+                    var differs = TemplateKept.Where(k => V(pt, k) != V(mt, k)).ToList();
+                    if (differs.Count == 0) continue;
+                    foreach (string k in differs) pt[k] = V(mt, k);
+                    setUp++;
+                    notes.Add("template " + V(pt, "Template") + ": " + string.Join(", ", differs.ToArray()) + " on " + TemplatesTab + " " + (differs.Count == 1 ? "is" : "are") + " the master's now");
+                    continue;
+                }
+                // a template the master has and the project does not: its row comes across (under a number of its own
+                // where the project already uses the master's)
+                var row = Strip(mt);
+                if (oldTemplates.Any(x => (V(mt, "ID").Length > 0 && Same(V(x, "ID"), V(mt, "ID"))) || Same(V(x, "Template"), mname)))
+                {
+                    row["ID"] = "";
+                    row["Template"] = V(mt, "Short name").Length > 0 ? V(mt, "Short name") : mname;
+                }
+                oldTemplates.Add(row);
+                nameOf[mname] = V(row, "Template");
+                fresh.Add(mname);
+            }
+            foreach (var mo in OldTab(_master, OutputsTab))
+            {
+                string pn;
+                if (!nameOf.TryGetValue(V(mo, "Template"), out pn)) continue;
+                var po = oldOuts.FirstOrDefault(x => Same(V(x, "Template"), pn) && Same(V(x, "Sheet"), V(mo, "Sheet")) && Same(V(x, "Cell"), V(mo, "Cell")));
+                if (po == null) { var row = Strip(mo); row["Template"] = pn; oldOuts.Add(row); if (!fresh.Any(f => Same(f, V(mo, "Template")))) results++; continue; }
+                bool differs = false;
+                foreach (string k in ResultKept) if (V(po, k) != V(mo, k)) { po[k] = V(mo, k); differs = true; }
+                if (differs) results++;
+            }
+            foreach (var mm in OldTab(_master, SignMaps))
+            {
+                string frame = V(mm, "Frame");
+                if (frame.Length == 0) continue;
+                int k = oldMaps.FindIndex(x => Same(V(x, "Frame"), frame));
+                var row = Strip(mm);
+                if (k < 0) { oldMaps.Add(row); maps++; }
+                else if (row.Any(kv => V(oldMaps[k], kv.Key) != kv.Value)) { oldMaps[k] = row; maps++; }
+            }
+            foreach (var ml in OldTab(_master, ConnectionLib))
+            {
+                string c = V(ml, "Connection").Trim();
+                if (c.Length == 0 || oldLib.Any(x => Same(V(x, "Connection").Trim(), c))) continue;
+                var row = Strip(ml);
+                string pn;
+                if (nameOf.TryGetValue(V(ml, "Template"), out pn)) row["Template"] = pn;
+                oldLib.Add(row);
+                _masterNew.Add(c);
+            }
+            if (fresh.Count > 0) notes.Add("from the master: " + I(fresh.Count) + " template(s) the project did not have: " + string.Join(", ", fresh.Take(8).ToArray()) + (fresh.Count > 8 ? " ..." : ""));
+            if (results > 0) notes.Add("from the master: " + I(results) + " row(s) of " + OutputsTab + " (Use, Check, Kind, Expect, Per row) are the master's now");
+            if (maps > 0) notes.Add("from the master: " + I(maps) + " sign map(s) are the master's now");
+            if (_masterNew.Count > 0) notes.Add("from the master: " + I(_masterNew.Count) + " connection(s) the project did not have, each with its row of values: " + string.Join(", ", _masterNew.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).Take(12).ToArray()) + (_masterNew.Count > 12 ? " ..." : ""));
+            notes.Add("from the master: the set-up of " + I(setUp) + " template(s) on " + TemplatesTab + " changed. The connections the project already had, and everything of its model, are as they were");
+        }
+
+        // a template's tab as the saved workbook has it, with what the master says of it while its set-up is taken
+        // again: the Source and Unit of each heading, and the rows of the connections that come from the master
+        static ScheduleCarry CarryOf(XSheet tab, string file, string sheet)
+        {
+            ScheduleCarry c = ScheduleCarry.Read(tab);
+            string mtab;
+            if (_master == null || !_masterTab.TryGetValue(file + "\n" + sheet, out mtab)) return c;
+            ScheduleCarry m = ScheduleCarry.Read(_master.Sheet(mtab));
+            if (m == null) return c;
+            m.Rows.RemoveAll(r => !_masterNew.Contains(V(r, "Connection").Trim()));
+            if (c == null) return m;
+            int changed = 0;
+            foreach (var kv in m.Source) { string was; if (!c.Source.TryGetValue(kv.Key, out was) || was != kv.Value) changed++; c.Source[kv.Key] = kv.Value; }
+            foreach (var kv in m.Unit) { string was; if (!c.Unit.TryGetValue(kv.Key, out was) || was != kv.Value) changed++; c.Unit[kv.Key] = kv.Value; }
+            foreach (var r in m.Rows) if (!c.Rows.Any(x => Same(V(x, "Connection").Trim(), V(r, "Connection").Trim()))) c.Rows.Add(r);
+            if (changed > 0 && _masterSaid != null) _masterSaid.Add("tab " + mtab + ": " + I(changed) + " cell(s) of its Source and Unit rows are the master's now");
+            return c;
+        }
+        [ThreadStatic] static List<string> _masterSaid;
+
         // pkg and harvest may each be null (no .anl yet, no templates yet): their tabs are written empty
         public static List<XOutSheet> Sheets(AnalysisPackage pkg, HarvestResult harvest) { return Sheets(pkg, harvest, null, "", null); }
 
@@ -529,6 +642,8 @@ namespace CalcFlow
             _sources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             List<Dictionary<string, string>> oldTemplates = OldTab(old, TemplatesTab), oldCells = OldTab(old, CellsTab), oldLib = OldTab(old, ConnectionLib),
                 oldModel = OldTab(old, ModelConfig), oldOuts = OldTab(old, OutputsTab), oldMaps = OldTab(old, SignMaps), oldCases = OldTab(old, LoadCases);
+            _masterSaid = notes;
+            if (_master != null && old != null) TakeFromMaster(oldTemplates, oldLib, oldOuts, oldMaps, notes);
             if (withoutModel)
             {
                 int ends = oldModel.Sum(b => (V(b, "Connection I").Length > 0 ? 1 : 0) + (V(b, "Connection J").Length > 0 ? 1 : 0));
@@ -707,7 +822,7 @@ namespace CalcFlow
                         IEnumerable<Dictionary<string, string>> mine = ins.Where(x => V(x, "Sheet") == sheet)
                             .Concat(others.SelectMany(o => ins.Where(x => Same(V(x, "Sheet"), o))));
                         string why;
-                        ScheduleCarry carry = kept == null || old == null ? null : ScheduleCarry.Read(oldTabOf(name));
+                        ScheduleCarry carry = kept == null || old == null ? null : CarryOf(oldTabOf(name), V(h, "File"), sheet);
                         // A column the engineer deleted from the saved tab stays deleted (a cell of the template that
                         // carries the input fill and is no input: a line of instructions). Template Cells says which
                         // columns the tab was written with: a typed one the tab no longer has is taken as deleted, and
@@ -970,7 +1085,7 @@ namespace CalcFlow
                 var cols = oldCells.Where(x => Same(V(x, "Template"), name)).Select(Strip).ToList();
                 cells.AddRange(cols);
                 outputs.AddRange(oldOuts.Where(x => Same(V(x, "Template"), name)).Select(Strip));
-                schedules.Add(Schedule(name, V(was, "File"), V(was, "Sheet"), cols, schedules.Count + 1, V(was, "Load table at").Length > 0, ScheduleCarry.Read(oldTabOf(name)), notes,
+                schedules.Add(Schedule(name, V(was, "File"), V(was, "Sheet"), cols, schedules.Count + 1, V(was, "Load table at").Length > 0, CarryOf(oldTabOf(name), V(was, "File"), V(was, "Sheet")), notes,
                     old == null ? null : oldLib.Where(x => Same(V(x, "Template"), name)).Select(x => V(x, "Connection"))));
                 if (harvest != null) notes.Add("template " + name + ": " + V(was, "File") + ", sheet " + V(was, "Sheet") + ", was not found in the templates folder; its tab is kept as it was. To take it out of the workbook for good, delete its row on " + TemplatesTab + " and run Refresh");
             }

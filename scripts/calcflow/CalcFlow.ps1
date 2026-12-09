@@ -1683,7 +1683,16 @@ switch ($Verb) {
         $pkg = $null
         if (Test-Path -LiteralPath (Join-Path (Join-Path $dir 'calcflow') 'current-package.txt')) { $pkg = Get-CfCurrentPackage $dir }
         else { Write-Host 'No model has been read yet (Run all reads it): 2 Beam ends and 3 Load cases stay as they are.' -ForegroundColor Yellow }
-        $res = [CalcFlow.EngineerWorkbook]::Refresh($wb, (Join-Path $PSScriptRoot 'CalcFlow.ps1'), $pkg, $h, $tdir)
+        # -Master: the set-up is taken from the master again (how each template is set up, and the connections this
+        # project does not have); what the project has of its own stays
+        if ($Master) {
+            $masterPath = [IO.Path]::GetFullPath((Get-CfFull $Master))
+            if (-not (Test-Path -LiteralPath $masterPath -PathType Leaf)) { Stop-CfArgs "No such master workbook: $masterPath (Start tab, `"Master workbook`")." }
+            Write-Host ("master   {0}: its set-up is taken again, and the connections this project does not have" -f $masterPath)
+            try { $res = [CalcFlow.EngineerWorkbook]::TakeSetup($wb, $masterPath, (Join-Path $PSScriptRoot 'CalcFlow.ps1'), $pkg, $h, $tdir) }
+            catch { $m = $_.Exception.Message; if ($_.Exception.InnerException) { $m = $_.Exception.InnerException.Message }; Stop-CfArgs $m }
+        }
+        else { $res = [CalcFlow.EngineerWorkbook]::Refresh($wb, (Join-Path $PSScriptRoot 'CalcFlow.ps1'), $pkg, $h, $tdir) }
         $said = @($res.Said); $lost = @($res.Lost)
         foreach ($n in $said) { Write-Host "[note ] $n" -ForegroundColor Yellow }
         foreach ($n in $lost) { Write-Host "[lost ] $n" -ForegroundColor Red }
@@ -1829,6 +1838,11 @@ switch ($Verb) {
                     $items += , @('5', 'View the model in 3D', 'writes the Pluto files and opens the viewer with them', 'frame', '-View')
                 }
                 if ($models) { $items += , @('6', 'Run STAAD on the plate models', 'analyses each model that is written and has no results yet', 'verb', 'staad') }
+                # (a project set up from a master: its set-up can be taken again, with the connections it lacks)
+                $masterKey = [CalcFlow.EngineerWorkbook]::MasterSetting
+                $mwb = ''
+                if ($set.ContainsKey($masterKey)) { $mwb = "$($set[$masterKey])".Trim() }
+                if ($mwb) { $items += , @('7', 'Take the master''s set-up', 'how each template is set up, and the connections this project lacks; yours stay', 'master', $mwb) }
             }
             else {
                 $items += , @('2', 'Refresh the workbook', 'rebuilds it around the templates folder, keeping what you set up', 'verb', 'refresh')
@@ -1863,6 +1877,10 @@ switch ($Verb) {
             $code = 1
             try {
                 if ($pick[3] -eq 'verb') { $stepArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, $pick[4], '-Workbook', $wb) + $pass }
+                elseif ($pick[3] -eq 'master') {
+                    $stepArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, 'refresh', '-Workbook', $wb, '-Master', $pick[4])
+                    if ($NoOpen) { $stepArgs += '-NoOpen' }
+                }
                 else {
                     if (-not (Test-Path -LiteralPath $fwb -PathType Leaf)) { throw ("the frame workbook is not there: {0} (Start tab, `"{1}`")" -f $fwb, $frameKey) }
                     $stepArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $runner, '-In', $fwb, '-Out', [CalcFlow.Flow]::FrameBase($fwb), $pick[4])
@@ -1875,7 +1893,7 @@ switch ($Verb) {
             Write-Host ''
             # how the step ended, by its exit code; what it did is in its own lines, above. Run all, Refresh and Check
             # close with a block of their own that says it (DONE, WAITING FOR YOU, STOPPED): nothing is added to that.
-            if ($pick[3] -eq 'verb' -and @('all', 'refresh', 'check') -contains $pick[4] -and $null -ne $code) { }
+            if ((($pick[3] -eq 'verb' -and @('all', 'refresh', 'check') -contains $pick[4]) -or $pick[3] -eq 'master') -and $null -ne $code) { }
             elseif ($code -eq 0) { Write-Host ('menu     {0}: ended without an error.' -f $pick[1]) -ForegroundColor Green }
             elseif ($code -eq 3 -and $pick[3] -eq 'frame') { Write-Host ('menu     {0}: nothing written. It needs your yes, and there was no window to ask in.' -f $pick[1]) -ForegroundColor Yellow }
             elseif ($code -eq 3 -and $pick[4] -eq 'refresh') { Write-Host ('menu     {0}: written, but not everything you had typed is in it. Its lines marked [lost ] say what.' -f $pick[1]) -ForegroundColor Red }
