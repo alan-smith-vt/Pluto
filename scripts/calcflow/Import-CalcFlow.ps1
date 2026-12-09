@@ -9,17 +9,88 @@
 # compiles the CalcFlow sources with Roslyn. A type cannot be unloaded: after editing C#, start a new session.
 # Adapted from pipe-review (src/Engine.ps1 at d4b33aa, 2026-11-06).
 
+# ---- compiled once, and kept (2026-12-09) -------------------------------------------------------------------------
+# Every step of a run is a PowerShell of its own, and each compiled the C# again: about two seconds a start for
+# CalcFlow's sources, more for the Pluto lib. The assembly is now written once to a folder of the user's own
+# (<LocalApplicationData>\CalcFlow\engine) under a name made from the sources themselves, and loaded from there by
+# every start after: a changed source gives another name, so what is loaded is always what the sources say. Where the
+# folder cannot be used, the assembly cannot be written or does not load, the sources are compiled in memory as they
+# always were. CALCFLOW_NO_CACHE = 1 turns it off; CALCFLOW_CACHE names another folder to keep it in.
+
+function Get-CfEngineCache {
+    if ($env:CALCFLOW_NO_CACHE -eq '1') { return '' }
+    try {
+        if ($env:CALCFLOW_CACHE) { $dir = $env:CALCFLOW_CACHE; [void][IO.Directory]::CreateDirectory($dir); return $dir }
+        $base = [Environment]::GetFolderPath('LocalApplicationData')
+        if (-not $base) { return '' }
+        $dir = Join-Path (Join-Path $base 'CalcFlow') 'engine'
+        [void][IO.Directory]::CreateDirectory($dir)
+        return $dir
+    }
+    catch { return '' }
+}
+
+# a name for these sources as they are now, on this PowerShell: the same files give the same name
+function Get-CfSourcesKey([string[]]$Files) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $ms = New-Object IO.MemoryStream
+        $w = New-Object IO.BinaryWriter $ms
+        $w.Write(("v1 {0} {1} {2}" -f $PSVersionTable.PSEdition, $PSVersionTable.PSVersion, [Environment]::Version))
+        foreach ($f in $Files) {
+            $bytes = [IO.File]::ReadAllBytes($f)
+            $w.Write([IO.Path]::GetFileName($f)); $w.Write($bytes.Length); $w.Write($bytes)
+        }
+        $w.Flush()
+        $hash = $sha.ComputeHash($ms.ToArray())
+    }
+    finally { $sha.Dispose() }
+    return (-join ($hash[0..9] | ForEach-Object { $_.ToString('x2') }))
+}
+
+# The assembly kept for these sources loaded, written first when it is not there. Refs: what the compiler is given
+# beside its own (none: its own). Returns the assembly's path, or '' when it could not be done this way (the caller
+# then compiles as it always did).
+function Import-CfCompiled([string]$Stem, [string[]]$Files, [string[]]$Refs) {
+    $dir = Get-CfEngineCache
+    if (-not $dir) { return '' }
+    try {
+        $dll = Join-Path $dir ('{0}-{1}.dll' -f $Stem, (Get-CfSourcesKey $Files))
+        if (-not (Test-Path -LiteralPath $dll)) {
+            $tmp = '{0}.{1}.tmp' -f $dll, $PID
+            if ($Refs -and $Refs.Count -gt 0) { Add-Type -Path $Files -ReferencedAssemblies $Refs -OutputAssembly $tmp -OutputType Library -ErrorAction Stop }
+            else { Add-Type -Path $Files -OutputAssembly $tmp -OutputType Library -ErrorAction Stop }
+            # (another start may have written it meanwhile: its copy is the same, and is the one loaded)
+            try { [IO.File]::Move($tmp, $dll) } catch { try { [IO.File]::Delete($tmp) } catch { } }
+            # the assemblies of sources as they were before are cleared away, a month on
+            foreach ($old in @(Get-ChildItem -LiteralPath $dir -Filter ($Stem + '-*.dll') -ErrorAction SilentlyContinue)) {
+                if ($old.FullName -ne $dll -and $old.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddDays(-30)) { try { [IO.File]::Delete($old.FullName) } catch { } }
+            }
+        }
+        if (-not (Test-Path -LiteralPath $dll)) { return '' }
+        Add-Type -Path $dll -ErrorAction Stop
+        return $dll
+    }
+    catch {
+        # (an assembly that is there and does not load is taken away, so that the next start writes it again)
+        try { if ($dll -and (Test-Path -LiteralPath $dll)) { [IO.File]::Delete($dll) } } catch { }
+        return ''
+    }
+}
+
 function Import-CalcFlowEngine {
     if ('CalcFlow.Xlsx' -as [type]) { return }
     $csDir = Join-Path $PSScriptRoot 'cs'
     $files = @(Get-ChildItem -LiteralPath $csDir -Filter '*.cs' | Sort-Object Name | ForEach-Object { $_.FullName })
     if ($files.Count -eq 0) { throw "No C# sources found in $csDir" }
     if ($PSVersionTable.PSEdition -eq 'Core') {
+        if (Import-CfCompiled 'CalcFlow' $files @()) { return }
         Add-Type -Path $files -ErrorAction Stop
     }
     else {
         Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
         $refs = @('System.IO.Compression', 'System.IO.Compression.FileSystem', 'System.Xml', 'System.Xml.Linq', 'System.Core')
+        if (Import-CfCompiled 'CalcFlow' $files $refs) { return }
         Add-Type -Path $files -ReferencedAssemblies $refs -ErrorAction Stop
     }
 }
@@ -30,5 +101,23 @@ function Import-PlutoLib {
         Add-Type -Path $env:PLUTO_DLL
         return
     }
-    . (Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'lib') 'Config.ps1')
+    $lib = Join-Path (Split-Path -Parent $PSScriptRoot) 'lib'
+    # Windows PowerShell: the batch scripts\lib\Config.ps1 compiles (the lib and the arms, with its references), kept
+    # as the engine is. The steps this one starts (the frame workbook's runner among them, which reads PLUTO_DLL)
+    # then load the same assembly in place of compiling it again.
+    if ($PSVersionTable.PSEdition -ne 'Core') {
+        try {
+            $csFiles = @(Get-ChildItem -Path $lib, (Join-Path $lib '..\arms') -Recurse -Filter *.cs | Sort-Object FullName | Select-Object -ExpandProperty FullName)
+            $excelAssembly = [System.Reflection.Assembly]::LoadWithPartialName('Microsoft.Office.Interop.Excel')
+            if ($csFiles.Count -gt 0 -and $excelAssembly) {
+                $refAssemblies = @($excelAssembly.Location, 'System.Console', 'System.IO', 'System.Collections', 'System.Numerics', 'System.Numerics.Vectors', 'System.Web.Extensions',
+                    'System.Net.Http', 'System.Xml', 'System.Xml.Linq', 'System.IO.Compression', 'System.IO.Compression.FileSystem')
+                $dll = Import-CfCompiled 'Pluto' $csFiles $refAssemblies
+                if ($dll -and ('AnlFrameReader' -as [type])) { $env:PLUTO_DLL = $dll; return }
+            }
+        }
+        catch { }
+        if ('AnlFrameReader' -as [type]) { return }
+    }
+    . (Join-Path $lib 'Config.ps1')
 }

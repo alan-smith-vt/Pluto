@@ -61,6 +61,21 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **Not seen in a real console window:** the colours, and a progress bar drawn between two step lines.
 > - Tests: `tests/Console.Tests.ps1`. The other test files read the working lines, so `tests/Run-Tests.ps1` shows them (`CALCFLOW_DETAIL`).
 
+> [!info]- Fewer runs to a first summary, and a start that does not compile (2026-12-09)
+> The third and fourth items the engineer took from the review ([[vault/decisions/2026-12-09-calcflow-nothing-dropped-unsaid|2026-12-09-calcflow-nothing-dropped-unsaid]]). On the made-up project the first summary took five Run alls and takes three.
+> - **A refresh writes a connection's row** (`ProjectBook.Schedule`, its `marks`): every connection `1 Connections` gives a template has a row on that template's tab, its name written and its cells left to fill. A connection with no row is a reason for Run all to refresh (`ProjectBook.Drift`).
+> - **Run all waits once for the rows it has just written** (`ProjectBook.EmptyRows` before and after the refresh), with the beam ends it has just listed: one stop for both. The next run goes on with what is there; a cell left blank keeps the template's own value.
+> - **A row that names a connection and holds nothing else is not filled in yet:** its template's tab stays shown for it (the rule of the tabs in use), and the Start tab's step for the rows counts it ("N connection(s) still to fill in"), where the tab has a cell to type. A connection that is meant to run on the template's own values keeps that step open until one value is typed.
+> - **That stop lists what Check would stop on next** (`Get-CfOpenProblems` in `CalcFlow.ps1`: Check's pass over the workbook, with nothing printed), after the rows to fill.
+> - **Check warns when a template in use takes no force of the model** and has a typed column with a force or moment unit ("no column of this template takes a force of the model ..."): the calc runs on what is typed, the same at every beam end. It names the columns. A template with a table of load rows takes forces by what it is.
+> - **The engine is compiled once and kept** (`Import-CalcFlow.ps1`):
+>   - the first start writes the assembly to `<LocalApplicationData>\CalcFlow\engine\CalcFlow-<name>.dll`, the name made from the sources and the PowerShell they were compiled on; every start after loads it. A changed source gives another name; one a month old is cleared away;
+>   - on Windows PowerShell the Pluto lib (`scripts\lib` and `scripts\arms`) is kept the same way, and `PLUTO_DLL` is set for the steps this one starts, so the frame workbook's runner loads it too;
+>   - where the folder cannot be used, the file cannot be written or does not load, the sources are compiled in memory as before. `CALCFLOW_NO_CACHE` = 1 turns it off; `CALCFLOW_CACHE` names another folder;
+>   - measured under PowerShell 7 on Linux: a start's compile from 1.5 s to 0.14 s; a Run all with nothing to do from 6.1 s to 2.7 s. **Not run under Windows PowerShell 5.1**, where the Pluto lib's compile is the larger part.
+> - **Found with the quicker starts:** two refreshes within one second gave their copies of the workbook the same name, and the second stopped. A copy made within the second is numbered now, and so is a log.
+> - Tests: `tests/Console.Tests.ps1`, `tests/Compiled.Tests.ps1`.
+
 > [!info]- The Start tab is a checklist (2026-12-08)
 > Part 4 of the cleanup ([[vault/decisions/2026-12-08-calcflow-cleanup|2026-12-08-calcflow-cleanup]]). The tab had twelve rows of steps with a paragraph each, nine settings, a colour key and a units table, all in view. It now reads as a list of what is done and what is still to do (`EngineerWorkbook.StartSheet`).
 > - **One link,** to the menu: "Run all" in a project, "Refresh the workbook" in a workbook with no model. The cell beside it says that Enter runs it there and what else the menu has.
