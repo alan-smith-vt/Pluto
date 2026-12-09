@@ -181,6 +181,7 @@ Reload and Auto-reload (2026-10-22, branch `pipestress`, pipe workbook):
 - **Reload** (Model section) reads the model and its sidecar again from where they came from: the picked files' handles (Choose files…, Chrome / Edge) or the `?bin=` / `&features=` URLs. The camera and the load case stay (`loadModels(entries, { keepView: true })`).
 - **Auto-reload** checks every 2 s (file time and size, or the URLs' Last-Modified / length) and reloads once a change has held still for one check; it waits while the features have unsaved edits. It follows `Build-Pipe.ps1 -Watch` ([[vault/arms/pipe-workbook|pipe-workbook]]).
 - Files from the plain file input are snapshots the browser cannot read again: Reload says so.
+- **`&auto=1` in the viewer's address opens it with Auto-reload on** (2026-12-09, `FEAFiles.fromQuery`), for a model loaded from `?bin=`. `Build-Frame.ps1 -View` opens the viewer so, and writes the files again on every save of the frame workbook ([[vault/arms/frame-workbook|frame-workbook]]).
 - Test: `viewer/tests/test_reload.js`.
 
 Support symbols (2026-10-04, branch `pipestress`, CAESAR II arm stage 2):

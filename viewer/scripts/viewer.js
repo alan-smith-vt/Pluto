@@ -2579,8 +2579,9 @@ clearReadout();
 drawLegend();
 updateViewCaption();
 
-// URL-driven load: index.html?bin=<url>[&features=<url>] (same-origin fetch;
-// run_sap.py serves the repo root and opens this). Falls back to the demo.
+// URL-driven load: index.html?bin=<url>[&features=<url>][&auto=1] (same-origin fetch;
+// run_sap.py serves the repo root and opens this; Build-Frame.ps1 -View serves the viewer and
+// the model, and adds auto=1 so that the model follows the workbook). Falls back to the demo.
 (function () {
     var q = new URLSearchParams(window.location.search);
     var binUrl = q.get('bin');
@@ -2612,6 +2613,8 @@ updateViewCaption();
             await FEAOverlays.add(bin, js, trimExt(base(parts[0])));
         }
         if (ovs.length && window.FEAOverlays) FEAOverlays.render();
+        // &auto=1: Auto-reload on from the start (a runner that rebuilds the files on every save opens it so)
+        if (window.FEAFiles && FEAFiles.fromQuery) FEAFiles.fromQuery(q);
     }).catch(function (err) {
         log('URL load failed: ' + err.message);
         loadDemo();
