@@ -49,7 +49,12 @@ their machine. The aim: a tool that is easy to learn, where a new user sees what
 ## How it is built
 
 Six parts, each tested and pushed, with a stop for the engineer's try after the second, the fifth and the sixth.
-What each part does is in [[vault/calcflow/calcflow-workbook|calcflow-workbook]].
+What each part does is in [[vault/calcflow/calcflow-workbook|calcflow-workbook]]. All six are built (the sixth on
+2026-12-09, at the engineer's word to go on through the review's items without a stop between them).
+
+- **The console's working lines were not reworded.** Every line a step printed is in the log as it was, and on the
+  screen with `-Detail`; the layout is written beside them. Check's messages stay one sentence each, and are taken
+  apart for the screen (where, what, fix) by one rule in `cs/Said.cs`, in place of fifty messages written twice.
 
 ## Not known
 

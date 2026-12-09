@@ -17,6 +17,11 @@
 param([string]$Filter = '')
 
 $ErrorActionPreference = 'Stop'
+# The tests read the working lines of each step: they are shown on the screen with -Detail, which this says for every
+# CalcFlow.ps1 a test starts (a run shows its title, its step lines and its closing block either way; a test of
+# those alone takes the variable away). Nothing of a run that started these tests is passed on.
+$env:CALCFLOW_DETAIL = '1'
+foreach ($v in 'CALCFLOW_STEP', 'CALCFLOW_LOG', 'CALCFLOW_OUTCOME', 'CALCFLOW_STEPNO') { [Environment]::SetEnvironmentVariable($v, $null) }
 $cf = Split-Path -Parent $PSScriptRoot
 $repo = Split-Path -Parent (Split-Path -Parent $cf)
 . (Join-Path $PSScriptRoot 'Assert.ps1')

@@ -163,12 +163,15 @@ Test 'the menu, what CalcFlow.cmd runs: a project lists Run all, Refresh, Check,
     }
     Assert-Equal (& $said $o '  6  *') 0 'no template of this project makes a model'
     Assert-Equal (& $said $o '"x" is not on the menu.') 1 ($o -join "`n")
-    Assert-Equal (& $said $o 'menu     Check only: *') 1 ($o -join "`n")
+    # (Check closes with its own block, and the menu adds nothing under it)
+    Assert-Equal (& $said $o ' STOPPED: 1 thing(s) to fix in CalcFlow.xlsx') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'menu     Check only: *') 0 ($o -join "`n")
     # Enter alone takes the first choice, Run all
     $o = & $menu @('', 'Q') $wb
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-Equal (& $said $o 'all      waits for you: no beam end has a connection yet.') 1 ($o -join "`n")
-    Assert-Equal (& $said $o 'menu     Run all: ended without an error.') 1 ($o -join "`n")
+    Assert-Equal (& $said $o ' WAITING FOR YOU: no beam end has a connection yet') 1 ($o -join "`n")
+    Assert-Equal (& $said $o 'menu     Run all: *') 0 ($o -join "`n")
     # 4: the frame workbook's own runner writes the STAAD model (here the two are one model still: nothing to write)
     $o = & $menu @('4', 'Q') $wb
     Assert-Equal (& $said $o 'menu     Write the STAAD model: ended without an error.') 1 ($o -join "`n")
@@ -179,7 +182,7 @@ Test 'the menu, what CalcFlow.cmd runs: a project lists Run all, Refresh, Check,
     Assert-Equal (& $said $o '  1  Run all*') 0 ($o -join "`n")
     Assert-Equal (& $said $o '  2  Refresh the workbook*') 2 ($o -join "`n")
     Assert-Equal (& $said $o '  a workbook with no model (a master)*') 2 ($o -join "`n")
-    Assert-Equal (& $said $o 'menu     Refresh the workbook: ended without an error.') 1 ($o -join "`n")
+    Assert-Equal (& $said $o ' DONE   everything you had filled in is carried over') 1 ($o -join "`n")
     Assert-Equal "$([CalcFlow.Xlsx]::Read($master).Sheet('1 Connections').Text(2, 0))" 'TC-1' 'what is set up in the master is kept'
 }
 

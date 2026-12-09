@@ -1147,7 +1147,7 @@ namespace CalcFlow
                     var maker = makers.FirstOrDefault(x => Same(V(x, "Template"), V(m, "Template")));
                     if (mark.Length == 0 || maker == null) continue;
                     var row = Row("Connection", mark, "Template", V(maker, "Template"));
-                    if (rev.Length == 0) { row["Note"] = "No model is read yet (Post-process .ANL): the names are given once it is"; paths.Add(new[] { "", "" }); }
+                    if (rev.Length == 0) { row["Note"] = "No model is read yet (Run all reads it): the names are given once it is"; paths.Add(new[] { "", "" }); }
                     else if (V(maker, "Load table at").Length == 0)
                     {
                         row["Note"] = "This template has no table of load rows: it gives a calc, and a model, for each beam end that calls the mark. The summary's Models tab lists each";
@@ -1165,7 +1165,7 @@ namespace CalcFlow
                     mrows.Add(row);
                 }
                 XOutSheet md = WorkbookTables.Sheet(ModelsTab, "tblModels", ModelsCols, mrows,
-                    "The STAAD models of this project: one for each connection mark whose template makes a model ('Makes a model' = Y on " + TemplatesTab + "). After Run calcs: open the mark's filled-in copy, run its macro, and save the model under the name given here, in the folder " + Models.Folder + " (the full path can be pasted into the macro's save box). Run calcs says which models wait, and the summary's Models tab lists them. Written again by every Refresh: a mark added since is listed at the next one. Nothing here is read back.",
+                    "The STAAD models of this project: one for each connection mark whose template makes a model ('Makes a model' = Y on " + TemplatesTab + "). After the calcs have run (Run all): open the mark's filled-in copy, run its macro, and save the model under the name given here, in the folder " + Models.Folder + " (the full path can be pasted into the macro's save box). Run all says which models wait, and the summary's Models tab lists them. Written again by every Refresh: a mark added since is listed at the next one. Nothing here is read back.",
                     c => c == "Connection" ? ColumnKind.Key : ColumnKind.Reference);
                 var link = new XStyle(); link.Underline = true; link.Color = "FF0563C1"; link.Border = true;
                 int cCopy = Array.IndexOf(ModelsCols, "Filled-in copy"), cPath = Array.IndexOf(ModelsCols, "Full path to paste"), cDir = Array.IndexOf(ModelsCols, "Folder");
