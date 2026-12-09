@@ -180,6 +180,23 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **Not opened in Excel.** LibreOffice draws the looks; the written workbooks pass the Open XML check.
 > - Tests: `tests/TemplateTabs.Tests.ps1` (a workbook under the old names), `tests/ProjectBook.Tests.ps1`.
 
+> [!info]- What a refresh carries, and what it says it does not (2026-12-09)
+> From the test users' review ([[vault/audits/calcflow-test-user-review|calcflow-test-user-review]]); the choices are the engineer's ([[vault/decisions/2026-12-09-calcflow-nothing-dropped-unsaid|2026-12-09-calcflow-nothing-dropped-unsaid]]). A refresh writes the workbook anew around its tables. Three things could go with that and nothing said; none does now.
+> - **A cell given by hand follows its label** (`ProjectBook.FollowGiven`). An entry of `Input cells` or `Left out cells` is an address, and an address does not move when a row is put into the template. `Template Cells` keeps the label that sat beside each such cell at the last refresh; a cell that is left out and has nothing beside it is known by what it holds, on a row of kind `left out`. At a refresh each entry is held against that label:
+>   - the same label is beside the cell: the entry stands;
+>   - the label is in one other place, and the cell as far from it reads it as its own: the address is corrected on `Setup Templates`, and a note says from where to where. What was typed for it is under the same column;
+>   - the label is nowhere, or in several places, or the cells of a range went different ways: the entry is set aside with a `?` before it. It is not used, its column is kept at the end of the tab with what was typed, and Check stops the template's calcs with a line on `Setup Templates` until the `?` is taken away.
+>   - An entry with no label kept (nothing beside the cell; a workbook from before) has nothing to be held against and stands.
+>   - **A result's cell is not followed:** Check stops on it by its label, as before.
+> - **A row of `2 Beam ends` that is no beam of the model** (its number typed over, the model renumbered, the beam taken out), or a second row of a beam, is kept at the end of the tab while it holds a connection. Its number shows red (a beam number with no joint beside it), and Check stops on it until the connection is given to the right beam or the row cleared. A row with no connection goes, and what else it held is said.
+> - **What is not in the refreshed workbook is listed apart** (`[lost ]`, `ProjectBook.NotCarried`): cells typed to the right of a tab's table, and a tab that is not the tool's. A column of the engineer's own inside a table is carried, as before.
+>   - The refresh then ends "N thing(s) you had typed are NOT in it", names the copy from before that holds them, and exits with code 3.
+>   - Run all stops on that, before anything is calculated; the next Run all carries on.
+> - **Said, without stopping:** the values on a beam end's row when that beam end no longer calls a connection of the template (a deliberate change takes them with it).
+> - **A column the template no longer has** is kept at the end while it holds a value, and now also while its Source reads the model: a Source set for a column is not lost with it.
+> - **The closing line counts its own notes only,** and says none where there are none ("(0 note(s) above)" stood under notes of the step before).
+> - Tests: `tests/Carry.Tests.ps1`, `tests/Refresh.Tests.ps1`.
+
 > [!info]- Notes beside the cells, and what stays in view
 > - **Notes (2026-11-25):** selecting a cell shows a note beside it: what the cell is and what is expected in it. Every column of every tab has one, on its heading too, and so have the Start tab's settings and the Source and Unit rows of a schedule tab. A schedule column's note names its template cell and the template's own value. They are the input messages of data validations, as in the pipe-review workbooks: a column with a drop-down carries its note on the drop-down (`cs/Hints.cs`).
 > - **Frozen (2026-11-25):** every tab keeps its heading rows in view, and the leading columns that say what the row is: the template on Setup Templates, the mark on a schedule tab, the beam on 2 Beam ends, the case and its title on 3 Load cases, the member and its end in Model_Data.xlsx. At most four columns, and no wider together than leaves room to scroll.

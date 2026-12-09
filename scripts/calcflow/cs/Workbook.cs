@@ -27,6 +27,9 @@ namespace CalcFlow
     {
         public string Workbook = "", Backup = "";
         public readonly List<string> Notes = new List<string>();
+        // the notes that say something typed is not in the refreshed workbook, without their mark
+        public List<string> Lost { get { return Notes.Where(n => n.StartsWith(ProjectBook.NotCarried, StringComparison.Ordinal)).Select(n => n.Substring(ProjectBook.NotCarried.Length)).ToList(); } }
+        public List<string> Said { get { return Notes.Where(n => !n.StartsWith(ProjectBook.NotCarried, StringComparison.Ordinal)).ToList(); } }
     }
 
     public static class EngineerWorkbook
@@ -224,7 +227,12 @@ namespace CalcFlow
             sheets.AddRange(tabs);
             var mine = new HashSet<string>(sheets.Select(s => s.Name), StringComparer.OrdinalIgnoreCase);
             foreach (XSheet s in old.Sheets)
-                if (!mine.Contains(s.Name) && !ProjectBook.WasRenamed(s.Name) && !string.Equals(s.Name, ProjectBook.ModelsTab, StringComparison.OrdinalIgnoreCase) && !string.Equals(s.Name, ProjectBook.ListsTab, StringComparison.OrdinalIgnoreCase)) res.Notes.Add("tab '" + s.Name + "' is not one of CalcFlow's: it is not in the refreshed workbook (it is in the copy kept beside it)");
+                if (!mine.Contains(s.Name) && !ProjectBook.WasRenamed(s.Name) && !string.Equals(s.Name, ProjectBook.ModelsTab, StringComparison.OrdinalIgnoreCase) && !string.Equals(s.Name, ProjectBook.ListsTab, StringComparison.OrdinalIgnoreCase)) res.Notes.Add(ProjectBook.NotCarried + "tab '" + s.Name + "' is not one of CalcFlow's: a refresh writes the tool's tabs only, and it is not in the refreshed workbook");
+            // what was typed beside a table goes with the tab it was on
+            List<string> beside = ProjectBook.Outside(old);
+            if (beside.Count > 0)
+                res.Notes.Add(ProjectBook.NotCarried + beside.Count + " cell(s) typed beside a table: " + string.Join(", ", beside.Take(8).ToArray()) + (beside.Count > 8 ? " ..." : "") +
+                    ". A refresh keeps what is in a tab's table (a column of your own inside it too), and nothing next to it");
             string dir = Path.GetDirectoryName(workbook), tmp = Path.Combine(dir, "~refresh-" + Path.GetFileName(workbook));
             Progress.Begin("write", "Writing the workbook", sheets.Count);
             XlsxWriter.Write(tmp, sheets, null);

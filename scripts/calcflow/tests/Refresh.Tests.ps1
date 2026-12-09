@@ -15,6 +15,15 @@ $weld = 'T003 Rect. Fillet Weld Group'
 $plate = 'T001 Base_Plate_Anchorage'      # the workbook's one calc: its Calc sheet, with the inputs of the sheets Calc works with
 
 # cells written into the workbook itself, as Excel saves it
+# a tab's sheet as the file holds it
+function Get-RefreshSheetXml([string]$File, [string]$Tab) {
+    $names = @([CalcFlow.Xlsx]::Read($File).Sheets | ForEach-Object { $_.Name })
+    $zip = [IO.Compression.ZipFile]::OpenRead($File)
+    try { $r = New-Object IO.StreamReader ($zip.GetEntry("xl/worksheets/sheet$([Array]::IndexOf($names, $Tab) + 1).xml").Open()); $x = $r.ReadToEnd(); $r.Dispose() }
+    finally { $zip.Dispose() }
+    return $x
+}
+
 function Save-InPlace([string]$Path, [object[]]$Cells) {
     $tmp = $Path + '.tmp'
     Save-Cells $Path $tmp $Cells
@@ -153,7 +162,9 @@ Test 'refresh: the new template gets its tab, the model its beams, and everythin
     Assert-Equal $kept.Count 2 'the workbook as it was is kept (and the one from before the tabs came up)'
     Assert-True (@($ref | Where-Object { $_ -like '*new template: T008 Beam-Shear-Batch (Beam Shear Batch.xlsx, sheet Calc)*' }).Count -eq 1) ($ref -join "`n")
     Assert-True (@($ref | Where-Object { $_ -like '*1 beam(s) of the model are new on 2 Beam ends: 7' }).Count -eq 1) ($ref -join "`n")
-    Assert-True (@($ref | Where-Object { $_ -like '*beam 99 is no longer in the model: its row is dropped (it had WELD-A at end I)' }).Count -eq 1) ($ref -join "`n")
+    # beam 99 is no beam of the model, and its row holds a connection: the row is kept, and said
+    Assert-True (@($ref | Where-Object { $_ -like '*beam 99 is not a beam of the model (its number typed over, the model renumbered, or the beam taken out): its row is kept at the end of 2 Beam ends, with WELD-A at end I. Give that to the right beam, then clear the row' }).Count -eq 1) ($ref -join "`n")
+    Assert-True (@($ref | Where-Object { $_ -like 'written  *: everything you had filled in is carried over (* note(s) above)' }).Count -eq 1) ($ref -join "`n")
     $b = [CalcFlow.Xlsx]::Read($wbPath, 300)
     $tabs = @($b.Sheets | ForEach-Object { $_.Name })
     Assert-True ($tabs -contains 'T008 Beam-Shear-Batch') 'the new tab'
@@ -169,9 +180,12 @@ Test 'refresh: the new template gets its tab, the model its beams, and everythin
     Assert-Equal "$($s.Text(5, 0)) $($s.Text(5, $lc)) | $($s.Text(6, 0)) $($s.Text(6, $lc))" 'WELD-A 0.25 | WELD-B 0.5'
     Assert-Equal "$($s.Text(1, $fc))|$($s.Text(2, $mz))|$($s.Text(1, $mz))" "Template's own value|kip-in|Mz"
     Assert-Equal ([CalcFlow.TemplateBook]::Open($wbPath).Sheet($weld).Get(5, $lc).Type) '' 'a typed number is a number again, not text'
-    # 2 Beam ends: the connections and the comment; beam 7 back, beam 99 gone
+    # 2 Beam ends: the connections and the comment; beam 7 back, and the row of 99 last, with its connection and no joint
     $mc = @($b.TableRows('tblModelConfig'))
-    Assert-Equal (@($mc | ForEach-Object { $_['Beam ID'] }) -join ' ') '1 2 3 4 5 6 7'
+    Assert-Equal (@($mc | ForEach-Object { $_['Beam ID'] }) -join ' ') '1 2 3 4 5 6 7 99'
+    $ghost = @($mc | Where-Object { $_['Beam ID'] -eq '99' })[0]
+    Assert-Equal "$($ghost['Connection I'])|$($ghost['Node I'])|$($ghost['Section'])" 'WELD-A||' 'nothing of the model on a row that is no beam of it'
+    Assert-True (@([CalcFlow.ProjectBook]::Sheets($null, $null) | Where-Object { $_.Name -eq '2 Beam ends' })[0].CondFormats.Count -ge 1) 'the tab has its rules'
     $b2 = @($mc | Where-Object { $_['Beam ID'] -eq '2' })[0]
     Assert-Equal "$($b2['Connection I']) $($b2['Connection J']) $($b2['Comment'])|$(@($mc | Where-Object { $_['Beam ID'] -eq '1' })[0]['Connection I'])" 'WELD-A WELD-B check the weld access|BP-A'
     # Outputs, 3 Load cases, the settings
@@ -182,6 +196,20 @@ Test 'refresh: the new template gets its tab, the model its beams, and everythin
     Assert-Equal "$($set['DCR limit'])|$($set['Anl file'])|$($set['Templates folder'])" "0.9|frame-demo.anl|$tdir"
     Assert-True (Test-Path -LiteralPath (Join-Path $proj 'CalcFlow.cmd')) 'the launcher'
     Assert-Match ([IO.File]::ReadAllText((Join-Path $proj 'CalcFlow.cmd'))) 'CalcFlow\.ps1" menu -Workbook "%~dp0CalcFlow\.xlsx"'
+}
+
+Test 'the row that is no beam of the model stops check until it is cleared; a row with nothing typed is then dropped by the next refresh' {
+    $c = Invoke-CfCli check -Workbook $wbPath
+    Assert-Equal $LASTEXITCODE 1 ($c -join "`n")
+    Assert-True (@($c | Where-Object { $_ -like '`[fix  `] 2 Beam ends: beam 99 is not in the model (renumbered or removed?), but has connection WELD-A at end I' }).Count -eq 1) ($c -join "`n")
+    # the rule that shows such a row red: a beam number with no joint beside it
+    $x = Get-RefreshSheetXml $wbPath '2 Beam ends'
+    Assert-Match $x '<conditionalFormatting sqref="A3:A2000"><cfRule type="expression"[^>]*><formula>AND\(\$A3&lt;&gt;&quot;&quot;,\$C3=&quot;&quot;\)</formula>'
+    # the engineer clears it (the connection was a slip)
+    $b = [CalcFlow.Xlsx]::Read($wbPath)
+    $mc = $b.Sheet('2 Beam ends')
+    $rg = @(2..40 | Where-Object { $mc.Text($_, 0) -eq '99' })[0] + 1
+    Save-InPlace $wbPath @(@('2 Beam ends', "A$rg", ''), @('2 Beam ends', "H$rg", ''))
 }
 
 Test 'after the refresh check finds the same three calcs ready, and asks for no refresh' {

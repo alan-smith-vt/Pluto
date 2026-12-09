@@ -12,7 +12,21 @@ Asked for by the engineer on 2026-12-08, once the fifth part of the cleanup was 
 review agents as test users, tell them what it is for and what it does and not why each thing was decided, and have
 them say what worked, what did not, and what would make it easier and quicker to use and to follow.
 
-**Nothing here is decided or built.** The engineer chooses what is taken.
+**What was taken (the engineer, 2026-12-09), in this order:** the faults that touch a result or its record; the
+console, with the review's points on it; fewer runs to a first summary and a warning for a calc that takes nothing
+from the model; compiling the engine once. The rest is not decided.
+
+> [!info]- What has been done about it
+> - **The faults, 2026-12-09** ([[vault/decisions/2026-12-09-calcflow-nothing-dropped-unsaid|2026-12-09-calcflow-nothing-dropped-unsaid]]):
+>   - a cell given by hand follows its label, or is set aside with a `?`;
+>   - every copy of a batch is kept, a beam end's Records cell is a link to a copy that holds its rows, and the summary has a tab of the copies;
+>   - a row of `2 Beam ends` that holds a connection and is no beam of the model stays until it is cleared;
+>   - a beam end's row that goes is said with what it held; a column with a Source that reads the model is kept;
+>   - what is typed beside a table, and a tab that is not the tool's, are listed as not carried, the refresh ends on it, and Run all stops;
+>   - a calc that stays invalid is said by every run; a check named "Status" no longer stops the summary;
+>   - "(0 note(s) above)" is gone.
+> - **Looked at and left:** a result's cell that moved is still caught by Check and not followed; `0,625` as text was not looked into (Excel shows 625 as it is typed).
+> - **Still open from the faults list:** a refresh that prints an error for a file it cannot read and ends "without an error"; "done" in green with beam ends over the limit; the second line for a connection with no template; the names of things that are no longer there. They are the console's and the messages', and go with that part.
 
 > [!info]- How it was done
 > - Four agents, each with one part of the process: a new engineer's first project; the owner of the template
