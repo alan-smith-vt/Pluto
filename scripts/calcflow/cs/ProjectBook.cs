@@ -33,6 +33,27 @@ namespace CalcFlow
     // A template's table of load rows, as found: a header row of beam / node / case / force names over rows to fill.
     // a column of a load table as the template shows it: where it sits (0 = the table's first column), its heading,
     // and the field harvest takes it for
+    // What kind of workbook ProjectBook.Sheets writes.
+    public sealed class SheetsOptions
+    {
+        // What the saved workbook holds of its model is left behind (a master made from a project's workbook): the
+        // beams of 2 Beam ends with the connection at each end, the values typed per beam end, and the load cases.
+        // They are kept by beam and case number, and would land on another model's beams of the same numbers.
+        // Everything that does not depend on a model is carried over as in a refresh.
+        public bool WithoutModel;
+        // The workbook is tied to a model (a project's, not a master): it shows the tabs of the templates in use
+        // (InUse) and holds the others hidden, each with its tab of beam ends. What is on a hidden tab is kept,
+        // checked and used like any other.
+        public bool Project;
+        // A project's workbook shows the tabs where a template is set up once (the three Setup tabs); false: it holds
+        // them hidden, as a project made from a master does, where that is set up in the master (the Start tab's
+        // "Set-up tabs"). A workbook with no model shows them whatever this says.
+        public bool SetupShown = true;
+        // The plate models are written by hand (the Start tab's "Write models" = Manual), so the Models tab shows
+        // where each is saved; false: those columns are folded.
+        public bool ManualModels = true;
+    }
+
     public sealed class LoadColumn
     {
         public int Offset;
@@ -590,7 +611,7 @@ namespace CalcFlow
         [ThreadStatic] static List<string> _masterSaid;
 
         // pkg and harvest may each be null (no .anl yet, no templates yet): their tabs are written empty
-        public static List<XOutSheet> Sheets(AnalysisPackage pkg, HarvestResult harvest) { return Sheets(pkg, harvest, null, "", null); }
+        public static List<XOutSheet> Sheets(AnalysisPackage pkg, HarvestResult harvest) { return Sheets(pkg, harvest, null, "", null, null); }
 
         // old: the saved workbook being refreshed (null: a new workbook). What was filled in is carried over: the marks,
         // the connection at each beam end, every schedule row with its Source and Unit rows, the Templates settings, the
@@ -599,38 +620,15 @@ namespace CalcFlow
         // a template whose input or result cells the engineer gave. notes: what a refresh has to say.
         public static List<XOutSheet> Sheets(AnalysisPackage pkg, HarvestResult harvest, XWorkbook old, string templatesDir, List<string> notes)
         {
-            return Sheets(pkg, harvest, old, templatesDir, notes, false);
+            return Sheets(pkg, harvest, old, templatesDir, notes, null);
         }
 
-        // withoutModel: what the saved workbook holds of its model is left behind (a master made from a project's
-        // workbook): the beams of 2 Beam ends with the connection at each end, the values typed per beam end, and the
-        // load cases. They are kept by beam and case number, and would land on another model's beams of the same
-        // numbers. Everything that does not depend on a model is carried over as in a refresh.
-        public static List<XOutSheet> Sheets(AnalysisPackage pkg, HarvestResult harvest, XWorkbook old, string templatesDir, List<string> notes, bool withoutModel)
+        // how: what kind of workbook is written (SheetsOptions; null: a workbook with no model that shows every tab).
+        // The four switches were positional parameters until 2026-12-09.
+        public static List<XOutSheet> Sheets(AnalysisPackage pkg, HarvestResult harvest, XWorkbook old, string templatesDir, List<string> notes, SheetsOptions how)
         {
-            return Sheets(pkg, harvest, old, templatesDir, notes, withoutModel, false);
-        }
-
-        // project: the workbook is tied to a model (a project's, not a master): it shows the tabs of the templates in
-        // use (InUse) and holds the others hidden, each with its tab of beam ends. What is on a hidden tab is kept,
-        // checked and used like any other.
-        public static List<XOutSheet> Sheets(AnalysisPackage pkg, HarvestResult harvest, XWorkbook old, string templatesDir, List<string> notes, bool withoutModel, bool project)
-        {
-            return Sheets(pkg, harvest, old, templatesDir, notes, withoutModel, project, true);
-        }
-
-        // setupShown: a project's workbook shows the tabs where a template is set up once (the three Setup
-        // tabs); false: it holds them hidden, as a project made from a master does, where that is set up in the
-        // master (the Start tab's "Set-up tabs"). A workbook with no model shows them whatever this says.
-        public static List<XOutSheet> Sheets(AnalysisPackage pkg, HarvestResult harvest, XWorkbook old, string templatesDir, List<string> notes, bool withoutModel, bool project, bool setupShown)
-        {
-            return Sheets(pkg, harvest, old, templatesDir, notes, withoutModel, project, setupShown, true);
-        }
-
-        // manualModels: the plate models are written by hand (the Start tab's "Write models" = Manual), so the Models tab
-        // shows where each is saved; false: those columns are folded
-        public static List<XOutSheet> Sheets(AnalysisPackage pkg, HarvestResult harvest, XWorkbook old, string templatesDir, List<string> notes, bool withoutModel, bool project, bool setupShown, bool manualModels)
-        {
+            if (how == null) how = new SheetsOptions();
+            bool withoutModel = how.WithoutModel, project = how.Project, setupShown = how.SetupShown, manualModels = how.ManualModels;
             if (notes == null) notes = new List<string>();
             var sheets = new List<XOutSheet>();
             var names = new HashSet<string>(Reserved, StringComparer.OrdinalIgnoreCase);
@@ -1092,104 +1090,14 @@ namespace CalcFlow
                     old == null ? null : oldLib.Where(x => Same(V(x, "Template"), name)).Select(x => V(x, "Connection"))));
                 if (harvest != null) notes.Add("template " + name + ": " + V(was, "File") + ", sheet " + V(was, "Sheet") + ", was not found in the templates folder; its tab is kept as it was. To take it out of the workbook for good, delete its row on " + TemplatesTab + " and run Refresh");
             }
-            // ---- a template that is retired (2026-12-09: there was no way to take one out). Its file is no longer
-            // in the templates folder and the engineer deleted its row on Setup Templates: its tab, its result rows
-            // and what the tool keeps of its cells are left out of the workbook, and that is said. The copy of the
-            // workbook from before the refresh holds them. (With its file still in the folder it is read as new.)
-            if (harvest != null && old != null)
-                foreach (string gone in oldCells.Select(x => V(x, "Template")).Concat(oldOuts.Select(x => V(x, "Template"))).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
-                {
-                    if (found.Contains(gone) || _renamed.Contains(gone) || oldTabOf(gone) == null) continue;
-                    _retired.Add(gone);
-                    int nres = oldOuts.Count(x => Same(V(x, "Template"), gone));
-                    var still = oldLib.Where(x => Same(V(x, "Template"), gone) && V(x, "Connection").Length > 0).Select(x => V(x, "Connection")).ToList();
-                    notes.Add("template " + gone + " is retired: it has no row on " + TemplatesTab + " and its file is not in the templates folder. Its tab" + (nres > 0 ? " and its " + I(nres) + " row(s) on " + OutputsTab : "") +
-                        " are left out of the workbook; the copy from before this refresh holds them" +
-                        (still.Count > 0 ? ". Connection " + string.Join(", ", still.Take(8).ToArray()) + (still.Count > 8 ? " ..." : "") + " still name" + (still.Count == 1 ? "s" : "") + " it on " + ConnectionLib + ": give " + (still.Count == 1 ? "it" : "them") + " another template, or clear the row" : ""));
-                }
+            RetireGone(harvest, old, found, oldCells, oldOuts, oldLib, oldTabOf, notes);
             // a result row that names no template the workbook ever had is the engineer's: kept
             outputs.AddRange(oldOuts.Where(x => !found.Contains(V(x, "Template")) && !_retired.Contains(V(x, "Template"))).Select(Strip));
 
-            // ---- 2 Beam ends
             var beams = new List<Dictionary<string, string>>();
-            var oldBeam = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
-            foreach (var b in oldModel) if (V(b, "Beam ID").Length > 0 && !oldBeam.ContainsKey(V(b, "Beam ID"))) oldBeam[V(b, "Beam ID")] = b;
-            if (pkg != null)
-            {
-                var added = new List<string>();
-                var usedRows = new HashSet<Dictionary<string, string>>();       // the saved rows that are a beam of the model
-                foreach (PkgMember m in pkg.Members.Values.OrderBy(x => x.Id))
-                {
-                    PkgEnd a = pkg.End(m.NodeA, m.Id, "A"), b = pkg.End(m.NodeB, m.Id, "B");
-                    int fa = a == null ? 0 : Register.GuessSupport(pkg, a), fb = b == null ? 0 : Register.GuessSupport(pkg, b);
-                    var row = Row("Beam ID", I(m.Id), "Node I", I(m.NodeA), "Node J", I(m.NodeB), "Section", m.Section, "Shape", m.Family,
-                        "Frames into I", fa == 0 ? "" : I(fa), "Frames into J", fb == 0 ? "" : I(fb));
-                    Dictionary<string, string> was;
-                    if (oldBeam.TryGetValue(I(m.Id), out was))
-                    {
-                        usedRows.Add(was);
-                        foreach (var kv in was) if (kv.Key != "__row" && !ModelFixed.Any(c => Same(c, kv.Key))) row[kv.Key] = (kv.Value ?? "").Trim();
-                    }
-                    else if (old != null) added.Add(I(m.Id));
-                    beams.Add(row);
-                }
-                if (added.Count > 0) notes.Add(added.Count + " beam(s) of the model are new on 2 Beam ends: " + string.Join(", ", added.Take(15).ToArray()) + (added.Count > 15 ? " ..." : ""));
-                // A saved row that is no beam of the model (its number was typed over, the model was renumbered, the beam
-                // was taken out), or a second row of one. While it holds a connection it is kept, at the end of the
-                // tab: a connection is never dropped with its row. Check stops on it (not in the model; two rows) until
-                // the connection has been given to the right beam or the row cleared. A row with no connection goes,
-                // and what else it held is said.
-                foreach (var b in oldModel)
-                {
-                    if (usedRows.Contains(b)) continue;
-                    string idText = V(b, "Beam ID");
-                    var typedHere = b.Where(kv => kv.Key != "__row" && (kv.Value ?? "").Trim().Length > 0 && !ModelFixed.Any(c => Same(c, kv.Key)) && !Same(kv.Key, "Frames into I") && !Same(kv.Key, "Frames into J")).ToList();
-                    int id;
-                    bool number = int.TryParse(idText, NumberStyles.Integer, Inv, out id);
-                    if (V(b, "Connection I").Length + V(b, "Connection J").Length == 0)
-                    {
-                        if (typedHere.Count > 0)
-                            notes.Add((number ? "beam " + id : "a row of " + ModelConfig + " with no beam number (" + idText + ")") + (number && pkg.Members.ContainsKey(id) ? " had a second row on " + ModelConfig : " is no longer in the model") +
-                                ": the row had no connection and is dropped, with what it held (" + string.Join(", ", typedHere.Take(4).Select(kv => kv.Key + " = " + kv.Value.Trim()).ToArray()) + ")");
-                        else if (number && !pkg.Members.ContainsKey(id)) notes.Add("beam " + id + " is no longer in the model: its row, which had no connection, is dropped");
-                        continue;
-                    }
-                    var ghost = Row("Beam ID", idText);
-                    foreach (var kv in typedHere) ghost[kv.Key] = kv.Value.Trim();
-                    beams.Add(ghost);
-                    string had = string.Join(", ", new[] { "I", "J" }.Where(e => V(b, "Connection " + e).Length > 0).Select(e => V(b, "Connection " + e) + " at end " + e).ToArray());
-                    string holds = had.Length > 0 ? "with " + had : "with what was typed on it";
-                    if (number && pkg.Members.ContainsKey(id))
-                        notes.Add("beam " + id + " has a second row on " + ModelConfig + ": it is kept at the end of the tab, " + holds + ". Keep one of the two rows and clear the other");
-                    else
-                        notes.Add((idText.Length == 0 ? "a row of " + ModelConfig + " with no beam number" : "beam " + idText + " is not a beam of the model (its number typed over, the model renumbered, or the beam taken out)") +
-                            ": its row is kept at the end of " + ModelConfig + ", " + holds + ". Give that to the right beam, then clear the row");
-                }
-            }
-            else beams.AddRange(oldModel.Select(Strip));
-            XOutSheet mc = WorkbookTables.Sheet(ModelConfig, "tblModelConfig", ModelCols, beams,
-                "One row per beam of the model. Choose the connection at each end (a name from 1 Connections; blank = no calc there). Frames into: the member that end connects to (a first guess; correct it).",
-                c => c == "Beam ID" ? ColumnKind.Key : (c == "Node I" || c == "Node J" || c == "Section" || c == "Shape") ? ColumnKind.Reference : ColumnKind.Input);
-            foreach (string c in new[] { "Beam ID", "Node I", "Node J", "Frames into I", "Frames into J" }) WorkbookTables.Numbers(mc, Array.IndexOf(ModelCols, c), "0");
-            int last = 2 + Math.Max(beams.Count, 1) + 2000;
-            Validate(mc, Xlsx.ColName(Array.IndexOf(ModelCols, "Connection I")) + "3:" + Xlsx.ColName(Array.IndexOf(ModelCols, "Connection J")) + last, "'" + ConnectionLib + "'!$A$3:$A$2000", true);
-            // the nodes, the shape and the framed-into members are folded: open where a template reads the framed-into member
-            bool into = schedules.Any(x => x.Rows.Count > SourceRow && x.Rows[SourceRow] != null && Enumerable.Range(0, x.Rows[SourceRow].Length).Any(k => Shown(x.Rows[SourceRow], k).StartsWith("Framed-into", StringComparison.OrdinalIgnoreCase)));
-            Fold(mc, ModelCols, ModelFolded, !into);
-            Hints.Table(mc, "tblModelConfig", ModelCols);
-            Needs.ModelConfig(mc, Array.IndexOf(ModelCols, "Connection I"), Array.IndexOf(ModelCols, "Connection J"), pkg == null ? -1 : Array.IndexOf(ModelCols, "Node I"));
-            sheets.Add(mc);
+            sheets.Add(BeamEndsSheet(pkg, old, oldModel, schedules, beams, notes));
 
-            // ---- 1 Connections
-            XOutSheet cl = WorkbookTables.Sheet(ConnectionLib, "tblConnectionLib", LibCols, oldLib.Select(Strip).ToList(),
-                "One row per connection: a name of your own, and the template it uses. A connection is one template plus one row of values on that template's tab; two connections may share a template. Add rows below.",
-                c => c == "Connection" ? ColumnKind.Key : ColumnKind.Input);
-            Palette.TypedKeyColumn(cl, 0, 2);
-            Validate(cl, "B3:B2000", "'" + TemplatesTab + "'!$A$3:$A$500", true);
-            cl.Width(0, 22); cl.Width(1, 34); cl.Width(2, 60);
-            Hints.Table(cl, "tblConnectionLib", LibCols);
-            Needs.ConnectionLib(cl);
-            sheets.Add(cl);
+            sheets.Add(ConnectionsSheet(oldLib));
 
             // ---- a tab of beam ends for each template whose load table has columns typed per beam end: a row for every
             // beam end that calls one of its marks (2 Beam ends and 1 Connections as they were saved), what was typed
@@ -1426,33 +1334,7 @@ namespace CalcFlow
             Hints.Table(sm, "tblSignMaps", LibrarySchema.FrameColumns);
             sheets.Add(sm);
             var cases = new List<Dictionary<string, string>>();
-            if (pkg != null)
-            {
-                bool combos = pkg.Cases.Values.Any(c => c.HasForces && (c.Kind == "COMBINATION" || c.Kind == "REPEAT"));
-                var newCases = new List<string>();
-                foreach (PkgCase c in pkg.Cases.Values)
-                {
-                    var row = Row("LC", I(c.Id), "Title", c.Title, "Kind", c.Kind + (c.Method.Length > 0 ? " " + c.Method : ""),
-                        "Use", c.HasForces && (!combos || c.Kind == "COMBINATION" || c.Kind == "REPEAT") ? "Y" : "N", "Basis", "");
-                    Dictionary<string, string> was = oldCases.FirstOrDefault(x => V(x, "LC") == I(c.Id));
-                    if (was != null) { foreach (var kv in was) if (kv.Key != "__row" && !CaseFixed.Any(k => Same(k, kv.Key))) row[kv.Key] = (kv.Value ?? "").Trim(); }
-                    else if (old != null && old.Sheet(LoadCases) != null) newCases.Add(I(c.Id));
-                    cases.Add(row);
-                }
-                if (newCases.Count > 0) notes.Add(newCases.Count + " load case(s) of the model are new on 3 Load cases (look at their Use): " + string.Join(", ", newCases.Take(20).ToArray()) + (newCases.Count > 20 ? " ..." : ""));
-            }
-            else cases.AddRange(oldCases.Select(Strip));
-            XOutSheet lc = WorkbookTables.Sheet(LoadCases, "tblConfigCases", CaseCols, cases,
-                "The load cases the calcs take: Use = Y. Basis: LRFD or ASD, so a template of one basis takes only its cases. SRSS and ABS combinations carry no real signs: think before using them where uplift or tension matters.",
-                c => c == "LC" ? ColumnKind.Key : (c == "Use" || c == "Basis") ? ColumnKind.Input : ColumnKind.Reference);
-            int cn = 2 + Math.Max(cases.Count, 1);
-            WorkbookTables.Numbers(lc, 0, "0");
-            Validate(lc, "D3:D" + cn, "\"Y,N\"", true);
-            Validate(lc, "E3:E" + cn, "\"LRFD,ASD\"", true);
-            lc.FreezeCols = 2;      // the case and its title
-            Hints.Table(lc, "tblConfigCases", CaseCols);
-            Needs.LoadCases(lc, Array.IndexOf(CaseCols, "Use"));
-            sheets.Add(lc);
+            sheets.Add(CasesSheet(pkg, old, oldCases, cases, notes));
             if (_lists.Count > 0) sheets.Add(ListsSheet());
             // ---- a template's tab: its set-up rows (Source, Unit, Template value) and the columns of its table that the
             // tool fills are folded where the template is set up elsewhere (a project made from a master)
@@ -1479,6 +1361,148 @@ namespace CalcFlow
             int toolAt = sorted.FindIndex(x => Same(x.Name, SheetsTab) || Same(x.Name, CellsTab) || Same(x.Name, ListsTab));
             sorted.Insert(toolAt < 0 ? sorted.Count : toolAt, HelpSheet(sorted, schedules, templates));
             return sorted;
+        }
+
+        // ================================================================= parts of Sheets that stand on their own
+        // (lifted out of it on 2026-12-09, with nothing changed: it was 960 lines)
+
+        // ---- a template that is retired (2026-12-09: there was no way to take one out). Its file is no longer
+        // in the templates folder and the engineer deleted its row on Setup Templates: its tab, its result rows
+        // and what the tool keeps of its cells are left out of the workbook, and that is said. The copy of the
+        // workbook from before the refresh holds them. (With its file still in the folder it is read as new.)
+        static void RetireGone(HarvestResult harvest, XWorkbook old, HashSet<string> found, List<Dictionary<string, string>> oldCells, List<Dictionary<string, string>> oldOuts,
+            List<Dictionary<string, string>> oldLib, Func<string, XSheet> oldTabOf, List<string> notes)
+        {
+            if (harvest != null && old != null)
+                foreach (string gone in oldCells.Select(x => V(x, "Template")).Concat(oldOuts.Select(x => V(x, "Template"))).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+                {
+                    if (found.Contains(gone) || _renamed.Contains(gone) || oldTabOf(gone) == null) continue;
+                    _retired.Add(gone);
+                    int nres = oldOuts.Count(x => Same(V(x, "Template"), gone));
+                    var still = oldLib.Where(x => Same(V(x, "Template"), gone) && V(x, "Connection").Length > 0).Select(x => V(x, "Connection")).ToList();
+                    notes.Add("template " + gone + " is retired: it has no row on " + TemplatesTab + " and its file is not in the templates folder. Its tab" + (nres > 0 ? " and its " + I(nres) + " row(s) on " + OutputsTab : "") +
+                        " are left out of the workbook; the copy from before this refresh holds them" +
+                        (still.Count > 0 ? ". Connection " + string.Join(", ", still.Take(8).ToArray()) + (still.Count > 8 ? " ..." : "") + " still name" + (still.Count == 1 ? "s" : "") + " it on " + ConnectionLib + ": give " + (still.Count == 1 ? "it" : "them") + " another template, or clear the row" : ""));
+                }
+        }
+
+        // ---- 2 Beam ends: a row a beam of the model, with what was chosen and typed for it kept by its number; a saved
+        // row that is no beam of the model is kept at the end while it holds a connection. beams: the rows, for the caller.
+        static XOutSheet BeamEndsSheet(AnalysisPackage pkg, XWorkbook old, List<Dictionary<string, string>> oldModel, List<XOutSheet> schedules, List<Dictionary<string, string>> beams, List<string> notes)
+        {
+            var oldBeam = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var b in oldModel) if (V(b, "Beam ID").Length > 0 && !oldBeam.ContainsKey(V(b, "Beam ID"))) oldBeam[V(b, "Beam ID")] = b;
+            if (pkg != null)
+            {
+                var added = new List<string>();
+                var usedRows = new HashSet<Dictionary<string, string>>();       // the saved rows that are a beam of the model
+                foreach (PkgMember m in pkg.Members.Values.OrderBy(x => x.Id))
+                {
+                    PkgEnd a = pkg.End(m.NodeA, m.Id, "A"), b = pkg.End(m.NodeB, m.Id, "B");
+                    int fa = a == null ? 0 : Register.GuessSupport(pkg, a), fb = b == null ? 0 : Register.GuessSupport(pkg, b);
+                    var row = Row("Beam ID", I(m.Id), "Node I", I(m.NodeA), "Node J", I(m.NodeB), "Section", m.Section, "Shape", m.Family,
+                        "Frames into I", fa == 0 ? "" : I(fa), "Frames into J", fb == 0 ? "" : I(fb));
+                    Dictionary<string, string> was;
+                    if (oldBeam.TryGetValue(I(m.Id), out was))
+                    {
+                        usedRows.Add(was);
+                        foreach (var kv in was) if (kv.Key != "__row" && !ModelFixed.Any(c => Same(c, kv.Key))) row[kv.Key] = (kv.Value ?? "").Trim();
+                    }
+                    else if (old != null) added.Add(I(m.Id));
+                    beams.Add(row);
+                }
+                if (added.Count > 0) notes.Add(added.Count + " beam(s) of the model are new on 2 Beam ends: " + string.Join(", ", added.Take(15).ToArray()) + (added.Count > 15 ? " ..." : ""));
+                // A saved row that is no beam of the model (its number was typed over, the model was renumbered, the beam
+                // was taken out), or a second row of one. While it holds a connection it is kept, at the end of the
+                // tab: a connection is never dropped with its row. Check stops on it (not in the model; two rows) until
+                // the connection has been given to the right beam or the row cleared. A row with no connection goes,
+                // and what else it held is said.
+                foreach (var b in oldModel)
+                {
+                    if (usedRows.Contains(b)) continue;
+                    string idText = V(b, "Beam ID");
+                    var typedHere = b.Where(kv => kv.Key != "__row" && (kv.Value ?? "").Trim().Length > 0 && !ModelFixed.Any(c => Same(c, kv.Key)) && !Same(kv.Key, "Frames into I") && !Same(kv.Key, "Frames into J")).ToList();
+                    int id;
+                    bool number = int.TryParse(idText, NumberStyles.Integer, Inv, out id);
+                    if (V(b, "Connection I").Length + V(b, "Connection J").Length == 0)
+                    {
+                        if (typedHere.Count > 0)
+                            notes.Add((number ? "beam " + id : "a row of " + ModelConfig + " with no beam number (" + idText + ")") + (number && pkg.Members.ContainsKey(id) ? " had a second row on " + ModelConfig : " is no longer in the model") +
+                                ": the row had no connection and is dropped, with what it held (" + string.Join(", ", typedHere.Take(4).Select(kv => kv.Key + " = " + kv.Value.Trim()).ToArray()) + ")");
+                        else if (number && !pkg.Members.ContainsKey(id)) notes.Add("beam " + id + " is no longer in the model: its row, which had no connection, is dropped");
+                        continue;
+                    }
+                    var ghost = Row("Beam ID", idText);
+                    foreach (var kv in typedHere) ghost[kv.Key] = kv.Value.Trim();
+                    beams.Add(ghost);
+                    string had = string.Join(", ", new[] { "I", "J" }.Where(e => V(b, "Connection " + e).Length > 0).Select(e => V(b, "Connection " + e) + " at end " + e).ToArray());
+                    string holds = had.Length > 0 ? "with " + had : "with what was typed on it";
+                    if (number && pkg.Members.ContainsKey(id))
+                        notes.Add("beam " + id + " has a second row on " + ModelConfig + ": it is kept at the end of the tab, " + holds + ". Keep one of the two rows and clear the other");
+                    else
+                        notes.Add((idText.Length == 0 ? "a row of " + ModelConfig + " with no beam number" : "beam " + idText + " is not a beam of the model (its number typed over, the model renumbered, or the beam taken out)") +
+                            ": its row is kept at the end of " + ModelConfig + ", " + holds + ". Give that to the right beam, then clear the row");
+                }
+            }
+            else beams.AddRange(oldModel.Select(Strip));
+            XOutSheet mc = WorkbookTables.Sheet(ModelConfig, "tblModelConfig", ModelCols, beams,
+                "One row per beam of the model. Choose the connection at each end (a name from 1 Connections; blank = no calc there). Frames into: the member that end connects to (a first guess; correct it).",
+                c => c == "Beam ID" ? ColumnKind.Key : (c == "Node I" || c == "Node J" || c == "Section" || c == "Shape") ? ColumnKind.Reference : ColumnKind.Input);
+            foreach (string c in new[] { "Beam ID", "Node I", "Node J", "Frames into I", "Frames into J" }) WorkbookTables.Numbers(mc, Array.IndexOf(ModelCols, c), "0");
+            int last = 2 + Math.Max(beams.Count, 1) + 2000;
+            Validate(mc, Xlsx.ColName(Array.IndexOf(ModelCols, "Connection I")) + "3:" + Xlsx.ColName(Array.IndexOf(ModelCols, "Connection J")) + last, "'" + ConnectionLib + "'!$A$3:$A$2000", true);
+            // the nodes, the shape and the framed-into members are folded: open where a template reads the framed-into member
+            bool into = schedules.Any(x => x.Rows.Count > SourceRow && x.Rows[SourceRow] != null && Enumerable.Range(0, x.Rows[SourceRow].Length).Any(k => Shown(x.Rows[SourceRow], k).StartsWith("Framed-into", StringComparison.OrdinalIgnoreCase)));
+            Fold(mc, ModelCols, ModelFolded, !into);
+            Hints.Table(mc, "tblModelConfig", ModelCols);
+            Needs.ModelConfig(mc, Array.IndexOf(ModelCols, "Connection I"), Array.IndexOf(ModelCols, "Connection J"), pkg == null ? -1 : Array.IndexOf(ModelCols, "Node I"));
+            return mc;
+        }
+
+        // ---- 1 Connections: the names the engineer gives, each with its template
+        static XOutSheet ConnectionsSheet(List<Dictionary<string, string>> oldLib)
+        {
+            XOutSheet cl = WorkbookTables.Sheet(ConnectionLib, "tblConnectionLib", LibCols, oldLib.Select(Strip).ToList(),
+                "One row per connection: a name of your own, and the template it uses. A connection is one template plus one row of values on that template's tab; two connections may share a template. Add rows below.",
+                c => c == "Connection" ? ColumnKind.Key : ColumnKind.Input);
+            Palette.TypedKeyColumn(cl, 0, 2);
+            Validate(cl, "B3:B2000", "'" + TemplatesTab + "'!$A$3:$A$500", true);
+            cl.Width(0, 22); cl.Width(1, 34); cl.Width(2, 60);
+            Hints.Table(cl, "tblConnectionLib", LibCols);
+            Needs.ConnectionLib(cl);
+            return cl;
+        }
+
+        // ---- 3 Load cases: the cases of the model, each with the Use and Basis it had. cases: the rows, for the caller.
+        static XOutSheet CasesSheet(AnalysisPackage pkg, XWorkbook old, List<Dictionary<string, string>> oldCases, List<Dictionary<string, string>> cases, List<string> notes)
+        {
+            if (pkg != null)
+            {
+                bool combos = pkg.Cases.Values.Any(c => c.HasForces && (c.Kind == "COMBINATION" || c.Kind == "REPEAT"));
+                var newCases = new List<string>();
+                foreach (PkgCase c in pkg.Cases.Values)
+                {
+                    var row = Row("LC", I(c.Id), "Title", c.Title, "Kind", c.Kind + (c.Method.Length > 0 ? " " + c.Method : ""),
+                        "Use", c.HasForces && (!combos || c.Kind == "COMBINATION" || c.Kind == "REPEAT") ? "Y" : "N", "Basis", "");
+                    Dictionary<string, string> was = oldCases.FirstOrDefault(x => V(x, "LC") == I(c.Id));
+                    if (was != null) { foreach (var kv in was) if (kv.Key != "__row" && !CaseFixed.Any(k => Same(k, kv.Key))) row[kv.Key] = (kv.Value ?? "").Trim(); }
+                    else if (old != null && old.Sheet(LoadCases) != null) newCases.Add(I(c.Id));
+                    cases.Add(row);
+                }
+                if (newCases.Count > 0) notes.Add(newCases.Count + " load case(s) of the model are new on 3 Load cases (look at their Use): " + string.Join(", ", newCases.Take(20).ToArray()) + (newCases.Count > 20 ? " ..." : ""));
+            }
+            else cases.AddRange(oldCases.Select(Strip));
+            XOutSheet lc = WorkbookTables.Sheet(LoadCases, "tblConfigCases", CaseCols, cases,
+                "The load cases the calcs take: Use = Y. Basis: LRFD or ASD, so a template of one basis takes only its cases. SRSS and ABS combinations carry no real signs: think before using them where uplift or tension matters.",
+                c => c == "LC" ? ColumnKind.Key : (c == "Use" || c == "Basis") ? ColumnKind.Input : ColumnKind.Reference);
+            int cn = 2 + Math.Max(cases.Count, 1);
+            WorkbookTables.Numbers(lc, 0, "0");
+            Validate(lc, "D3:D" + cn, "\"Y,N\"", true);
+            Validate(lc, "E3:E" + cn, "\"LRFD,ASD\"", true);
+            lc.FreezeCols = 2;      // the case and its title
+            Hints.Table(lc, "tblConfigCases", CaseCols);
+            Needs.LoadCases(lc, Array.IndexOf(CaseCols, "Use"));
+            return lc;
         }
 
         // ================================================================= one line of help a tab; the rest on the Help tab

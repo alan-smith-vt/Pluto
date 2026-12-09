@@ -281,3 +281,13 @@ Test 'what is given as the master must be one: a project''s workbook, the workbo
     Assert-Match ($o -join "`n") 'No such master workbook: '
     Assert-Equal (Get-Item -LiteralPath $pw).LastWriteTimeUtc $before 'the workbook was not written'
 }
+
+Test 'the tool has a launcher that makes a master: it asks for the two folders and runs CalcFlow.ps1 master beside it' {
+    $cmd = Join-Path $script:CalcFlow 'New-Master.cmd'
+    Assert-True (Test-Path -LiteralPath $cmd) 'New-Master.cmd is beside CalcFlow.ps1'
+    $text = [IO.File]::ReadAllText($cmd)
+    Assert-True (@([IO.File]::ReadAllBytes($cmd) | Where-Object { $_ -gt 127 }).Count -eq 0) 'plain ASCII'
+    Assert-Match $text '"%~dp0CalcFlow\.ps1" master -Out "%CF_OUT:"=%" -Templates "%CF_TEMPLATES:"=%"' 'the two folders as given, a pasted path''s quotes taken off'
+    Assert-Match $text 'if defined CF_TEMPLATES if defined CF_OUT ' 'nothing is run while one of them is missing'
+    Assert-True ($text -notmatch '(?m)^:\w') 'no label: the file works whatever its line endings'
+}

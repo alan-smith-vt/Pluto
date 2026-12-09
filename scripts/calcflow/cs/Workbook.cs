@@ -36,14 +36,11 @@ namespace CalcFlow
     public static class EngineerWorkbook
     {
         public const string FileName = "CalcFlow.xlsx";
-        public const string PostProcessLauncher = "Post-process ANL.cmd";
         public const string AnlSetting = "Anl file";
 
-        public const string CheckLauncher = "Check.cmd", RunLauncher = "Run calcs.cmd", RefreshLauncher = "Refresh config.cmd";
         public const string TemplatesSetting = "Templates folder", LimitSetting = "DCR limit", FillSetting = "Input fill";
         // STAAD on the models written from filled-in copies (cs/Models.cs): by hand, or by Run calcs; its engine; what
         // follows the model's name on its command line
-        public const string StaadLauncher = "Run STAAD.cmd";
         public const string RunStaadSetting = "Run STAAD", StaadProgramSetting = "STAAD program", StaadOptionsSetting = "STAAD options";
         // the models written by hand (the template's macro, run by the engineer), or by the tool running that macro
         public const string WriteModelsSetting = "Write models";
@@ -51,8 +48,6 @@ namespace CalcFlow
         public const string SetupTabsSetting = "Set-up tabs";
         // the master a project was set up from (written by Setup; blank where a project was made on its own)
         public const string MasterSetting = "Master workbook";
-        // every step that is due, in order (cs/Flow.cs): from the frame workbook the model is kept in, when one is named
-        public const string AllLauncher = "Run all.cmd";
         // The one launcher written beside a workbook since 2026-12-08: the menu (CalcFlow.ps1 menu). The six of before
         // (Run all.cmd, Refresh config.cmd, Check.cmd, Run calcs.cmd, Post-process ANL.cmd, Run STAAD.cmd) are no longer
         // written and never deleted: the ones in a folder still work, and stay until they are removed by hand.
@@ -80,7 +75,7 @@ namespace CalcFlow
             if (File.Exists(wb)) throw new Exception(wb + " exists: the workbook is yours once written and is never overwritten.");
             // (a workbook made around a model, or for a frame workbook, is a project's: it shows the template tabs in use)
             // a workbook made new is set up in itself: its set-up tabs are shown
-            List<XOutSheet> tabs = ProjectBook.Sheets(pkg, harvest, null, "", null, false, pkg != null || !string.IsNullOrEmpty(frameWorkbook), true);
+            List<XOutSheet> tabs = ProjectBook.Sheets(pkg, harvest, null, "", null, new SheetsOptions { Project = pkg != null || !string.IsNullOrEmpty(frameWorkbook) });
             Progress.End("tabs");
             var settings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             settings[TemplatesSetting] = templatesDir ?? "";
@@ -123,7 +118,7 @@ namespace CalcFlow
             // (what a template needs set up once is set up in the master: the project holds those tabs hidden)
             settings[SetupTabsSetting] = "Hidden";
             settings[MasterSetting] = Path.GetFullPath(master);
-            List<XOutSheet> tabs = ProjectBook.Sheets(null, null, old, tdir ?? "", notes, false, true, false, ManualModels(settings));
+            List<XOutSheet> tabs = ProjectBook.Sheets(null, null, old, tdir ?? "", notes, new SheetsOptions { Project = true, SetupShown = false, ManualModels = ManualModels(settings) });
             Progress.End("tabs");
             bool models = tabs.Any(x => x.Name == ProjectBook.ModelsTab);
             var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models, tabs, true) };
@@ -155,7 +150,7 @@ namespace CalcFlow
             settings[SetupTabsSetting] = "Shown";      // (a master is where the templates are set up)
             settings[MasterSetting] = "";
             if (!string.IsNullOrEmpty(templatesDir)) settings[TemplatesSetting] = templatesDir;
-            List<XOutSheet> tabs = ProjectBook.Sheets(null, harvest, old, templatesDir ?? "", notes, true);
+            List<XOutSheet> tabs = ProjectBook.Sheets(null, harvest, old, templatesDir ?? "", notes, new SheetsOptions { WithoutModel = true });
             Progress.End("tabs");
             bool models = tabs.Any(x => x.Name == ProjectBook.ModelsTab);
             var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models, tabs, false) };
@@ -238,7 +233,7 @@ namespace CalcFlow
             res.Workbook = workbook;
             XWorkbook old = ProjectBook.Open(workbook, 2048);
             Dictionary<string, string> settings = Settings(workbook);
-            List<XOutSheet> tabs = ProjectBook.Sheets(pkg, harvest, old, templatesDir ?? "", res.Notes, false, pkg != null || IsProject(settings), SetupShown(settings), ManualModels(settings));
+            List<XOutSheet> tabs = ProjectBook.Sheets(pkg, harvest, old, templatesDir ?? "", res.Notes, new SheetsOptions { Project = pkg != null || IsProject(settings), SetupShown = SetupShown(settings), ManualModels = ManualModels(settings) });
             Progress.End("tabs");
             bool models = tabs.Any(x => x.Name == ProjectBook.ModelsTab);
             var sheets = new List<XOutSheet> { StartSheet(settings, ProjectBook.UnitChecks(tabs), models, tabs, pkg != null || IsProject(settings)) };
@@ -570,23 +565,6 @@ namespace CalcFlow
                 if (r.TryGetValue("Setting", out k) && !string.IsNullOrEmpty(k)) d[k.Trim()] = r.TryGetValue("Value", out v) ? (v ?? "").Trim() : "";
             }
             return d;
-        }
-
-        // a launcher: runs CalcFlow.ps1 <verb> on the workbook beside it (%~dp0), then waits for a key
-        public static string LauncherText(string script, string verb, string title, string[] says)
-        {
-            var sb = new StringBuilder();
-            sb.Append("@echo off\n");
-            sb.Append("rem CalcFlow: " + verb + " for " + FileName + ", the workbook beside this file.\n");
-            sb.Append("rem Written with the workbook (CalcFlow.ps1 new); CalcFlow.ps1 launchers writes it again if the repo moved.\n");
-            sb.Append("title CalcFlow - " + Echo(title) + "\n");
-            foreach (string line in says) sb.Append("echo " + Echo(line) + "\n");
-            sb.Append("echo.\n");
-            sb.Append("\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -ExecutionPolicy Bypass -File \"" + Bat(script) +
-                "\" " + verb + " -Workbook \"%~dp0" + FileName + "\"\n");
-            sb.Append("echo.\n");
-            sb.Append("pause\n");
-            return sb.ToString();
         }
 
         // CRLF, the console's code page

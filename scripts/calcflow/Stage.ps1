@@ -2,8 +2,8 @@
 # The child writes a heartbeat before every long COM call: the step it is on, a deadline, and the process id of the
 # Excel instance it started. If the deadline passes, that one process is stopped (never an Excel the engineer has
 # open), so a hidden dialog becomes an error message instead of a hang.
-# Copied from pipe-review (src/Stage.ps1 at d4b33aa, 2026-11-06): prefix Pr -> Cf; the .xls conversion takes its
-# work folder and timeout as parameters (pipe-review read them from its project config).
+# Copied from pipe-review (src/Stage.ps1 at d4b33aa, 2026-11-06): prefix Pr -> Cf. Its .xls conversion was never
+# called here (an .xls template is listed as passed over, to be saved as .xlsx) and was taken out on 2026-12-09.
 
 function Test-CfWindows { return [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT }
 
@@ -73,20 +73,4 @@ function Invoke-CfStage {
     $p.WaitForExit()
     $result = Read-CfJson -Path $Plan.ResultFile
     return [pscustomobject]@{ ExitCode = $p.ExitCode; Killed = $killed; Step = $step; Result = $result }
-}
-
-# .xls / .xlsb -> .xlsx through Excel (a template or register saved in an old format)
-function Invoke-CfConvertToXlsx {
-    param(
-        [Parameter(Mandatory)][string]$Source,
-        [Parameter(Mandatory)][string]$Target,
-        [Parameter(Mandatory)][string]$WorkDir,
-        [int]$TimeoutSeconds = 300
-    )
-    $r = Invoke-CfStage -Name 'Convert-Workbook' -Plan @{ Source = $Source; Target = $Target } -WorkDir $WorkDir -TimeoutSeconds $TimeoutSeconds
-    if ($r.Killed) { throw "Excel did not respond while $($r.Step) converting $Source. Open it in Excel and save it as .xlsx instead." }
-    if ($r.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $Target)) {
-        $msg = if ($r.Result) { $r.Result.Message } else { "exit code $($r.ExitCode)" }
-        throw "Could not convert $Source to .xlsx through Excel: $msg. Save it as .xlsx instead."
-    }
 }
