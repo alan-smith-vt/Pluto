@@ -11,7 +11,8 @@
                       2  Refresh the workbook            refresh
                       3  Check only                      check
                       4  Write the STAAD model           the frame workbook's runner, -Std (asks before it writes over)
-                      5  View the model in 3D            the frame workbook's runner, -View
+                      5  View the model in 3D            the frame workbook's runner, -View (the viewer then follows the
+                                                         workbook: every save shows there, until Enter)
                       6  Run STAAD on the plate models   staad (listed when a template makes a model)
                       7  Take the master's set-up        refresh -Master (listed when the Start tab names the master)
                     4 and 5 are listed when the Start tab names a frame workbook. A workbook with no model (a master)
@@ -1049,7 +1050,7 @@ switch ($Verb) {
                 $items += , @('3', 'Check only', 'lists what is missing or does not fit; calculates nothing', 'verb', 'check')
                 if ($fwb) {
                     $items += , @('4', 'Write the STAAD model', ('writes the .std from {0} (asks before it writes over one)' -f [IO.Path]::GetFileName($fwb)), 'frame', '-Std')
-                    $items += , @('5', 'View the model in 3D', 'writes the Pluto files and opens the viewer with them', 'frame', '-View')
+                    $items += , @('5', 'View the model in 3D', 'opens the viewer with it; each save of the frame workbook then shows there', 'frame', '-View')
                 }
                 if ($models) { $items += , @('6', 'Run STAAD on the plate models', 'analyses each model that is written and has no results yet', 'verb', 'staad') }
                 # (a project set up from a master: its set-up can be taken again, with the connections it lacks)
