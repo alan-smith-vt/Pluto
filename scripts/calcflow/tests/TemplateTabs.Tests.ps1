@@ -190,13 +190,13 @@ Test 'a workbook with no model shows every template tab and its set-up tabs, and
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     $m = Join-Path $central 'CalcFlow.xlsx'
     Assert-Equal (Get-Hidden $m) '' ($o -join "`n")
-    Assert-Equal (Get-HiddenOther $m) '2 Beam ends | 3 Load cases | Template Sheets | Template Cells' 'nothing to fill on them without a model'
+    Assert-Equal (Get-HiddenOther $m) '2 Beam ends | 3 Load cases | Template Cells' 'nothing to fill on them without a model'
     Assert-Equal (& $said $o 'tabs     *') 0 ($o -join "`n")
     Set-Cells $m @(@('1 Connections', 'A3', 'LG-1'), @('1 Connections', 'B3', $lug), @($lug, 'A6', 'LG-1'), @($lug, 'B6', 45))
     $o = Invoke-CfCli refresh -Workbook $m -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-Equal (Get-Hidden $m) '' ($o -join "`n")
-    Assert-Equal (Get-HiddenOther $m) '2 Beam ends | 3 Load cases | Template Sheets | Template Cells' ($o -join "`n")
+    Assert-Equal (Get-HiddenOther $m) '2 Beam ends | 3 Load cases | Template Cells' ($o -join "`n")
     Assert-Equal (& $said $o 'tabs     *') 0 ($o -join "`n")
 }
 
@@ -284,7 +284,7 @@ Test 'the Start tab is a checklist: one link, to the menu; a row a step, with wh
     $files = @($st.Cells.Values | Where-Object { $_.IsFormula -and $_.Formula -like 'HYPERLINK(*' -and $_.Formula -notlike 'HYPERLINK("#*' } | ForEach-Object { $_.Formula })
     Assert-Equal ($files -join ' | ') ('HYPERLINK("CalcFlow.cmd","' + [char]0x25B6 + '  Run all") | HYPERLINK("Design_Summary.xlsx","The results: Design_Summary.xlsx")') 'two links to a file: the menu, and the latest results beside the workbook'
     $b = [CalcFlow.Xlsx]::Read($w2)
-    Assert-Equal (@((Get-Steps $b).Keys) -join ' | ') 'The model is read | Name your connections, and the template each uses | Give each connection its row of values on its template''s tab | Set up each template once: how it takes its loads, the results to report | Choose a connection at each beam end that needs a calc | Fill in what differs from one beam end to the next | Mark the load cases that count (Use = Y) | Give each force its unit'
+    Assert-Equal (@((Get-Steps $b).Keys) -join ' | ') 'The model is read | Name your connections, and the template each uses | Give each connection its row of values on its template''s tab | Set up each template once: how it takes its loads, the results to report | Each template in use reports a result (Use = Y) | Choose a connection at each beam end that needs a calc | Fill in what differs from one beam end to the next | Mark the load cases that count (Use = Y) | Give each force its unit'
     # the settings are a table still, read as before; folded shut with the colours and the units, each under its title
     Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings($w2)['Templates folder']) $lib
     $x = Get-SheetXml $w2 'Start'
@@ -324,7 +324,7 @@ Test 'the Start tab of a workbook with no model has the steps a master has: its 
     $st = [CalcFlow.TemplateBook]::Open($m).Sheet('Start')
     $files = @($st.Cells.Values | Where-Object { $_.IsFormula -and $_.Formula -like 'HYPERLINK(*' -and $_.Formula -notlike 'HYPERLINK("#*' } | ForEach-Object { $_.Formula })
     Assert-Equal ($files -join ' | ') ('HYPERLINK("CalcFlow.cmd","' + [char]0x25B6 + '  Refresh the workbook")') 'a master runs no calc: it has no results to link'
-    Assert-Equal (@((Get-Steps ([CalcFlow.Xlsx]::Read($m))).Keys) -join ' | ') 'Name your connections, and the template each uses | Give each connection its row of values on its template''s tab | Set up each template once: how it takes its loads, the results to report | Give each force its unit'
+    Assert-Equal (@((Get-Steps ([CalcFlow.Xlsx]::Read($m))).Keys) -join ' | ') 'Name your connections, and the template each uses | Give each connection its row of values on its template''s tab | Set up each template once: how it takes its loads, the results to report | Each template in use reports a result (Use = Y) | Give each force its unit'
 }
 
 # ---- the tab names of before

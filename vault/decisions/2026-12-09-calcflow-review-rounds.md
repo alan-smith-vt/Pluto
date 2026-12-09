@@ -41,7 +41,7 @@ Each is built, tested and pushed on its own.
 | 1 | Results that can be checked: the summary in the workbook's words, the forces used, one fixed place linked from Start, what a run dropped | built 2026-12-09 |
 | 2 | Wrong or missing inputs: a Source from the label, text in a number cell caught at Check, the ready calcs run when another is blocked, two open faults | built 2026-12-09 |
 | 3 | The Start tab and the wording: a dash for a step that cannot start, Node I and J shown, "connection" in place of "mark" | built 2026-12-09 |
-| 4 | Setting up the master: `Input fill`, a row and a tab for every template, a Check for the master, results, retiring a template, the set-up taken again | |
+| 4 | Setting up the master: `Input fill`, a row and a tab for every template, a Check for the master, results, retiring a template, the set-up taken again | built 2026-12-09 |
 | 5 | Speed: a refresh reads only the templates that changed, fewer rewrites, one process for a Run all, one Excel for a run | |
 | 6 | The code: dead code out, a launcher for `master`, the two large files broken up | |
 
@@ -78,6 +78,16 @@ Each is built, tested and pushed on its own.
 >   - The map's "Typed per mark" is "Typed per connection".
 >   - A beam end's calc is named in the closing block as the workbook names the beam end ("Beam 3, end J"), and the run's count line says beam ends.
 
+> [!info]- What was built: round 4
+> - **`Input fill` adds to yellow** (`TemplateMap.IsInput`). It took yellow's place, so a library with both lost its yellow inputs. The fills of each sheet are listed on `Template Sheets` under `Fills found`, the ones taken as inputs marked.
+> - **Every template workbook has its row and its tab,** also one on which nothing was found (`ProjectBook.Sheets`): the tab says that no input was found and what to do. `Template Sheets` is shown in a master.
+> - **Check works on a master** (`ProjectBook.Expand` with no model, `Invoke-CfCheck`): the connections, their rows, the Sources and units, text in a number cell, a template in use that reports nothing. Nothing is planned or written. The master's menu has it as 3.
+> - **Results:** a verdict in words is found as a result whatever word a run takes for a pass or its opposite (`Harvest.StatusFormula`, `CalcRunner.OkStatus`: ADEQUATE, SAFE, GOOD, O.K., PASSES and their opposites were added). The Start tab has a step that counts the templates in use that report no result.
+> - **A saved result row follows its cell** when the template's rows move (`ProjectBook.FollowResults`): found again by its label where that stands in one place with a formula beside it as before; else the row is left, the refresh says what to correct, and Check stops on it as before.
+> - **Retiring a template** (`ProjectBook.Sheets`, `WasRetired`): with its file out of the templates folder and its row on `Setup Templates` deleted, the next refresh leaves its tab, its result rows and its cells out of the workbook and says so, with the connections that still name it. With only the file gone it is kept, as before, and the note now says how to retire it.
+> - **The set-up taken from the master again** (`EngineerWorkbook.TakeSetup`, `ProjectBook.TakeFromMaster`; `refresh -Master`, the project menu's 7): a refresh that takes from the master how each template is set up (its row on `Setup Templates`, the Source and Unit rows of its tab, Use, Check, Kind, Expect and Per row of its results, the sign maps, a template the project lacks) and each connection the project does not have, with its row of values. A connection the project has is not touched. Setup writes the master's path on the project's Start tab (`Master workbook`).
+> - How each runs: "Setting up the master" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]].
+
 > [!info]- Seen while building, not changed
 > - **The dated summary is still what the other tools of the run read** (the plate models' rows, the tests): the latest is a second write of the same sheets.
 > - **A retired calc's copy is moved, not deleted.** Nothing clears `No longer used`; it is the engineer's to empty.
@@ -86,6 +96,10 @@ Each is built, tested and pushed on its own.
 > - **A column of a template's load table is not checked for text.** The kind of its cells is not kept; only the single cells typed for a connection are.
 > - **Words that are stored stay.** `Mark` in a template's `Load table columns`, `Member end forces` in its Forces column, and the tool's own tables keep their names: a saved workbook holds them. STAAD's own code checks keep STAAD's word, member, on the summary's Members tabs and in `Model_Data.xlsx`.
 > - **The vault's earlier notes still say mark.** They are records of their day.
+> - **A project made before round 4 has no `Master workbook` on its Start tab,** so its menu does not offer the set-up. Typing the master's full path there (after one refresh, which writes the setting) brings the menu entry; `refresh -Master <path>` works without it.
+> - **The master should be refreshed before its set-up is taken.** A result's cell that moved in a template is followed in each workbook at its own refresh; a master that was not refreshed since still names the old cell, and that row then comes across beside the project's own.
+> - **Retiring needs both steps.** A row deleted while the file is still in the folder is read as a new template at the next refresh.
+> - **A template is the same in master and project by its file and sheet,** not by its number: a project that numbered a template of its own like one of the master's gets the master's under a new number.
 > - **The latest summary is not written while it is open in Excel.** The dated one of that run is, under a numbered name if that is open too, and the run says so.
 
 > [!info]- Verification
@@ -93,4 +107,5 @@ Each is built, tested and pushed on its own.
 > - Round 1: `tests/Summary.Tests.ps1` (the columns, the forces tab, the reader's notes, the latest file and its links), `tests/Console.Tests.ps1` (the lines of a run, the folder note, a retired calc, the 20 backups), `tests/TemplateTabs.Tests.ps1` (the Start link).
 > - Round 2: `tests/Inputs.Tests.ps1` (what each label reads as, the Source row of a new workbook, Check on a reading that is not confirmed, text in a number cell, a connection with no template, a run past a calc that cannot start).
 > - Round 3: `tests/TemplateTabs.Tests.ps1` (the Start tab's dashes, calculated by LibreOffice; the folded columns of `2 Beam ends`); the wording is read by the tests that quote it.
+> - Round 4: `tests/Master.Tests.ps1` (a row and tab for a template with nothing found, the fills listed, a fill that adds to yellow, Check on a master, a verdict in words, the Start count, retiring, the set-up taken again and what is refused as a master); `tests/Carry.Tests.ps1` (a result that follows its label, and one that cannot).
 > - **Not run:** Excel (the link from Start, the folded columns, the links from the latest summary), a real console window, Windows PowerShell 5.1.

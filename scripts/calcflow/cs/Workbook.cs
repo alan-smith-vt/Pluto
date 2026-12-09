@@ -49,6 +49,8 @@ namespace CalcFlow
         public const string WriteModelsSetting = "Write models";
         // whether a project's workbook shows the tabs a template is set up on (Templates, Outputs, Setup Sign maps)
         public const string SetupTabsSetting = "Set-up tabs";
+        // the master a project was set up from (written by Setup; blank where a project was made on its own)
+        public const string MasterSetting = "Master workbook";
         // every step that is due, in order (cs/Flow.cs): from the frame workbook the model is kept in, when one is named
         public const string AllLauncher = "Run all.cmd";
         // The one launcher written beside a workbook since 2026-12-08: the menu (CalcFlow.ps1 menu). The six of before
@@ -120,6 +122,7 @@ namespace CalcFlow
             if (!settings.TryGetValue(TemplatesSetting, out tdir)) tdir = "";
             // (what a template needs set up once is set up in the master: the project holds those tabs hidden)
             settings[SetupTabsSetting] = "Hidden";
+            settings[MasterSetting] = Path.GetFullPath(master);
             List<XOutSheet> tabs = ProjectBook.Sheets(null, null, old, tdir ?? "", notes, false, true, false, ManualModels(settings));
             Progress.End("tabs");
             bool models = tabs.Any(x => x.Name == ProjectBook.ModelsTab);
@@ -150,6 +153,7 @@ namespace CalcFlow
             settings[FrameSetting] = "";
             settings[AnlSetting] = "";
             settings[SetupTabsSetting] = "Shown";      // (a master is where the templates are set up)
+            settings[MasterSetting] = "";
             if (!string.IsNullOrEmpty(templatesDir)) settings[TemplatesSetting] = templatesDir;
             List<XOutSheet> tabs = ProjectBook.Sheets(null, harvest, old, templatesDir ?? "", notes, true);
             Progress.End("tabs");
@@ -208,6 +212,19 @@ namespace CalcFlow
         {
             string v;
             return settings != null && ((settings.TryGetValue(FrameSetting, out v) && (v ?? "").Trim().Length > 0) || (settings.TryGetValue(AnlSetting, out v) && (v ?? "").Trim().Length > 0));
+        }
+
+        // A refresh of a project's workbook that takes the set-up from the master again (ProjectBook.TakeFromMaster):
+        // how each template is set up, and the connections the project does not have. The master is read as it was
+        // last saved and is not changed. Everything else is a refresh: the workbook as it was is kept in backups.
+        public static RefreshResult TakeSetup(string workbook, string master, string script, AnalysisPackage pkg, HarvestResult harvest, string templatesDir)
+        {
+            if (!File.Exists(master)) throw new Exception("No such master workbook: " + master);
+            if (string.Equals(Path.GetFullPath(master), Path.GetFullPath(workbook), StringComparison.OrdinalIgnoreCase)) throw new Exception("The master is this workbook itself: give the master the project was set up from.");
+            if (IsProject(Settings(master))) throw new Exception(Path.GetFileName(master) + " in " + Path.GetDirectoryName(master) + " is a project's workbook (its Start tab names a model), not a master.");
+            ProjectBook.WithMaster(ProjectBook.Open(master, 2048));
+            try { return Refresh(workbook, script, pkg, harvest, templatesDir); }
+            finally { ProjectBook.NoMaster(); }
         }
 
         // The saved workbook written again around the model (pkg, may be null: 2 Beam ends and 3 Load cases stay as
@@ -458,6 +475,8 @@ namespace CalcFlow
             setting(LimitSetting, saved(LimitSetting, "1.0"), "A DCR above this is flagged in the summary.");
             setting(FillSetting, saved(FillSetting, ""), "Yellow cells are always taken as the cells to fill in. Where your templates colour them otherwise, add that fill here: six hex digits (several: with commas), as the Template Sheets tab lists them under Fills found. Then run Refresh.");
             setting(SetupTabsSetting, saved(SetupTabsSetting, "Shown"), "The tabs a template is set up on once: Setup Templates, Setup Results, Setup Sign maps. Hidden: in the workbook but not shown, as in a project made from a master. Shown: for a workbook that is set up in itself. Takes effect at the next Refresh.");
+            if (project)
+                setting(MasterSetting, saved(MasterSetting, ""), "The master this project was set up from: Setup writes its full path here. The menu's 'Take the master's set-up' reads it. Blank: the project was made on its own.");
             XValidation setup = s.Validations.First(x => x.Sqref == "B" + s.Rows.Count);
             setup.List = "\"Shown,Hidden\""; setup.Strict = true;
             setting(WriteModelsSetting, saved(WriteModelsSetting, "Manual"), "For a template that makes a STAAD model. Manual: you open each filled-in copy and run its macro. Automatic: Run all does it, in an Excel of its own that you will see: it runs the template's macro on the copy, types the model's place into the macro's Save As window and presses OK on its message. The template is not changed. A window it does not know is not answered: that model is left for you, with a log beside the calc records (calcflow\\data\\models). Needs Excel.");
