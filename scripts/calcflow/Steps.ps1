@@ -630,8 +630,24 @@ function Invoke-CfRunVerb {
     $bad = 0
     $ran = @{}
     foreach ($j in $due) { $ran[$j.Key] = $true }
+    # (the copies kept the way before 2026-12-09, a folder for each model: their steps run once more, and they stay)
+    $before = @($runner.KeptBefore($due))
+    $again = @($due | Where-Object { $_.Due -eq [CalcFlow.CalcRunner]::MovedDue }).Count
+    $aside = @()
     if ($due.Count -gt 0) {
         $s = $runner.Run($eng, $due)
+        # A newly named model: the copies of the model before go to a folder of their own first. One that cannot
+        # be moved (open in Excel or in STAAD) stops the run before a calc is written over it.
+        $aside = @($s.Aside)
+        foreach ($m in $aside) { Write-Host "moved    $m" -ForegroundColor DarkGray }
+        if ($s.Stuck.Count -gt 0) {
+            foreach ($m in $s.Stuck) { Write-Host ("  [error] not moved: {0} ({1})" -f $m[0], $m[1]) -ForegroundColor Red }
+            $where = '{0}\{1}' -f [CalcFlow.CalcRunner]::FilledFolder, [CalcFlow.CalcRunner]::EarlierFolder
+            $items = @()
+            for ($i = 0; $i -lt $s.Stuck.Count -and $i -lt 8; $i++) { $items += @{ Where = $s.Stuck[$i][0]; What = 'could not be moved: ' + $s.Stuck[$i][1]; Fix = 'Close it if it is open (in Excel or in STAAD).' } }
+            Close-Cf 'stopped' ("{0} file(s) of the model before could not be set aside, so nothing was calculated" -f $s.Stuck.Count) @("The model has a new name. Its calcs are written in $([CalcFlow.CalcRunner]::FilledFolder), and those of the model before go to $where first.") $items @('Close each file that is open, then run it again.', "Or move them out of $([CalcFlow.CalcRunner]::FilledFolder) yourself, to wherever you keep them.")
+            exit 1
+        }
         foreach ($m in $s.Messages) { Write-Host "  [error] $m" -ForegroundColor Red }
         $color = if ($s.Failed -gt 0 -or $s.Invalid -gt 0) { 'Red' } else { 'Green' }
         Write-Host ("run      {0} calc steps: {1} OK, {2} invalid, {3} failed, {4} carried forward; {5} cases in {6} workbooks ({7:0.0} s)" -f $s.Jobs, $s.Ok, $s.Invalid, $s.Failed, $s.Carried, $s.Cases, $s.Evaluations, $s.Seconds) -ForegroundColor $color
@@ -657,7 +673,7 @@ function Invoke-CfRunVerb {
     $retired = @($runner.Retire($calcIds))
     if ($retired.Count -gt 0) {
         Write-Host ("retired  {0} calc(s) are no longer in the workbook: {1}" -f $retired.Count, ($retired -join ', ')) -ForegroundColor Yellow
-        Write-Host ("         They are out of the summary, and their filled-in copies are in {0}\{1}\{2}." -f [CalcFlow.CalcRunner]::FilledFolder, $P.Rev, [CalcFlow.CalcRunner]::RetiredFolder) -ForegroundColor Yellow
+        Write-Host ("         They are out of the summary, and their filled-in copies are in {0}\{1}." -f [CalcFlow.CalcRunner]::FilledFolder, [CalcFlow.CalcRunner]::RetiredFolder) -ForegroundColor Yellow
     }
     $sum = Write-CfSummary $P
     # the layout: the calcs in one line, the beam ends under it (the ones to look at first), then the summary
@@ -671,8 +687,14 @@ function Invoke-CfRunVerb {
         Write-CfStep 'Calcs' ("{0}   {1:0.0} s" -f $text, $s.Seconds) $kind
     }
     else { Write-CfStep 'Calcs' 'up to date' 'same' }
+    foreach ($m in $aside) { Write-CfSub ("The model has a new name: {0}." -f $m) }
+    if ($again -gt 0) {
+        $t = "{0} calc step(s) ran once more: each filled-in copy is now kept in {1} itself, and the plate models in {1}\{2}." -f $again, [CalcFlow.CalcRunner]::FilledFolder, [CalcFlow.Models]::Folder
+        if ($before.Count -gt 0) { $t += " The copies from before are left as they were, in {0}: delete that folder when you like." -f ($before -join ', ') }
+        Write-CfSub $t
+    }
     if ($retired.Count -gt 0) {
-        Write-CfSub ("no longer in the workbook, and out of the summary: {0}. Their filled-in copies are in {1}\{2}\{3}." -f ($retired -join ', '), [CalcFlow.CalcRunner]::FilledFolder, $P.Rev, [CalcFlow.CalcRunner]::RetiredFolder) '-' 'Yellow'
+        Write-CfSub ("no longer in the workbook, and out of the summary: {0}. Their filled-in copies are in {1}\{2}." -f ($retired -join ', '), [CalcFlow.CalcRunner]::FilledFolder, [CalcFlow.CalcRunner]::RetiredFolder) '-' 'Yellow'
     }
     $rank = @('Failed', 'Invalid', 'Over limit', 'Gaps', 'Blocked', 'Not run', 'OK')
     $withCalc = @($sum.Connections | Where-Object { $_.Status -ne 'Excluded' } | Sort-Object @{ Expression = { [Array]::IndexOf($rank, $_.Status) } }, @{ Expression = { if ([double]::IsNaN($_.Max)) { 0 } else { $_.Max } }; Descending = $true })

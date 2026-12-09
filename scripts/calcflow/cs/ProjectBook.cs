@@ -1223,7 +1223,7 @@ namespace CalcFlow
                 // the revision is the model's name: the package's folder, named for the .anl
                 string rev = pkg == null ? "" : Path.GetFileName((pkg.Folder ?? "").TrimEnd('\\', '/'));
                 if (rev.Length == 0 && pkg != null) rev = Path.GetFileNameWithoutExtension(pkg.Source ?? "");
-                string under = CalcRunner.FilledFolder + "\\" + CalcRunner.SafeName(rev) + "\\";
+                string under = CalcRunner.FilledFolder + "\\";
                 var mrows = new List<Dictionary<string, string>>();
                 var paths = new List<string[]>();       // per row: the copy and the model, from the workbook's folder ("" none)
                 foreach (var m in oldLib)

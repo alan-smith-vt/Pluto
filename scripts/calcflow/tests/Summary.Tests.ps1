@@ -51,7 +51,7 @@ Test "a group's connections each carry the DCRs of their own demand rows; the ch
         Assert-Equal $x.GoverningCheck 'Base plate'
         Assert-Near ([double]$x.CheckValues['Base plate']) $mine 1e-12
         Assert-Equal "$($x.Engine) $($x.Rev)" 'Scripted 1 R01'
-        Assert-Match $x.Records 'FilledInCalcs[\\/]R01[\\/]BP_.*G-BP\.xlsx'
+        Assert-Match $x.Records 'FilledInCalcs[\\/]BP_.*G-BP\.xlsx'
     }
     Assert-True ((Get-Conn 'J1-M1A').Max -ne (Get-Conn 'J4-M3B').Max) 'the two bases differ'
     Assert-Equal ($sum.CheckNames -join ',') 'Base plate,Weld'
@@ -118,7 +118,7 @@ Test 'a check named as one of the summary''s own columns is a column of its own,
 }
 
 Test 'the way from the summary to a filled-in copy: from its folder, with the slashes Excel follows; the copies have a tab' {
-    Assert-Equal ([CalcFlow.Summary]::LinkTo('/p/job/calcflow', '/p/job/calcflow/reports', '../FilledInCalcs/R01/a b.xlsx')) '..\..\FilledInCalcs\R01\a b.xlsx'
+    Assert-Equal ([CalcFlow.Summary]::LinkTo('/p/job/calcflow', '/p/job/calcflow/reports', '../FilledInCalcs/a b.xlsx')) '..\..\FilledInCalcs\a b.xlsx'
     Assert-Equal ([CalcFlow.Summary]::LinkTo('/p/job/calcflow', '/p/job/calcflow/reports', '..\FilledInCalcs\R01\a.xlsx')) '..\..\FilledInCalcs\R01\a.xlsx' 'a record written on Windows'
     Assert-Equal ([CalcFlow.Summary]::LinkTo('/p/job/calcflow', '', '../FilledInCalcs/R01/a.xlsx')) '' 'no folder: no link'
     # the written summary: a group's two connections link the calc's one copy, and the copy is on the tab of copies
@@ -218,7 +218,7 @@ Test 'the latest summary is written beside the workbook, with its links from the
         $links = @($t.Cells.Values | Where-Object { $_.IsFormula -and $_.Formula -like 'HYPERLINK(*' } | ForEach-Object { [regex]::Match($_.Formula, '^HYPERLINK\("([^"]+)"').Groups[1].Value } | Sort-Object -Unique)
         Assert-True ($links.Count -ge 1) 'records are links'
         foreach ($l in $links) {
-            Assert-Match $l '^FilledInCalcs\\R01\\' 'from the project folder, no way up'
+            Assert-Match $l '^FilledInCalcs\\' 'from the project folder, no way up'
             Assert-True (Test-Path -LiteralPath (Join-Path $proj $l.Replace('\', '/'))) "the link leads to the copy: $l"
         }
         # written over by the next run, not numbered
