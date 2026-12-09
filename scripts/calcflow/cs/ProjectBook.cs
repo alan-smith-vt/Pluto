@@ -688,6 +688,7 @@ namespace CalcFlow
                             if (V(t, "Left out cells").Length > 0) t["Left out cells"] = FollowGiven(V(t, "Left out cells"), "Left out cells", true, tb, hid, sheet, wasOn, name, V(h, "File"), notes);
                         }
                         wasOn = wasOn.Where(x => V(x, "Kind") != LeftKind).ToList();       // (from here on: the columns)
+                        if (carry != null) foreach (var x in wasOn.Where(x => V(x, "Kind") == LoadKind)) carry.TableHeads.Add(V(x, "Column"));
                         if (carry != null && carry.Heads.Count > 0 && wasOn.Count > 0)
                         {
                             var gone = wasOn.Where(x => V(x, "Kind") != LoadKind && !carry.Heads.Contains(V(x, "Column"), Xlsx.Headings)).ToList();
@@ -1676,6 +1677,9 @@ namespace CalcFlow
         sealed class ScheduleCarry
         {
             public readonly List<string> Heads = new List<string>();
+            // the headings that were columns of the template's own table (the tool's): one the template no longer
+            // has is not kept for its Source, which was the table's and not a choice typed for an input
+            public readonly HashSet<string> TableHeads = new HashSet<string>(Xlsx.Headings);
             public readonly Dictionary<string, string> Source = new Dictionary<string, string>(Xlsx.Headings);
             public readonly Dictionary<string, string> Unit = new Dictionary<string, string>(Xlsx.Headings);
             public readonly List<Dictionary<string, string>> Rows = new List<Dictionary<string, string>>();
@@ -1740,9 +1744,11 @@ namespace CalcFlow
                 foreach (string h in carry.Heads)
                 {
                     if (have.Contains(h)) continue;
-                    // (kept while it holds a value, or a Source that reads the model: neither is dropped unsaid)
-                    string so0 = carry.Source.ContainsKey(h) ? carry.Source[h].Trim() : "";
-                    bool values = carry.Rows.Any(r => V(r, h).Length > 0), reads = so0.Length > 0 && !Same(so0, Typed) && !Same(so0, Own);
+                    // (kept while it holds a value, or a Source that reads the model and was chosen: neither is dropped
+                    // unsaid. A Source the tool itself proposes for that heading, such as Fx for "Fx (kip)", was no choice)
+                    string so0 = carry.Source.ContainsKey(h) ? carry.Source[h].Trim() : "", un0 = carry.Unit.ContainsKey(h) ? carry.Unit[h].Trim() : "";
+                    bool values = carry.Rows.Any(r => V(r, h).Length > 0);
+                    bool reads = so0.Length > 0 && !Same(so0, Typed) && !Same(so0, Own) && !carry.TableHeads.Contains(h) && !Same(so0, GuessSource(h, "", un0));
                     if (!values && !reads) continue;
                     cols.Add(Row("Column", h));
                     notes.Add("tab " + name + ": column '" + h + "' is no longer an input of the template (renamed or moved in the template?). It is kept at the end with " +
