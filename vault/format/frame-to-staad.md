@@ -595,9 +595,16 @@ written with a notice: plates (element formulation, large on coarse meshes) and 
 >   engineer's file had is not known: each material has one `TYPE` by their account, which reads fine.
 > - **Any `PRINT` command of a `.std` starts a section of its own** (`AnlIndexer.MatchSectionHeader`, for a `.std`
 >   only). Before, one the indexer did not know was a line of the block before it.
-> - **A hair past the end:** the distance is the member's length to the digits it is typed with (within half a unit
->   of its last digit) and within 0.5 % of the length. `2.67` on a member 2.6667 long is the end; `2.7` and `3` are
->   refused as before.
+> - **A hair past the end** is either of two, and each such load is listed in a note:
+>   - the distance is the member's length to the digits it is typed with (within half a unit of its last digit) and
+>     within 0.5 % of the length: `2.67` on a member 2.6667 long is the end;
+>   - since 2026-12-09, the distance is within 0.1 % of the clear length past the end, whatever its digits: `2.6668`
+>     on that member is the end. The engineer chose the 0.1 % when a first model stopped on a distributed load
+>     that ended 0.0006 % past its member, typed with more digits than the first rule covers. It reads as the
+>     writing program's own arithmetic having worked the length out a touch long.
+>
+>   `2.671`, `2.7` and `3` on that member are refused as before. A load that lies whole in the hair past the end is
+>   refused: it has no length on the member.
 > - **Self weight, limits (each refused in words):** a plate in the list, or sideways self weight on a model with
 >   plates (members only); a member with rigid end zones (the writer's end-zone weight is the whole model's,
 >   downward); a truss member with a weight of its own in the list; the same direction twice on a member in one
