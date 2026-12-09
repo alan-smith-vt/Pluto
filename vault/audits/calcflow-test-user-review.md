@@ -26,7 +26,8 @@ from the model; compiling the engine once. The rest is not decided.
 >   - a calc that stays invalid is said by every run; a check named "Status" no longer stops the summary;
 >   - "(0 note(s) above)" is gone.
 > - **Looked at and left:** a result's cell that moved is still caught by Check and not followed; `0,625` as text was not looked into (Excel shows 625 as it is typed).
-> - **Still open from the faults list:** a refresh that prints an error for a file it cannot read and ends "without an error"; "done" in green with beam ends over the limit; the second line for a connection with no template; the names of things that are no longer there. They are the console's and the messages', and go with that part.
+> - **The console, 2026-12-09** ("What a run shows" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]]): a title, a line a step and a closing block, the working lines in a log; each problem as where, what and fix, the plan's in the workbook's words; `DONE` coloured by the result, with the count of beam ends; how many calcs ran and how many were up to date; a refresh that could not read a template file says so in its step line; the names of things that are no longer there are gone.
+> - **Still open from the faults list:** the second line for a connection with no template ("is not on the 1 Connections tab" for one that is there).
 
 > [!info]- How it was done
 > - Four agents, each with one part of the process: a new engineer's first project; the owner of the template

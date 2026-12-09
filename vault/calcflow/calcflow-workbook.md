@@ -42,6 +42,25 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **Not run:** a real console window, the menu under Windows PowerShell 5.1, the viewer opened from choice 5 (its two files cannot be written under the PowerShell used here).
 > - Tests: `tests/Setup.Tests.ps1` (the menu on a project and on a master), `tests/Staad.Tests.ps1` (choice 6), `tests/Flow.Tests.ps1`.
 
+> [!info]- What a run shows: a title, a line a step, a closing block (2026-12-09)
+> The sixth part of the cleanup ([[vault/decisions/2026-12-08-calcflow-cleanup|2026-12-08-calcflow-cleanup]]), with what the test users said of the console ([[vault/audits/calcflow-test-user-review|calcflow-test-user-review]]). For Run all, Setup, Refresh and Check.
+> - **On the screen:**
+>   - a title: the run, the project's folder name, the time;
+>   - one line a step, numbered, with how it ended: `up to date`, `written`, `read`, `refreshed`, `ok`, `WAITING`, `STOPPED`, `not started`. Under a step, what it has to say: the notes of a refresh, what the results reader noticed, each beam end with its ratio (the ones over the limit or not run first, twelve at most);
+>   - one closing block: `DONE` with the count of beam ends by status, `WAITING FOR YOU` with what to do as numbered steps, or `STOPPED` with each problem as three lines: where it is, what is wrong, how to fix it. `DONE` is yellow when a beam end is over the limit and red when a calc is invalid or failed;
+>   - file names, not full paths: the folder is in the title. The last line names the log.
+> - **In the log** (`calcflow\logs\<run> <date time>.txt`): every working line of every step, as the console showed them before, and the layout's lines too. `-Detail` puts the working lines on the screen as well.
+> - **How it is built** (`CalcFlow.ps1`, top):
+>   - `Write-Host`, as every line of the script calls it, is a function of the script: it writes the line to the log, and to the screen only when the working lines are shown. Nothing of the two hundred lines the steps print had to change;
+>   - `Write-CfStep`, `Write-CfSub` and `Close-Cf` write the layout, always on the screen;
+>   - a step that Run all starts as a process of its own (reading the results, the refresh, the calcs) is told so by the environment (`CALCFLOW_STEP`, `CALCFLOW_LOG`, `CALCFLOW_STEPNO`): it prints no title and no closing block, numbers its step lines on from Run all's, writes to the same log, and leaves how it ended in `calcflow\data\outcome.json` for Run all to close with.
+> - **A problem as where, what and fix** (`cs/Said.cs`): Check's messages are one sentence each and stay as they are, in the log and for what reads them. For the screen each is taken apart: what stands before the first colon and only names a place (row 6; beam 4, end I; template T; column 'X') goes with the tab into where; what follows the next colon is the fix; a message that has none gets the fix known for it. The plan's problems an engineer meets (a result's cell that holds no formula, a template file that changed or is gone, a unit that does not fit what fills its column) are said in the workbook's words, with the tab to go to.
+> - **Setup opens its log once it has something to write:** a Setup that stops before that leaves the folder as it found it.
+> - **The menu adds nothing under a step that closes with its own block.**
+> - **Names of things that are no longer there are gone** from what the user reads: "Run calcs", "Post-process .ANL", the Start tab's "Refresh" link.
+> - **Not seen in a real console window:** the colours, and a progress bar drawn between two step lines.
+> - Tests: `tests/Console.Tests.ps1`. The other test files read the working lines, so `tests/Run-Tests.ps1` shows them (`CALCFLOW_DETAIL`).
+
 > [!info]- The Start tab is a checklist (2026-12-08)
 > Part 4 of the cleanup ([[vault/decisions/2026-12-08-calcflow-cleanup|2026-12-08-calcflow-cleanup]]). The tab had twelve rows of steps with a paragraph each, nine settings, a colour key and a units table, all in view. It now reads as a list of what is done and what is still to do (`EngineerWorkbook.StartSheet`).
 > - **One link,** to the menu: "Run all" in a project, "Refresh the workbook" in a workbook with no model. The cell beside it says that Enter runs it there and what else the menu has.

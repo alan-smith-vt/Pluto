@@ -16,6 +16,11 @@
                     4 and 5 are listed when the Start tab names a frame workbook. A workbook with no model (a master)
                     has Refresh the workbook only. Each choice is a process of its own in the same window, so its
                     report shows and its questions are asked there; then the menu comes back.
+  What a run shows (2026-12-09): all, setup, refresh and check print a title, one line a step with how it ended
+  (up to date, done, refreshed, WAITING, STOPPED), and one closing block: DONE, WAITING FOR YOU with what to do, or
+  STOPPED with each problem as where it is, what is wrong and how to fix it. The working lines of each step (what
+  was read, what was kept, every note) go to <project>\calcflow\logs\<run> <date time>.txt, and to the screen as well
+  with -Detail. The other verbs print their lines as they come.
     all             every step that is due, in order, stopping where the engineer is needed (cs\Flow.cs has the
                     rules): -Workbook <CalcFlow.xlsx>. The menu's first choice.
                     With "Frame workbook" on the Start tab (Pluto's frame workbook, the .xlsx the model is kept in):
@@ -65,7 +70,7 @@
     staad           STAAD on the models that are written and have no results yet, or older ones (a template that
                     makes a model; cs\Models.cs), then the summary: -Workbook <CalcFlow.xlsx>
                     [-StaadProgram <SProStaad.exe>] [-StaadOptions /s] [-StaadSeconds 1800]. The launcher
-                    The menu's 6 runs it. Run calcs does the same when Run STAAD on the Start tab is Automatic.
+                    The menu's 6 runs it. The run of the calcs does the same when Run STAAD on the Start tab is Automatic.
     post-process    reads the STAAD .anl and tabulates it: -Workbook <CalcFlow.xlsx> [-Anl <file>] [-NoOpen]
                     The .anl is -Anl, else the workbook's "Anl file" setting, else you are asked for it (a file dialog).
                     -> the analysis package in <workbook folder>\calcflow\package\<anl name>\ and Model_Data.xlsx
@@ -157,9 +162,206 @@ param(
     # for the tests: a program run in place of Excel and the macro, as  <program> "<filled-in copy>" "<model>.std"
     [string]$ModelWriter,
     # all: yes, beforehand, to writing the frame workbook's model over its .std (Run all asks in its window otherwise)
-    [switch]$OverwriteModel
+    [switch]$OverwriteModel,
+    # all, setup, refresh, check: the working lines on the screen too (they are in the log file either way)
+    [switch]$Detail
 )
 $ErrorActionPreference = 'Stop'
+
+# ---- the console (2026-12-09) --------------------------------------------------------------------------------------
+# Run all, Setup, Refresh and Check show a title, one line a step and one closing block that says how it ended and what
+# to do. The working lines every step prints (what was read, what was kept, each note) go to a log file under
+# <project>\calcflow\logs, and to the screen as well with -Detail. Every other verb shows its lines as it always did.
+#   Write-Host      as every working line of this script calls it, is the function below: the line goes to the log,
+#                   and to the screen when the working lines are shown.
+#   Write-CfShow    a line of the layout: always on the screen, and in the log.
+#   Start-CfRun     the title, and the log opened (the lines printed before the project's folder was known go in).
+#   Write-CfStep    one line a step: its number, its name, how it ended; Write-CfSub a line of detail under it.
+#   Close-Cf        the closing block: DONE, WAITING FOR YOU or STOPPED, each problem as where, what, how to fix.
+# A verb that Run all runs as a process of its own (post-process, refresh, calcs, run) is a step of it: the environment
+# tells it so. It shows no title and no closing block, writes to the same log, numbers its step lines on from Run
+# all's, and leaves how it ended in a file for Run all to close with.
+$script:CfLaid = @('all', 'setup', 'refresh', 'check') -contains $Verb
+$script:CfStepOf = "$env:CALCFLOW_STEP"
+$script:CfLogFile = ''
+if ($script:CfStepOf) { $script:CfLogFile = "$env:CALCFLOW_LOG" }
+$script:CfShowAll = [bool]$Detail -or ($env:CALCFLOW_DETAIL -eq '1') -or (-not $script:CfLaid -and -not $script:CfStepOf)
+$script:CfPending = New-Object System.Collections.Generic.List[string]
+$script:CfStepNo = 0
+if ($script:CfStepOf -and "$env:CALCFLOW_STEPNO" -match '^\d+$') { $script:CfStepNo = [int]$env:CALCFLOW_STEPNO }
+$script:CfRule = 62
+
+function Add-CfLog([string]$Text) {
+    if ($script:CfLogFile) { try { [IO.File]::AppendAllText($script:CfLogFile, $Text + "`r`n") } catch { } }
+    elseif ($script:CfLaid -and $script:CfPending.Count -lt 5000) { $script:CfPending.Add($Text) }
+}
+
+function Write-Host {
+    param([Parameter(Position = 0)][object]$Object = '', [ConsoleColor]$ForegroundColor, [switch]$NoNewline)
+    Add-CfLog ([string]$Object)
+    if (-not $script:CfShowAll) { return }
+    if ($PSBoundParameters.ContainsKey('ForegroundColor')) { Microsoft.PowerShell.Utility\Write-Host $Object -ForegroundColor $ForegroundColor -NoNewline:$NoNewline }
+    else { Microsoft.PowerShell.Utility\Write-Host $Object -NoNewline:$NoNewline }
+}
+
+function Write-CfShow([string]$Text, [string]$Color) {
+    Add-CfLog $Text
+    if ($Color) { Microsoft.PowerShell.Utility\Write-Host $Text -ForegroundColor $Color } else { Microsoft.PowerShell.Utility\Write-Host $Text }
+}
+
+# The log of a run opened in the project's folder: the lines printed so far go in first.
+function Open-CfLog {
+    if ($script:CfStepOf -or -not $script:CfLaid -or $script:CfLogFile -or -not $script:CfDir) { return }
+    try {
+        $logs = Join-Path (Join-Path $script:CfDir 'calcflow') 'logs'
+        [void][IO.Directory]::CreateDirectory($logs)
+        $script:CfLogFile = Join-Path $logs ('{0} {1}.txt' -f $script:CfWhat.ToLowerInvariant(), $script:CfStamp.ToString('yyyy-MM-dd HHmmss'))
+        [IO.File]::WriteAllText($script:CfLogFile, ("CalcFlow, {0}, {1}`r`n{2}`r`n`r`n" -f $script:CfWhat, $script:CfStamp.ToString('yyyy-MM-dd HH:mm:ss'), $script:CfDir))
+        foreach ($l in $script:CfPending) { [IO.File]::AppendAllText($script:CfLogFile, $l + "`r`n") }
+    }
+    catch { $script:CfLogFile = '' }
+    $script:CfPending.Clear()
+    $env:CALCFLOW_LOG = $script:CfLogFile
+}
+
+# The title of a run and its log, for a verb run on its own. Dir: the project's folder; What: the run's name.
+# LogLater: the log is opened by Open-CfLog, once the run has something of its own in the folder (a Setup that
+# stops before it writes anything leaves the folder as it found it).
+function Start-CfRun([string]$Dir, [string]$What, [switch]$LogLater) {
+    $script:CfDir = $Dir
+    if ($script:CfStepOf -or -not $script:CfLaid) { return }
+    $stamp = Get-Date
+    $script:CfWhat = $What; $script:CfStamp = $stamp
+    if (-not $LogLater) { Open-CfLog }
+    # the steps this run starts as processes of their own write to the same log, and leave how they ended here
+    $env:CALCFLOW_LOG = $script:CfLogFile
+    $env:CALCFLOW_STEP = $Verb
+    $env:CALCFLOW_OUTCOME = Join-Path (Join-Path (Join-Path $Dir 'calcflow') 'data') 'outcome.json'
+    if ($script:CfShowAll) { $env:CALCFLOW_DETAIL = '1' }
+    $left = ' CalcFlow  -  {0}' -f $What
+    $right = '{0}   {1}' -f (Split-Path -Leaf $Dir), $stamp.ToString('d MMM HH:mm', [Globalization.CultureInfo]::InvariantCulture)
+    Write-CfShow ('=' * $script:CfRule) 'DarkGray'
+    Write-CfShow ($left + (' ' * [Math]::Max(2, $script:CfRule - $left.Length - $right.Length)) + $right) 'White'
+    Write-CfShow ('=' * $script:CfRule) 'DarkGray'
+}
+
+# One line a step. Kind says the colour: ok (done now), same (nothing to do), wait, stop, off (not reached).
+function Write-CfStep([string]$Name, [string]$Outcome, [string]$Kind, [string[]]$Subs) {
+    if (-not $script:CfLaid -and -not $script:CfStepOf) { return }
+    $script:CfStepNo++
+    $env:CALCFLOW_STEPNO = "$($script:CfStepNo)"
+    $color = 'Gray'
+    switch ($Kind) { 'ok' { $color = 'Green' } 'same' { $color = 'DarkGray' } 'wait' { $color = 'Yellow' } 'stop' { $color = 'Red' } 'off' { $color = 'DarkGray' } }
+    $head = ' {0,2}  {1}' -f $script:CfStepNo, $Name.PadRight(18)
+    Add-CfLog ($head + $Outcome)
+    Microsoft.PowerShell.Utility\Write-Host $head -NoNewline
+    Microsoft.PowerShell.Utility\Write-Host $Outcome -ForegroundColor $color
+    foreach ($t in @($Subs)) { if ($t) { Write-CfSub $t } }
+}
+
+# a line of detail under the step just written; Mark: - (said), ! (to look at), or a word such as ok, over
+function Write-CfSub([string]$Text, [string]$Mark = '-', [string]$Color = 'Gray', [switch]$Raw) {
+    if (-not $script:CfLaid -and -not $script:CfStepOf) { return }
+    $lead = '       {0} ' -f $Mark
+    if ($Raw) { Write-CfShow ($lead + $Text) $Color; return }
+    $width = 110 - $lead.Length
+    $first = $true
+    foreach ($line in (Split-CfText $Text $width)) {
+        if ($first) { Write-CfShow ($lead + $line) $Color } else { Write-CfShow ((' ' * $lead.Length) + $line) $Color }
+        $first = $false
+    }
+}
+
+# a sentence broken into lines of a width, at its spaces
+function Split-CfText([string]$Text, [int]$Width) {
+    $lines = @()
+    $line = ''
+    foreach ($w in ("$Text" -split '\s+')) {
+        if (-not $w) { continue }
+        if ($line.Length -gt 0 -and ($line.Length + 1 + $w.Length) -gt $Width) { $lines += $line; $line = $w }
+        elseif ($line.Length -gt 0) { $line = "$line $w" }
+        else { $line = $w }
+    }
+    if ($line) { $lines += $line }
+    return , $lines
+}
+
+# The name of a file for the screen: the folder is said once, in the title. Inside the project: from its folder.
+function Get-CfShort([string]$Path, [string]$Dir) {
+    if (-not $Path) { return '' }
+    if ($Dir -and $Path.StartsWith($Dir, [StringComparison]::OrdinalIgnoreCase)) { return $Path.Substring($Dir.Length).TrimStart('\', '/') }
+    return [IO.Path]::GetFileName($Path)
+}
+
+# How a run ends. Kind: done, waiting, stopped. Head: said beside the word. Lines: plain lines under it. Items: the
+# things to fix, each @{ Where; What; Fix }. Do: what to do, numbered. A step of Run all leaves it all in a file.
+function Close-Cf([string]$Kind, [string]$Head, [string[]]$Lines, $Items, [string[]]$Do, [string]$Color) {
+    if ($script:CfStepOf) {
+        if ($env:CALCFLOW_OUTCOME) {
+            try {
+                [void][IO.Directory]::CreateDirectory((Split-Path -Parent $env:CALCFLOW_OUTCOME))
+                $o = @{ kind = $Kind; head = $Head; lines = @($Lines | Where-Object { $_ }); items = @($Items | Where-Object { $_ }); do = @($Do | Where-Object { $_ }); color = $Color }
+                [IO.File]::WriteAllText($env:CALCFLOW_OUTCOME, ($o | ConvertTo-Json -Depth 4))
+            }
+            catch { }
+        }
+        return
+    }
+    if (-not $script:CfLaid) { return }
+    $word = 'DONE'; $c = 'Green'
+    if ($Kind -eq 'waiting') { $word = 'WAITING FOR YOU'; $c = 'Yellow' }
+    elseif ($Kind -eq 'stopped') { $word = 'STOPPED'; $c = 'Red' }
+    if ($Color) { $c = $Color }
+    $lead = ' ' + $word
+    if ($Head) { if ($Kind -eq 'done') { $lead += '   ' } else { $lead += ': ' } }
+    Write-CfShow ('-' * $script:CfRule) 'DarkGray'
+    $first = $true
+    $headLines = @(Split-CfText $Head (100 - $lead.Length))
+    if ($headLines.Count -eq 0) { $headLines = @('') }
+    foreach ($line in $headLines) { if ($first) { Write-CfShow ($lead + $line) $c } else { Write-CfShow ((' ' * $lead.Length) + $line) $c }; $first = $false }
+    Write-CfShow ('-' * $script:CfRule) 'DarkGray'
+    foreach ($l in @($Lines)) { if ($l) { foreach ($line in (Split-CfText $l 104)) { Write-CfShow (' ' + $line) } } }
+    $n = 0
+    foreach ($it in @($Items)) {
+        if (-not $it) { continue }
+        $n++
+        $lead = ' {0,2}  ' -f $n
+        $pad = ' ' * $lead.Length
+        Write-CfShow ($lead + [string]$it.Where) 'White'
+        foreach ($line in (Split-CfText ([string]$it.What) 98)) { Write-CfShow ($pad + $line) }
+        if ($it.Fix) {
+            $first = $true
+            foreach ($line in (Split-CfText ([string]$it.Fix) 92)) { if ($first) { Write-CfShow ($pad + 'Fix: ' + $line) 'Cyan' } else { Write-CfShow ($pad + '     ' + $line) 'Cyan' }; $first = $false }
+        }
+    }
+    $steps = @($Do | Where-Object { $_ })
+    if ($steps.Count -gt 0) {
+        Write-CfShow ' What to do' 'White'
+        $k = 0
+        foreach ($d in $steps) {
+            $k++
+            $first = $true
+            foreach ($line in (Split-CfText $d 96)) { if ($first) { Write-CfShow ('   {0}. {1}' -f $k, $line) } else { Write-CfShow ('      ' + $line) }; $first = $false }
+        }
+    }
+    if ($script:CfLogFile) { Write-CfShow (' Full log: {0}' -f (Get-CfShort $script:CfLogFile $script:CfDir)) 'DarkGray' }
+}
+
+# how the step that was just run as a process of its own ended, as it left it (null: it left nothing)
+function Read-CfOutcome {
+    $f = $env:CALCFLOW_OUTCOME
+    if (-not $f -or -not (Test-Path -LiteralPath $f)) { return $null }
+    try { $o = [IO.File]::ReadAllText($f) | ConvertFrom-Json } catch { $o = $null }
+    try { [IO.File]::Delete($f) } catch { }
+    return $o
+}
+
+# the lines of a step's outcome as the closing block takes them
+function Get-CfItems($Outcome) {
+    $items = @()
+    if ($Outcome -and $Outcome.items) { foreach ($i in @($Outcome.items)) { $items += @{ Where = [string]$i.Where; What = [string]$i.What; Fix = [string]$i.Fix } } }
+    return , $items
+}
 . (Join-Path $PSScriptRoot 'Import-CalcFlow.ps1')
 . (Join-Path $PSScriptRoot 'Stage.ps1')
 . (Join-Path $PSScriptRoot 'ModelWrite.ps1')
@@ -170,7 +372,12 @@ trap { try { [CalcFlow.Progress]::Close() } catch { }; break }
 
 function Get-CfFull([string]$Path) { return $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path) }
 
-function Stop-CfArgs([string]$Message) { Write-Host $Message -ForegroundColor Red; exit 2 }
+function Stop-CfArgs([string]$Message) {
+    # (a run that cannot start says so on the screen whatever is shown of its working lines)
+    if ($script:CfLaid -or $script:CfStepOf) { Close-Cf 'stopped' '' @($Message) $null $null; if (-not $script:CfShowAll) { Add-CfLog $Message; exit 2 } }
+    Write-Host $Message -ForegroundColor Red
+    exit 2
+}
 
 # project data (packages, registers, plans, harvests of real templates) never lands in the repo; the tests' own
 # output folder (gitignored) is the exception
@@ -398,6 +605,7 @@ function Write-CfSummary($P) {
     Update-CfModelStress $P
     $sum = [CalcFlow.Summary]::Build($P.Set, $P.Library, $reg, $P.Work, $P.Rev)
     $path = [CalcFlow.Summary]::Write($sum, (Join-Path $P.Work 'reports'), $P.Dir)
+    $script:CfSummaryPath = $path
     Write-Host ("summary  {0}: {1} member ends -- {2} OK, {3} over the limit, {4} invalid, {5} failed, {6} not run, {7} gaps / blocked, {8} excluded" -f $path, $sum.Connections.Count,
         $sum.Count('OK'), $sum.Count('Over limit'), $sum.Count('Invalid'), $sum.Count('Failed'), $sum.Count('Not run'), ($sum.Count('Gaps') + $sum.Count('Blocked')), $sum.Count('Excluded')) -ForegroundColor Green
     # the members: STAAD's own code checks of the model (cs\MemberChecks.cs); they do not change the exit code
@@ -488,7 +696,16 @@ function Read-CfAnl([string]$AnlPath, [string]$ProjectDir) {
     Import-PlutoLib
     Write-Host ''
     Write-Host "reading  $AnlPath"
-    $m = [AnlFrameReader]::Read($AnlPath)
+    # (the reader says its passes on the console itself: where the working lines are not shown, they go to the log)
+    $m = $null
+    if ($script:CfShowAll) { $m = [AnlFrameReader]::Read($AnlPath) }
+    else {
+        $out0 = [Console]::Out
+        $cap = New-Object IO.StringWriter
+        try { [Console]::SetOut($cap); $m = [AnlFrameReader]::Read($AnlPath) }
+        finally { [Console]::SetOut($out0) }
+        foreach ($l in ($cap.ToString() -split "`r?`n")) { if ($l.Trim()) { Add-CfLog $l.TrimEnd() } }
+    }
     foreach ($p in $m.Problems) {
         $color = if ($p.Severity -eq 'Error') { 'Red' } else { 'Yellow' }
         $tag = if ($p.Severity -eq 'Error') { '[error]' } else { '[warn ]' }
@@ -496,8 +713,10 @@ function Read-CfAnl([string]$AnlPath, [string]$ProjectDir) {
     }
     if ($m.ErrorCount -gt 0) {
         Write-Host ("not written: the analysis output has {0} error(s). Nothing was changed." -f $m.ErrorCount) -ForegroundColor Red
+        Close-Cf 'stopped' '' @($m.Problems | Where-Object { $_.Severity -eq 'Error' } | Select-Object -First 6 | ForEach-Object { "$($_.Message)" }) $null $null
         exit 1
     }
+    $script:CfReadNotes = @($m.Problems | Where-Object { $_.Severity -ne 'Error' } | ForEach-Object { "$($_.Message)" })
     $work = Join-Path $ProjectDir 'calcflow'
     $name = [IO.Path]::GetFileNameWithoutExtension($AnlPath)
     $pkgDir = Join-Path (Join-Path $work 'package') $name
@@ -530,8 +749,10 @@ function Invoke-CfFrame {
     $code = $LASTEXITCODE
     # (its last RESULT line, for a caller that needs more than the exit code; its own question line is the caller's to word)
     $script:CfFrameResult = $null
+    $script:CfFrameLines = @()
     foreach ($l in @($o)) {
         $line = "$l"
+        $script:CfFrameLines += $line.Trim()
         if ($line -like 'RESULT *') { try { $script:CfFrameResult = $line.Substring(7) | ConvertFrom-Json } catch { } }
         if (-not $line.Trim() -or $line -match '^\[(step|load|ask)\s*\]' -or $line -like 'RESULT *') { continue }
         Write-Host "  $line"
@@ -553,7 +774,7 @@ function Read-CfYes([string]$Title, [string]$Text, [string]$Yes, [string]$No) {
 function Get-CfCurrentPackage([string]$ProjectDir) {
     $work = Join-Path $ProjectDir 'calcflow'
     $ptr = Join-Path $work 'current-package.txt'
-    if (-not (Test-Path -LiteralPath $ptr)) { Stop-CfArgs 'No model has been read for this workbook yet: run "Post-process .ANL" first.' }
+    if (-not (Test-Path -LiteralPath $ptr)) { Stop-CfArgs 'No model has been read for this workbook yet: run Run all first (it reads the model''s results).' }
     $pkgDir = Join-Path (Join-Path $work 'package') ([IO.File]::ReadAllText($ptr).Trim())
     return [CalcFlow.AnalysisPackage]::Load($pkgDir)
 }
@@ -603,7 +824,7 @@ function Show-CfTabs([string]$Wb) {
 function Show-CfDrift([string]$Wb, $Pkg) {
     $notes = Get-CfDrift $Wb $Pkg
     foreach ($n in $notes) { Write-Host "[note ] $n" -ForegroundColor Yellow }
-    if ($notes.Count -gt 0) { Write-Host '         Start tab, "Refresh" brings the workbook up to date and keeps what you have filled in.' -ForegroundColor Yellow }
+    if ($notes.Count -gt 0) { Write-Host '         Refresh (the menu''s 2, and Run all by itself) brings the workbook up to date and keeps what you have filled in.' -ForegroundColor Yellow }
     return $notes.Count
 }
 
@@ -631,8 +852,14 @@ function Invoke-CfCheck([string]$Wb) {
         Write-Host ("{0} {1}: {2}" -f $tag, $p[1], $p[2]) -ForegroundColor $color
     }
     Write-Host ("read     {0} connection marks on {1} templates, {2} beam ends with a connection" -f $x.Marks, $x.Templates, $x.Connections)
+    $wbShort = [IO.Path]::GetFileName($Wb)
+    $rerun = 'Fix each, save, and run it again.'
+    if ($script:CfStepOf -eq 'all') { $rerun = 'Fix each, save, and run Run all again.' }
     if ($x.ErrorCount -gt 0) {
         Write-Host ("check    {0} thing(s) to fix in the workbook. Fix them, save, and check again." -f $x.ErrorCount) -ForegroundColor Red
+        Write-CfStep 'Check' ("{0} PROBLEM(S)" -f $x.ErrorCount) 'stop'
+        $items = @($x.Problems | Where-Object { $_[0] -eq 'Error' } | ForEach-Object { $q = [CalcFlow.Said]::Parts($_[1], $_[2]); @{ Where = $q[0]; What = $q[1]; Fix = $q[2] } })
+        Close-Cf 'stopped' ("{0} thing(s) to fix in {1}" -f $x.ErrorCount, $wbShort) $null $items @($rerun)
         return $false
     }
     $lib = [CalcFlow.Library]::Load($x.LibraryFolder)
@@ -645,7 +872,19 @@ function Invoke-CfCheck([string]$Wb) {
     $ready = @($res.Calcs | Where-Object { $_.Status -eq 'Ready' }).Count
     $color = if ($res.ErrorCount -gt 0) { 'Red' } else { 'Green' }
     Write-Host ("check    {0} of {1} connection calcs are ready: {2} error(s), {3} warning(s). Details in {4}" -f $ready, $res.Calcs.Count, $res.ErrorCount, $res.WarningCount, $planDir) -ForegroundColor $color
-    return ($res.ErrorCount -eq 0)
+    # the layout: one line for the check, what to look at under it, and the problems in the closing block
+    $notes = @($x.Problems | Where-Object { $_[0] -ne 'Error' } | ForEach-Object { "{0}: {1}" -f $_[1], $_[2] }) + @($res.Problems | Where-Object { $_.Severity -ne 'Error' } | ForEach-Object { "$($_.Message)" })
+    if ($res.ErrorCount -gt 0) {
+        Write-CfStep 'Check' ("{0} PROBLEM(S)" -f $res.ErrorCount) 'stop'
+        $items = @($res.Problems | Where-Object { $_.Severity -eq 'Error' } | ForEach-Object { $q = [CalcFlow.Said]::PlanParts($_.Calc, $_.Code, $_.Message); @{ Where = $q[0]; What = $q[1]; Fix = $q[2] } })
+        Close-Cf 'stopped' ("{0} thing(s) stand in the way of the calcs" -f $res.ErrorCount) $null $items @($rerun)
+        return $false
+    }
+    Write-CfStep 'Check' ("ok   {0} connection(s), {1} beam end(s), {2} calc(s) ready" -f $x.Marks, $x.Connections, $ready) 'ok'
+    foreach ($t in ($notes | Select-Object -First 4)) { Write-CfSub $t '!' 'Yellow' }
+    if ($notes.Count -gt 4) { Write-CfSub ("and {0} more notes, in the log" -f ($notes.Count - 4)) '!' 'Yellow' }
+    if ($Verb -eq 'check') { Close-Cf 'done' ("{0} of {1} connection calc(s) are ready to run" -f $ready, $res.Calcs.Count) @('Nothing was calculated: Run all runs them.') $null $null }
+    return $true
 }
 
 switch ($Verb) {
@@ -655,6 +894,9 @@ switch ($Verb) {
         if (-not (Test-Path -LiteralPath $wb)) { Stop-CfArgs "No such workbook: $wb" }
         $dir = Split-Path -Parent $wb
         Assert-CfOutsideRepo $dir
+        Start-CfRun $dir 'Run all'
+        $wbName = [IO.Path]::GetFileName($wb)
+        $again = 'Save, then run Run all again. It carries on from here.'
         $exe = (Get-Process -Id $PID).Path
         $set = [CalcFlow.EngineerWorkbook]::Settings($wb)
         $frameKey = [CalcFlow.EngineerWorkbook]::FrameSetting
@@ -690,21 +932,33 @@ switch ($Verb) {
                     elseif ($null -eq $yes) {
                         Write-CfAll ("waits for you: writing over {0} needs your yes, and there is no window here to ask in." -f $stdName) 'Yellow'
                         Write-Host '         Run all asks in its own window (CalcFlow.cmd); from a script, add -OverwriteModel.'
+                        Write-CfStep 'STAAD model' 'WAITING' 'wait'
+                        Close-Cf 'waiting' ("writing over {0} needs your yes" -f $stdName) @($text, 'There is no window here to ask in.') $null @('Run Run all from CalcFlow.cmd: it asks in its own window. From a script, add -OverwriteModel.')
                         exit 0
                     }
                     else {
                         Write-CfAll ("waits for you: {0} was not written over, at your word. It is not the workbook's model as it is saved now." -f $stdName) 'Yellow'
                         Write-Host ("         Run Run all again and answer yes, or take the change back out of {0}." -f $fname)
+                        Write-CfStep 'STAAD model' 'WAITING' 'wait'
+                        Close-Cf 'waiting' ("{0} was not written over, at your word" -f $stdName) @(("It is not the model as {0} holds it now, so nothing further was run." -f $fname)) $null @(("Run Run all again and answer yes, or take the change back out of {0}." -f $fname))
                         exit 0
                     }
                 }
                 if ($code -ne 0) {
                     Write-CfAll ("stopped: {0} was not written. The lines above name what the frame workbook has to change." -f $stdName) 'Red'
                     Write-Host '         Then run Run all again.'
+                    Write-CfStep 'STAAD model' 'STOPPED' 'stop'
+                    # what the frame workbook's runner refused, as it said it
+                    $refused = @($script:CfFrameLines | Where-Object { $_ -match '^\[(refuse|error)\s*\]' } | ForEach-Object { ($_ -replace '^\[\w+\s*\]\s*', '') })
+                    Close-Cf 'stopped' ("{0} was not written from {1}" -f $stdName, $fname) $refused $null @(("Change that in {0}, save it, then run Run all again." -f $fname))
                     exit 1
                 }
+                Write-CfStep 'STAAD model' ("written  {0} from {1}" -f $stdName, $fname) 'ok'
             }
-            else { Write-CfAll ("the STAAD model: {0} and {1} are one model, nothing to write" -f $stdName, $fname) }
+            else {
+                Write-CfAll ("the STAAD model: {0} and {1} are one model, nothing to write" -f $stdName, $fname)
+                Write-CfStep 'STAAD model' 'up to date' 'same'
+            }
 
             # ---- what it prints: a model whose results would not hold what is read is not run
             $missing = @([CalcFlow.Flow]::Missing([CalcFlow.Flow]::Prints($std), [CalcFlow.ProjectBook]::TakesReactions($wb)))
@@ -712,6 +966,8 @@ switch ($Verb) {
                 Write-CfAll ("stopped: the results of {0} would not hold what CalcFlow reads. STAAD was not run." -f $stdName) 'Red'
                 foreach ($m in $missing) { Write-Host "[fix  ] $m" -ForegroundColor Red }
                 Write-Host ("         Save {0}, then run Run all again." -f $fname)
+                Write-CfStep 'STAAD analysis' 'STOPPED' 'stop'
+                Close-Cf 'stopped' ("the results of {0} would not hold what CalcFlow reads, so STAAD was not run" -f $stdName) $null @($missing | ForEach-Object { @{ Where = $fname; What = "$_"; Fix = '' } }) @(("Save {0}, then run Run all again." -f $fname))
                 exit 1
             }
 
@@ -725,6 +981,11 @@ switch ($Verb) {
                     Write-CfAll ("stopped: STAAD is to run on {0} ({1}), and its engine was not found." -f $stdName, $why) 'Red'
                     Show-CfNoEngine $choice.Program
                     Write-Host ("         Or run {0} in STAAD.Pro yourself; then run Run all again." -f $std)
+                    Write-CfStep 'STAAD analysis' 'STOPPED' 'stop'
+                    $where = "Tab Start (under Settings), '$([CalcFlow.EngineerWorkbook]::StaadProgramSetting)'"
+                    $what = "STAAD is to run on $stdName ($why), and its engine ($([CalcFlow.Staad]::Engine)) was not found."
+                    if ($choice.Program) { $what = "STAAD is to run on $stdName ($why), and its engine is not at '$($choice.Program)'." }
+                    Close-Cf 'stopped' 'STAAD was not found' $null @(@{ Where = $where; What = $what; Fix = "Give the full path of $([CalcFlow.Staad]::Engine) there (it is in the STAAD\SProStaad folder of the installation). Or run $stdName in STAAD.Pro yourself." }) @(("Save {0}, then run Run all again." -f $wbName))
                     exit 1
                 }
                 Write-CfAll ("STAAD: analysing {0} ({1}): ""{2}"" STAAD ""{0}"" {3}" -f $stdName, $why, $staadExe, $choice.Options) 'Cyan'
@@ -739,9 +1000,14 @@ switch ($Verb) {
                     Write-CfAll ("stopped: {0} ({1:0} s)." -f $how, $r.Seconds) 'Red'
                     if ($row.Anl) { Write-Host ("         See {0}: its lines of stars with ERROR say what STAAD stopped on." -f $row.Anl) -ForegroundColor Red }
                     Write-Host ("         Fix the model in {0}, save, then run Run all again." -f $fname)
+                    Write-CfStep 'STAAD analysis' 'STOPPED' 'stop'
+                    $see = @()
+                    if ($row.Anl) { $see = @(("See {0}: its lines of stars with ERROR say what STAAD stopped on." -f [IO.Path]::GetFileName($row.Anl))) }
+                    Close-Cf 'stopped' $how $see $null @(("Fix the model in {0}, save, then run Run all again." -f $fname))
                     exit 1
                 }
                 Write-Host ("  {0} ({1:0} s)" -f $how, $r.Seconds) -ForegroundColor Green
+                Write-CfStep 'STAAD analysis' ("done  {0:0} s" -f $r.Seconds) 'ok' @($how)
             }
             else {
                 $v = [CalcFlow.Staad]::Verdict([CalcFlow.Flow]::AnlOf($std))
@@ -749,9 +1015,12 @@ switch ($Verb) {
                     Write-CfAll ("stopped: the results of {0} did not end well: {1}." -f $stdName, $v.Text) 'Red'
                     Write-Host ("         See {0}: its lines of stars with ERROR say what STAAD stopped on." -f [CalcFlow.Flow]::AnlOf($std)) -ForegroundColor Red
                     Write-Host ("         Fix the model in {0}, save, then run Run all again." -f $fname)
+                    Write-CfStep 'STAAD analysis' 'STOPPED' 'stop'
+                    Close-Cf 'stopped' ("the results of {0} did not end well: {1}" -f $stdName, $v.Text) @(("See {0}: its lines of stars with ERROR say what STAAD stopped on." -f [IO.Path]::GetFileName([CalcFlow.Flow]::AnlOf($std)))) $null @(("Fix the model in {0}, save, then run Run all again." -f $fname))
                     exit 1
                 }
                 Write-CfAll ("STAAD: {0} has its results, not older than it ({1})" -f $stdName, $v.Text)
+                Write-CfStep 'STAAD analysis' 'up to date' 'same'
             }
             $anlPath = [CalcFlow.Flow]::AnlOf($std)
         }
@@ -764,6 +1033,7 @@ switch ($Verb) {
             if (-not $anlPath) { Stop-CfArgs "Run all has no model to start from: on the Start tab give `"$frameKey`" (the frame workbook the model is kept in) or `"$anlKey`" (a STAAD .anl), save, and run it again." }
             if (-not (Test-Path -LiteralPath $anlPath -PathType Leaf)) { Stop-CfArgs "No such .anl: $anlPath (Start tab, `"$anlKey`")." }
             Write-CfAll ("the model: no frame workbook is named on the Start tab; starting from {0}" -f $anlPath)
+            Write-CfStep 'Model' ("results from {0}" -f [IO.Path]::GetFileName($anlPath)) 'same'
         }
 
         # ---- the results read, when they are new
@@ -775,10 +1045,22 @@ switch ($Verb) {
             & $exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath post-process -Workbook $wb -Anl $anlPath -NoOpen
             if ($LASTEXITCODE -ne 0) {
                 Write-CfAll ("stopped: {0} could not be read. The lines above say why; fix the model, then run Run all again." -f $anlName) 'Red'
+                Write-CfStep 'Read results' 'STOPPED' 'stop'
+                $o = Read-CfOutcome
+                $why2 = @()
+                if ($o -and $o.lines) { $why2 = @($o.lines) }
+                Close-Cf 'stopped' ("{0} could not be read" -f $anlName) $why2 (Get-CfItems $o) @('Fix the model, run STAAD on it again, then run Run all again.')
                 exit 1
             }
+            $o = Read-CfOutcome
+            $subs = @()
+            if ($o -and $o.lines) { $subs = @($o.lines) }
+            Write-CfStep 'Read results' ("read  {0}" -f $anlName) 'ok' $subs
         }
-        else { Write-CfAll ("the results: {0} is the one read last, unchanged" -f $anlName) }
+        else {
+            Write-CfAll ("the results: {0} is the one read last, unchanged" -f $anlName)
+            Write-CfStep 'Read results' 'up to date' 'same'
+        }
 
         # ---- the workbook brought up to date, when the model or the templates differ from it
         $pkg = Get-CfCurrentPackage $dir
@@ -797,18 +1079,29 @@ switch ($Verb) {
             # (the reading of the results has just listed them)
             if (-not $readNow) { foreach ($n in $notes) { Write-Host "[note ] $n" -ForegroundColor Yellow } }
             & $exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath refresh -Workbook $wb -NoOpen
-            if ($LASTEXITCODE -eq 3) {
+            $refreshCode = $LASTEXITCODE
+            $o = Read-CfOutcome
+            $subs = @()
+            if ($o -and $o.lines) { $subs = @($o.lines) }
+            if ($refreshCode -eq 3) {
                 # the workbook is refreshed, and something typed is not in it: the engineer looks before anything is calculated
                 Write-CfAll 'stopped: the refresh could not carry everything you had typed (the lines marked [lost ] above).' 'Red'
                 Write-Host '         Look at them, and type again what still matters (the workbook as it was is kept in calcflow\backups).' -ForegroundColor Red
                 Write-Host '         Then run Run all again: it carries on from here.' -ForegroundColor Red
+                Write-CfStep 'Workbook' 'refreshed, NOT EVERYTHING CARRIED' 'stop' $subs
+                Close-Cf 'stopped' ("the refresh could not carry everything you had typed in {0}" -f $wbName) $null (Get-CfItems $o) @('Look at each, and type again what still matters. The workbook as it was is kept in calcflow\backups.', 'Then run Run all again. It carries on from here.')
                 if (-not $NoOpen -and (Test-CfWindows) -and [Environment]::UserInteractive) { Invoke-Item -LiteralPath $wb }
                 exit 1
             }
-            if ($LASTEXITCODE -ne 0) {
+            if ($refreshCode -ne 0) {
                 Write-CfAll 'stopped: the workbook was not refreshed (the lines above say why). Then run Run all again.' 'Red'
+                Write-CfStep 'Workbook' 'STOPPED' 'stop'
+                $why2 = @()
+                if ($o -and $o.lines) { $why2 = @($o.lines) }
+                Close-Cf 'stopped' ("{0} was not refreshed" -f $wbName) $why2 (Get-CfItems $o) @('Then run Run all again.')
                 exit 1
             }
+            Write-CfStep 'Workbook' 'refreshed' 'ok' $subs
             $refreshed = $true
             $toFill = @([CalcFlow.ProjectBook]::BlankEndCells($wb) | Where-Object { -not $blankWas.Contains($_) })
             $after = Get-CfDrift $wb $pkg
@@ -816,10 +1109,11 @@ switch ($Verb) {
             foreach ($n in $after) { Write-Host "[note ] the refresh did not settle: $n" -ForegroundColor Yellow }
         }
         else {
-            if ($notes.Count -eq 0) { [CalcFlow.Flow]::Leave($dir, $null); Write-CfAll 'the workbook: it holds the model and the templates as they are' }
+            if ($notes.Count -eq 0) { [CalcFlow.Flow]::Leave($dir, $null); Write-CfAll 'the workbook: it holds the model and the templates as they are'; Write-CfStep 'Workbook' 'up to date' 'same' }
             else {
                 Write-CfAll ("the workbook: not refreshed again for {0} thing(s) the last refresh did not settle" -f $notes.Count)
                 foreach ($n in $notes) { Write-Host "[note ] $n" -ForegroundColor Yellow }
+                Write-CfStep 'Workbook' ("not refreshed again: {0} thing(s) the last refresh did not settle" -f $notes.Count) 'wait' @($notes | Select-Object -First 6)
             }
         }
 
@@ -836,7 +1130,18 @@ switch ($Verb) {
             }
             Write-Host '         Save, then run Run all again: it carries on from here.'
             # (no summary is written here: it is written once, with the calcs. Where the members are meanwhile:)
-            if ([CalcFlow.MemberChecks]::Load($pkg.Folder).Any) { Write-Host ("         STAAD's member checks are in {0} meanwhile (tab Code Check); the summary lists them once the calcs have run." -f [CalcFlow.ModelData]::FileName) }
+            $members = [CalcFlow.MemberChecks]::Load($pkg.Folder).Any
+            if ($members) { Write-Host ("         STAAD's member checks are in {0} meanwhile (tab Code Check); the summary lists them once the calcs have run." -f [CalcFlow.ModelData]::FileName) }
+            Write-CfStep 'Your part' 'WAITING' 'wait'
+            Write-CfStep 'Calcs' 'not started' 'off'
+            $say = @()
+            if ($tabsLine) { $say += 'A template''s tab comes up at the next Run all, once one of its connections is chosen at a beam end or is new on 1 Connections.' }
+            if ($members) { $say += ("STAAD's member checks are in {0} meanwhile (tab Code Check)." -f [CalcFlow.ModelData]::FileName) }
+            Close-Cf 'waiting' 'no beam end has a connection yet' $say $null @(
+                ("Open {0}. On 1 Connections, name each connection and choose its template." -f $wbName),
+                'On 2 Beam ends, choose a connection at each beam end that needs a calc (Connection I, Connection J).',
+                'On 3 Load cases, mark the cases that count (Use = Y).',
+                $again)
             if (-not $NoOpen -and (Test-CfWindows) -and [Environment]::UserInteractive) { Invoke-Item -LiteralPath $wb }
             exit 0
         }
@@ -852,6 +1157,20 @@ switch ($Verb) {
             }
             Write-Host ("         In {0}: fill in those rows (a cell left blank leaves the template's cell empty)." -f [IO.Path]::GetFileName($wb))
             Write-Host '         Save, then run Run all again: it carries on from here.'
+            Write-CfStep 'Your part' 'WAITING' 'wait'
+            Write-CfStep 'Calcs' 'not started' 'off'
+            # each tab, its columns, and the beam ends whose cells are empty
+            $what = @()
+            foreach ($g in $byTab) {
+                $cols = @($g.Group | ForEach-Object { ("$_" -split '\|')[3] } | Sort-Object -Unique)
+                $rows = @($g.Group | ForEach-Object { $p = "$_" -split '\|'; 'beam {0}, end {1}' -f $p[1], $p[2] } | Select-Object -Unique)
+                $list = ($rows | Select-Object -First 8) -join '; '
+                if ($rows.Count -gt 8) { $list += ("; and {0} more" -f ($rows.Count - 8)) }
+                $what += @{ Where = ("Tab {0}, column {1}" -f $g.Name, ($cols -join ', ')); What = ("Nothing is typed yet for: {0}." -f $list); Fix = '' }
+            }
+            Close-Cf 'waiting' 'the beam ends just listed have nothing typed yet' $null $what @(
+                ("Open {0} and fill in those cells. Leave one blank only if the template's cell should stay empty." -f $wbName),
+                $again)
             if (-not $NoOpen -and (Test-CfWindows) -and [Environment]::UserInteractive) { Invoke-Item -LiteralPath $wb }
             exit 0
         }
@@ -879,7 +1198,14 @@ switch ($Verb) {
             }
             catch { $waiting = 0 }
         }
-        if ($code -ne 0) { Write-CfAll 'stopped: the lines above say what to fix. Then run Run all again.' 'Red' }
+        $o = Read-CfOutcome
+        if ($code -ne 0) {
+            Write-CfAll 'stopped: the lines above say what to fix. Then run Run all again.' 'Red'
+            $head = 'the calcs did not all run'
+            $lines2 = @(); $do2 = @('Then save and run Run all again.')
+            if ($o) { if ($o.head) { $head = [string]$o.head }; if ($o.lines) { $lines2 = @($o.lines) }; if ($o.do) { $do2 = @($o.do) } }
+            Close-Cf 'stopped' $head $lines2 (Get-CfItems $o) $do2
+        }
         elseif ($waiting -gt 0) {
             Write-CfAll ("waits for you: {0} STAAD model(s) are not written or not analysed yet (the 'models' lines above say what each needs)." -f $waiting) 'Yellow'
             $k = [CalcFlow.EngineerWorkbook]::WriteModelsSetting
@@ -891,8 +1217,19 @@ switch ($Verb) {
                 Write-Host '         (or set Write models = Automatic on the Start tab, and the run does it).'
             }
             Write-Host '         Then run Run all again: with Run STAAD = Automatic on the Start tab it analyses them and reads their stresses.'
+            $lines2 = @()
+            if ($o -and $o.lines) { $lines2 = @($o.lines) }
+            Close-Cf 'waiting' ("{0} STAAD model(s) are not written or not analysed yet" -f $waiting) $lines2 $null @(
+                'For a model that is not written: open its filled-in calc (the Models tab says which), run the template''s macro and save the .std where the tab says. Or set Write models = Automatic on the Start tab.',
+                'Then run Run all again. With Run STAAD = Automatic on the Start tab it analyses them and reads their stresses.')
         }
-        else { Write-CfAll 'done: every step that was due is done. The summary is in calcflow\reports.' 'Green' }
+        else {
+            Write-CfAll 'done: every step that was due is done. The summary is in calcflow\reports.' 'Green'
+            $head = 'every step that was due is done'
+            $lines2 = @(); $c2 = ''
+            if ($o) { if ($o.head) { $head = [string]$o.head }; if ($o.lines) { $lines2 = @($o.lines) }; if ($o.color) { $c2 = [string]$o.color } }
+            Close-Cf 'done' $head $lines2 $null $null $c2
+        }
         & $reopen
         exit $code
     }
@@ -981,8 +1318,10 @@ switch ($Verb) {
         elseif (-not $Templates -and -not (Test-Path -LiteralPath $wb)) { Stop-CfArgs 'setup needs -Master <the master CalcFlow.xlsx> or -Templates <the templates folder>.' }
         Assert-CfWritable $folder
         if (-not (Test-Path -LiteralPath $folder -PathType Container)) { New-Item -ItemType Directory -Force -Path $folder | Out-Null }
+        Start-CfRun $folder 'Setup' -LogLater
         Write-Host ''
         Write-Host "folder   $folder"
+        $setupAgain = 'Then run Setup again.'
 
         # ---- 1. the frame workbook: the one that is here, else written from the STAAD model that is here
         $named = ''
@@ -995,15 +1334,19 @@ switch ($Verb) {
         if ($named) {
             $frameName = $named
             Write-Host ("frame    {0}: named on {1}'s Start tab" -f $named, $name)
+            Write-CfStep 'Frame workbook' ("{0}, named on {1}'s Start tab" -f $named, $name) 'same'
         }
         elseif ($frames.Count -gt 1) {
             Write-Host ("stopped  {0} frame workbooks are in this folder: {1}." -f $frames.Count, ((@($frames | ForEach-Object { [IO.Path]::GetFileName($_) })) -join ', ')) -ForegroundColor Red
             Write-Host '         Setup cannot tell which one the project is. Keep one here (move the others), then run Setup again.' -ForegroundColor Red
+            Write-CfStep 'Frame workbook' 'STOPPED' 'stop'
+            Close-Cf 'stopped' ("{0} frame workbooks are in this folder" -f $frames.Count) @(((@($frames | ForEach-Object { [IO.Path]::GetFileName($_) })) -join ', '), 'Setup cannot tell which one the project is.') $null @('Keep one here and move the others.', $setupAgain)
             exit 1
         }
         elseif ($frames.Count -eq 1) {
             $frameName = [IO.Path]::GetFileName($frames[0])
             Write-Host ("frame    {0}: the frame workbook of this folder, left as it is" -f $frameName)
+            Write-CfStep 'Frame workbook' ("{0}, left as it is" -f $frameName) 'same'
         }
         else {
             # no frame workbook yet: it is written from the project's STAAD model, and the model stays as it is
@@ -1011,11 +1354,15 @@ switch ($Verb) {
             if ($stds.Count -eq 0) {
                 Write-Host 'stopped  no STAAD model (.std) and no frame workbook is in this folder.' -ForegroundColor Red
                 Write-Host '         Setup starts from the project''s STAAD model: put its .std here (or its frame workbook), then run Setup again.' -ForegroundColor Red
+                Write-CfStep 'Frame workbook' 'STOPPED' 'stop'
+                Close-Cf 'stopped' 'no STAAD model (.std) and no frame workbook is in this folder' @('Setup starts from the project''s STAAD model.') $null @('Put the project''s .std in this folder (or its frame workbook).', $setupAgain)
                 exit 1
             }
             if ($stds.Count -gt 1) {
                 Write-Host ("stopped  {0} STAAD models are in this folder: {1}." -f $stds.Count, ((@($stds | ForEach-Object { [IO.Path]::GetFileName($_) })) -join ', ')) -ForegroundColor Red
                 Write-Host '         Setup cannot tell which one the project is. Keep one here (move the others), then run Setup again.' -ForegroundColor Red
+                Write-CfStep 'Frame workbook' 'STOPPED' 'stop'
+                Close-Cf 'stopped' ("{0} STAAD models are in this folder" -f $stds.Count) @(((@($stds | ForEach-Object { [IO.Path]::GetFileName($_) })) -join ', '), 'Setup cannot tell which one the project is.') $null @('Keep one here and move the others.', $setupAgain)
                 exit 1
             }
             $stdName = [IO.Path]::GetFileName($stds[0])
@@ -1024,21 +1371,30 @@ switch ($Verb) {
             $ownBase = Join-Path $folder ([IO.Path]::GetFileNameWithoutExtension($stds[0]))
             if (Test-Path -LiteralPath $ownBase -PathType Container) {
                 Write-Host ("stopped  a folder named {0} is here, where the frame workbook's files would be named. Rename one of the two, then run Setup again." -f [IO.Path]::GetFileName($ownBase)) -ForegroundColor Red
+                Write-CfStep 'Frame workbook' 'STOPPED' 'stop'
+                Close-Cf 'stopped' ("a folder named {0} is here, where the frame workbook's files would be named" -f [IO.Path]::GetFileName($ownBase)) $null $null @('Rename the folder or the model.', $setupAgain)
                 exit 1
             }
             if ((Invoke-CfFrame -In $stds[0] -Xlsx -Out $ownBase -MenuLauncher ([CalcFlow.EngineerWorkbook]::MenuLauncher)) -ne 0) {
                 Write-Host ("stopped  the frame workbook was not written from {0}: the lines above say what in the model it cannot take." -f $stdName) -ForegroundColor Red
+                Write-CfStep 'Frame workbook' 'STOPPED' 'stop'
+                $refused = @($script:CfFrameLines | Where-Object { $_ -match '^\[(refuse|error)\s*\]' } | ForEach-Object { ($_ -replace '^\[\w+\s*\]\s*', '') })
+                Close-Cf 'stopped' ("the frame workbook was not written from {0}" -f $stdName) (@('The model holds something the frame workbook cannot take exactly:') + $refused) $null @(("Change that in {0} (in STAAD.Pro), or tell the tool's maintainer what it stopped on." -f $stdName), $setupAgain)
                 exit 1
             }
             $made = @([CalcFlow.Flow]::FrameWorkbooks($folder))
             if ($made.Count -ne 1) {
                 Write-Host ("stopped  the frame workbook written from {0} was not found in this folder." -f $stdName) -ForegroundColor Red
+                Write-CfStep 'Frame workbook' 'STOPPED' 'stop'
+                Close-Cf 'stopped' ("the frame workbook written from {0} was not found in this folder" -f $stdName) $null $null $null
                 exit 1
             }
             $frameName = [IO.Path]::GetFileName($made[0])
+            Write-CfStep 'Frame workbook' ("written  {0} from {1}" -f $frameName, $stdName) 'ok' @(("{0} is the model from here on. {1} is left as it is until the workbook changes; Run all then asks before it writes it." -f $frameName, $stdName))
             Write-Host ("frame    {0}: the model from here on. {1} is left as it is until the workbook changes." -f $frameName, $stdName)
             Write-Host ("         Run all then asks before it writes {0} from the workbook, every time, and keeps a dated copy of a model the tool did not write." -f $stdName)
         }
+        Open-CfLog       # (the folder has its frame workbook: from here on Setup writes in it)
         # (a frame workbook needs no launcher of its own here: CalcFlow.cmd writes its STAAD model and shows it in 3D.
         # One brought into the folder keeps the launchers it came with, and its Start sheet's links as they are.)
         $framePath = $frameName
@@ -1048,6 +1404,7 @@ switch ($Verb) {
         # ---- 2. CalcFlow.xlsx: written from the master, never over one that is here
         if (Test-Path -LiteralPath $wb) {
             Write-Host ("kept     {0}: it is yours once written, and is never written over" -f $wb)
+            Write-CfStep $name 'kept: it is yours once written, and is never written over' 'same'
             if (-not $named -and $frameName) { Write-Host ("[note ] its `"{0}`" setting (Start tab) is blank: type {1} there, and Run all starts from it." -f $frameKey, $frameName) -ForegroundColor Yellow }
         }
         elseif ($masterPath) {
@@ -1057,28 +1414,36 @@ switch ($Verb) {
                 $why = $_.Exception.Message
                 if ($_.Exception.InnerException) { $why = $_.Exception.InnerException.Message }
                 Write-Host "stopped  $why" -ForegroundColor Red
+                Write-CfStep $name 'STOPPED' 'stop'
+                Close-Cf 'stopped' ("{0} was not written from the master" -f $name) @($why) $null @($setupAgain)
                 exit 1
             }
             foreach ($n in $copyNotes) { Write-Host "[note ] $n" -ForegroundColor Yellow }
             Write-Host ("written  {0}: from the master as it is saved now ({1}), with `"{2}`" = {3}" -f $wb, $masterPath, $frameKey, $frameName) -ForegroundColor Green
             Show-CfTabs $wb
+            Write-CfStep $name 'written from the master, as it is saved now' 'ok' (@(("master: {0}" -f $masterPath)) + @($copyNotes | Select-Object -First 6))
         }
         else {
             $tdir = Get-CfFull $Templates[0]
             $h = Read-CfTemplates
             [void][CalcFlow.EngineerWorkbook]::WriteNew($folder, $script, $null, $h, $tdir, $frameName)
             Write-Host ("written  {0}: made from the templates folder (no master was given), with `"{1}`" = {2}" -f $wb, $frameKey, $frameName) -ForegroundColor Green
+            Write-CfStep $name 'written from the templates folder (no master was given)' 'ok'
         }
 
         # ---- 3. the launchers
         foreach ($f in [CalcFlow.EngineerWorkbook]::WriteLaunchers($folder, $script)) { Write-Host "written  $f" -ForegroundColor Green }
-
+        Write-CfStep 'Launcher' ("written  {0}" -f [CalcFlow.EngineerWorkbook]::MenuLauncher) 'ok'
         # ---- 4. what to do next
         Write-Host ''
         Write-Host ("next     1. Open {0} and finish the model there." -f $frameName)
         Write-Host ("         2. Double-click {0} and press Enter for Run all (or click the link on {1}'s Start tab): it writes the STAAD model," -f [CalcFlow.EngineerWorkbook]::MenuLauncher, $name)
         Write-Host '            runs STAAD, reads the results, brings the workbook up to date, and stops for you to choose a connection at the beam ends.'
         Write-Host '         3. Choose them on 2 Beam ends, mark the load cases, and run Run all again: it carries on to the calcs.'
+        Close-Cf 'done' 'the project is set up' $null $null @(
+            ("Open {0} and finish the model there." -f $frameName),
+            ("Double-click {0} and press Enter for Run all. It writes the STAAD model, runs STAAD, reads the results, and stops for you to choose a connection at the beam ends." -f [CalcFlow.EngineerWorkbook]::MenuLauncher),
+            'Choose them on 2 Beam ends, mark the load cases on 3 Load cases, and run Run all again. It carries on to the calcs.')
         exit 0
     }
     'new' {
@@ -1111,6 +1476,8 @@ switch ($Verb) {
         Need 'Workbook' $Workbook
         $wb = Get-CfFull $Workbook
         if (-not (Test-Path -LiteralPath $wb)) { Stop-CfArgs "No such workbook: $wb" }
+        Assert-CfOutsideRepo (Split-Path -Parent $wb)
+        Start-CfRun (Split-Path -Parent $wb) 'Check'
         if (Invoke-CfCheck $wb) { exit 0 }
         exit 1
     }
@@ -1146,9 +1513,9 @@ switch ($Verb) {
         if (-not (Test-Path -LiteralPath $wb)) { Stop-CfArgs "No such workbook: $wb" }
         $Work = Join-Path (Split-Path -Parent $wb) 'calcflow'
         $Plan = Join-Path $Work 'plan'
-        if (-not (Test-Path -LiteralPath (Join-Path $Plan 'calcs.csv'))) { Stop-CfArgs "Nothing has been run yet for $wb. Run calcs first: a model is written from a calc's filled-in copy." }
+        if (-not (Test-Path -LiteralPath (Join-Path $Plan 'calcs.csv'))) { Stop-CfArgs "Nothing has been run yet for $wb. Run all first: a model is written from a calc's filled-in copy." }
         $P = Open-CfPlan
-        foreach ($w in [CalcFlow.PlanManifest]::Stale($P.Dir)) { Write-Host "[stale] $w (the models are those of the last Run calcs)" -ForegroundColor Yellow }
+        foreach ($w in [CalcFlow.PlanManifest]::Stale($P.Dir)) { Write-Host "[stale] $w (the models are those of the last run of the calcs)" -ForegroundColor Yellow }
         $start = [CalcFlow.EngineerWorkbook]::Settings($wb)
         $k = [CalcFlow.EngineerWorkbook]::WriteModelsSetting
         if ($start.ContainsKey($k) -and "$($start[$k])".Trim() -like 'auto*') { $WriteModels = 'Automatic' }
@@ -1163,12 +1530,15 @@ switch ($Verb) {
         if (-not (Test-Path -LiteralPath $wb)) { Stop-CfArgs "No such workbook: $wb" }
         $dir = Split-Path -Parent $wb
         Assert-CfOutsideRepo $dir
+        Start-CfRun $dir 'Refresh'
+        $wbName = [IO.Path]::GetFileName($wb)
         # the workbook is rewritten, so Excel must have closed it: wait for that (the step is started from inside it)
         if ([CalcFlow.SharedFile]::IsLocked($wb)) {
             if ($NoWait) { Stop-CfArgs "$([IO.Path]::GetFileName($wb)) is open in Excel: save and close it, then refresh." }
-            Write-Host ''
-            Write-Host ("{0} is open in Excel." -f [IO.Path]::GetFileName($wb)) -ForegroundColor Yellow
-            Write-Host 'SAVE it and CLOSE it now: the refresh starts when it is closed, and opens it again when it is done.' -ForegroundColor Yellow
+            # (said on the screen whatever is shown of the working lines: it is the engineer who has to act)
+            Write-CfShow ''
+            Write-CfShow ("{0} is open in Excel." -f [IO.Path]::GetFileName($wb)) 'Yellow'
+            Write-CfShow 'SAVE it and CLOSE it now: the refresh starts when it is closed, and opens it again when it is done.' 'Yellow'
             $waited = 0
             while ([CalcFlow.SharedFile]::IsLocked($wb)) {
                 Start-Sleep -Seconds 1
@@ -1199,11 +1569,14 @@ switch ($Verb) {
         else { Write-Host 'No templates folder is given (Start tab): the template tabs stay as they are.' -ForegroundColor Yellow }
         $pkg = $null
         if (Test-Path -LiteralPath (Join-Path (Join-Path $dir 'calcflow') 'current-package.txt')) { $pkg = Get-CfCurrentPackage $dir }
-        else { Write-Host 'No model has been read yet (Post-process .ANL): 2 Beam ends and 3 Load cases stay as they are.' -ForegroundColor Yellow }
+        else { Write-Host 'No model has been read yet (Run all reads it): 2 Beam ends and 3 Load cases stay as they are.' -ForegroundColor Yellow }
         $res = [CalcFlow.EngineerWorkbook]::Refresh($wb, (Join-Path $PSScriptRoot 'CalcFlow.ps1'), $pkg, $h, $tdir)
         $said = @($res.Said); $lost = @($res.Lost)
         foreach ($n in $said) { Write-Host "[note ] $n" -ForegroundColor Yellow }
         foreach ($n in $lost) { Write-Host "[lost ] $n" -ForegroundColor Red }
+        # the templates that could not be read are said with the notes: the workbook was written without them
+        $unread = @()
+        if ($h) { $unread = @($h.Problems | ForEach-Object { "could not be read: $_" }) + @($h.Skipped | ForEach-Object { "passed over: {0} ({1})" -f $_[0], $_[1] }) }
         Write-Host ("kept     {0} (the workbook as it was)" -f $res.Backup)
         $line = [CalcFlow.ProjectBook]::SheetsLine($res.Workbook)
         if ($line) { Write-Host "sheets   $line" }
@@ -1215,6 +1588,29 @@ switch ($Verb) {
         else {
             Write-Host ("written  {0}: {1} thing(s) you had typed are NOT in it: the line(s) marked [lost ] above say which{2}." -f $res.Workbook, $lost.Count, $counted) -ForegroundColor Red
             Write-Host ("         They are in the workbook as it was: {0}, in {1}." -f [IO.Path]::GetFileName($res.Backup), (Split-Path -Parent $res.Backup)) -ForegroundColor Red
+        }
+        # the layout: what the refresh says of its work, each note a line under its step
+        $subs = @($unread) + @($said)
+        $shown = @($subs | Select-Object -First 8)
+        if ($subs.Count -gt 8) { $shown += ("and {0} more, in the log" -f ($subs.Count - 8)) }
+        $tabsNow = [CalcFlow.ProjectBook]::TabsLine($res.Workbook)
+        $items = @($lost | ForEach-Object { @{ Where = $wbName; What = "$_"; Fix = '' } })
+        if ($lost.Count -gt 0) {
+            if (-not $script:CfStepOf) { Write-CfStep 'Workbook' 'refreshed, NOT EVERYTHING CARRIED' 'stop' $shown }
+            Close-Cf 'stopped' ("{0} thing(s) you had typed are not in the refreshed {1}" -f $lost.Count, $wbName) $shown $items @(
+                ("Look at each, and type again what still matters. The workbook as it was is {0}, in calcflow\backups." -f [IO.Path]::GetFileName($res.Backup)))
+        }
+        else {
+            $outcome = 'refreshed'
+            if ($unread.Count -gt 0) { $outcome = ("refreshed, {0} template file(s) not read" -f $unread.Count) }
+            if (-not $script:CfStepOf) { Write-CfStep 'Workbook' $outcome 'ok' $shown }
+            $tail = @()
+            if ($tabsNow) { $tail += ("Template tabs: {0}." -f $tabsNow) }
+            $tail += ("The workbook as it was: {0}, in calcflow\backups." -f [IO.Path]::GetFileName($res.Backup))
+            $c2 = ''
+            if ($unread.Count -gt 0) { $c2 = 'Yellow' }
+            if ($script:CfStepOf) { Close-Cf 'done' '' $shown $null $null }
+            else { Close-Cf 'done' 'everything you had filled in is carried over' $tail $null $null $c2 }
         }
         if (-not $NoOpen -and (Test-CfWindows) -and [Environment]::UserInteractive) { Invoke-Item -LiteralPath $res.Workbook }
         # 3: written, and something typed was not carried (Run all stops on it; the menu says it)
@@ -1359,8 +1755,10 @@ switch ($Verb) {
             }
             catch { Write-Host ('The step did not start: {0}' -f $_.Exception.Message) -ForegroundColor Red }
             Write-Host ''
-            # how the step ended, by its exit code; what it did is in its own lines, above
-            if ($code -eq 0) { Write-Host ('menu     {0}: ended without an error.' -f $pick[1]) -ForegroundColor Green }
+            # how the step ended, by its exit code; what it did is in its own lines, above. Run all, Refresh and Check
+            # close with a block of their own that says it (DONE, WAITING FOR YOU, STOPPED): nothing is added to that.
+            if ($pick[3] -eq 'verb' -and @('all', 'refresh', 'check') -contains $pick[4] -and $null -ne $code) { }
+            elseif ($code -eq 0) { Write-Host ('menu     {0}: ended without an error.' -f $pick[1]) -ForegroundColor Green }
             elseif ($code -eq 3 -and $pick[3] -eq 'frame') { Write-Host ('menu     {0}: nothing written. It needs your yes, and there was no window to ask in.' -f $pick[1]) -ForegroundColor Yellow }
             elseif ($code -eq 3 -and $pick[4] -eq 'refresh') { Write-Host ('menu     {0}: written, but not everything you had typed is in it. Its lines marked [lost ] say what.' -f $pick[1]) -ForegroundColor Red }
             else { Write-Host ('menu     {0}: stopped (exit code {1}). Its lines above say why.' -f $pick[1], $code) -ForegroundColor Red }
@@ -1419,6 +1817,12 @@ switch ($Verb) {
         if ($res.ForceSheets -gt 1) { Write-Host ("         All End Forces is on {0} tabs (a tab holds {1:n0} rows)" -f $res.ForceSheets, [CalcFlow.ModelData]::RowsPerSheet) }
         if ($res.NotRead.Count -gt 0) { Write-Host ("         not read yet (listed on the About tab): {0}" -f ($res.NotRead -join '; ')) -ForegroundColor Yellow }
         if ([IO.Path]::GetFileName($res.Path) -ne [CalcFlow.ModelData]::FileName) { Write-Host ("         {0} is open in Excel, so this run wrote a numbered copy." -f [CalcFlow.ModelData]::FileName) -ForegroundColor Yellow }
+        # (for Run all, under its step: what was read, and what the reader has to say of it)
+        $read = @(("{0} members, {1} joints, {2} load cases; tabulated in {3}" -f $res.Members, $res.Joints, $res.Cases, [IO.Path]::GetFileName($res.Path)))
+        $rn = @($script:CfReadNotes)
+        foreach ($t in ($rn | Select-Object -First 4)) { $read += "note: $t" }
+        if ($rn.Count -gt 4) { $read += ("and {0} more notes on the results, in the log" -f ($rn.Count - 4)) }
+        Close-Cf 'done' '' $read $null $null
         if (-not $NoOpen -and (Test-CfWindows) -and [Environment]::UserInteractive) { Invoke-Item -LiteralPath $res.Path }
         exit 0
     }
@@ -1566,13 +1970,64 @@ switch ($Verb) {
             foreach ($x in $standing) { Write-Host ("  {0,-8} {1} step {2} ({3}): {4}" -f $x.Result.ToLowerInvariant(), $x.Calc, $x.Step, $x.Template, $x.Message) -ForegroundColor Red }
             $bad += $standing.Count
         }
-        elseif ($due.Count -eq 0) { Write-Host 'run      every calc step is up to date (-All runs them again)' -ForegroundColor Green }
+        elseif ($due.Count -eq 0) { Write-Host 'run      every calc step is up to date' -ForegroundColor Green }
         # (Run STAAD = Automatic: the models that are written and wait for STAAD are analysed before the summary)
         # (Write models = Automatic: the models that wait are written by their templates' macros, before STAAD)
         if ($WriteModels -eq 'Automatic') { $bad += (Invoke-CfWriteModels $P) }
         if ($RunStaad -eq 'Automatic') { $bad += (Invoke-CfStaad $P $null) }
-        [void](Write-CfSummary $P)
-        if ($bad -gt 0) { exit 1 }
+        $sum = Write-CfSummary $P
+        # the layout: the calcs in one line, the beam ends under it (the ones to look at first), then the summary
+        if ($due.Count -gt 0) {
+            $kind = 'ok'
+            if ($s.Failed + $s.Invalid -gt 0) { $kind = 'stop' }
+            $kept = $jobs.Count - $due.Count
+            $text = "{0} run" -f $s.Jobs
+            if ($s.Ok -ne $s.Jobs) { $text = "{0} of {1} came out" -f $s.Ok, $s.Jobs }
+            if ($kept -gt 0) { $text += ", {0} up to date" -f $kept }
+            Write-CfStep 'Calcs' ("{0}   {1:0.0} s" -f $text, $s.Seconds) $kind
+        }
+        else { Write-CfStep 'Calcs' 'up to date' 'same' }
+        $rank = @('Failed', 'Invalid', 'Over limit', 'Gaps', 'Blocked', 'Not run', 'OK')
+        $withCalc = @($sum.Connections | Where-Object { $_.Status -ne 'Excluded' } | Sort-Object @{ Expression = { [Array]::IndexOf($rank, $_.Status) } }, @{ Expression = { if ([double]::IsNaN($_.Max)) { 0 } else { $_.Max } }; Descending = $true })
+        $shown = 0
+        foreach ($c in $withCalc) {
+            if ($shown -ge 12) { break }
+            $word = 'ok'; $col = 'Gray'
+            switch ($c.Status) { 'Over limit' { $word = 'over'; $col = 'Yellow' } 'Invalid' { $word = 'invalid'; $col = 'Red' } 'Failed' { $word = 'failed'; $col = 'Red' } 'Not run' { $word = 'not run'; $col = 'Yellow' } 'Gaps' { $word = 'gaps'; $col = 'Red' } 'Blocked' { $word = 'blocked'; $col = 'Red' } }
+            $ratio = ''
+            if (-not [double]::IsNaN($c.Max)) { $ratio = 'ratio ' + $c.Max.ToString('0.00', [Globalization.CultureInfo]::InvariantCulture) }
+            $line = '{0,-12} {1,-12} {2}' -f $c.Conn.Type, $c.Conn.Connection, $ratio
+            if ($c.Status -ne 'OK' -and $c.Status -ne 'Over limit' -and $c.Why) { $line = '{0,-12} {1,-12} {2}' -f $c.Conn.Type, $c.Conn.Connection, $c.Why }
+            if ($line.Length -gt 98) { $line = $line.Substring(0, 95) + '...' }
+            Write-CfSub $line.TrimEnd() $word.PadRight(8) $col -Raw
+            $shown++
+        }
+        if ($withCalc.Count -gt $shown) { Write-CfSub ("and {0} more beam end(s), in the summary" -f ($withCalc.Count - $shown)) }
+        if ($sum.Models.Count -gt 0) {
+            $wait = @($sum.Models | Where-Object { $_.Waiting }).Count
+            $mk = 'ok'; if ($wait -gt 0) { $mk = 'wait' }
+            Write-CfStep 'Plate models' ("{0} model(s), {1} waiting" -f $sum.Models.Count, $wait) $mk
+        }
+        $sumShort = Get-CfShort $script:CfSummaryPath (Split-Path -Parent $P.Work)
+        Write-CfStep 'Summary' ("written  {0}" -f [IO.Path]::GetFileName($script:CfSummaryPath)) 'ok'
+        $parts = @(('{0} beam end(s) ok' -f $sum.Count('OK')))
+        foreach ($st in 'Over limit', 'Invalid', 'Failed', 'Not run') {
+            $n = $sum.Count($st)
+            if ($n -gt 0) { $words = @{ 'Over limit' = 'over the limit'; 'Invalid' = 'invalid'; 'Failed' = 'failed'; 'Not run' = 'not run' }; $parts += ('{0} {1}' -f $n, $words[$st]) }
+        }
+        $gaps = $sum.Count('Gaps') + $sum.Count('Blocked')
+        if ($gaps -gt 0) { $parts += "$gaps with gaps" }
+        $head = $parts -join ', '
+        $tail = @(("Summary: {0}" -f $sumShort))
+        if ($bad -gt 0) {
+            $items = @($runner.Standing($jobs) | ForEach-Object { @{ Where = ("Calc {0}, step {1} ({2})" -f $_.Calc, $_.Step, $_.Template); What = ("{0}: {1}" -f $_.Result.ToLowerInvariant(), $_.Message); Fix = '' } })
+            Close-Cf 'stopped' ("{0} calc(s) did not come out; {1}" -f $bad, $head) $tail $items @('Open the filled-in copy the summary names for each (tab Calcs), put right what the template cannot work out, then run it again.')
+            exit 1
+        }
+        $c2 = ''
+        if ($sum.Count('Over limit') -gt 0) { $c2 = 'Yellow' }
+        if ($sum.Count('Invalid') + $sum.Count('Failed') + $gaps -gt 0) { $c2 = 'Red' }
+        Close-Cf 'done' $head $tail $null $null $c2
         exit 0
     }
     'summary' {

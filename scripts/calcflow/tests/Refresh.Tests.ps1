@@ -147,7 +147,7 @@ Test 'post-process and check say what changed: a template the workbook does not 
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-True (@($o | Where-Object { $_ -like '*`[note `] the templates folder has a template the workbook does not know: Beam Shear Batch.xlsx' }).Count -eq 1) ($o -join "`n")
     Assert-True (@($o | Where-Object { $_ -like '*1 beam(s) of the model have no row on 2 Beam ends: 7' }).Count -eq 1) ($o -join "`n")
-    Assert-True (@($o | Where-Object { $_ -like '*"Refresh" brings the workbook up to date and keeps what you have filled in.' }).Count -eq 1) ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like '*Refresh (the menu''s 2, and Run all by itself) brings the workbook up to date and keeps what you have filled in.' }).Count -eq 1) ($o -join "`n")
     $c = Invoke-CfCli check -Workbook $wbPath
     Assert-Equal $LASTEXITCODE 1 'beam 99 is not in the model'
     Assert-True (@($c | Where-Object { $_ -like '*template the workbook does not know: Beam Shear Batch.xlsx' }).Count -eq 1) ($c -join "`n")
