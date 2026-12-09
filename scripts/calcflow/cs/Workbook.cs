@@ -295,8 +295,8 @@ namespace CalcFlow
                 string text = string.Join("\r\n", new[] {
                     "CalcFlow keeps its own files here. Yours are beside this folder: " + FileName + ", " + Summary.LatestName + " (the latest results),",
                     "the folder " + CalcRunner.FilledFolder + " (the filled-in copy of each calc) and Model_Data.xlsx. In " + CalcRunner.FilledFolder + ": " + Models.Folder,
-                    "holds the plate models, " + CalcRunner.RetiredFolder + " the copies of calcs taken out of the workbook, and " + CalcRunner.EarlierFolder + " the copies of a",
-                    "model before this one (moved there when the model's name changes).",
+                    "holds the plate models, " + Pdfs.Folder + " the calcs printed to PDF (the menu's 8), " + CalcRunner.RetiredFolder + " the copies of calcs taken out of",
+                    "the workbook, and " + CalcRunner.EarlierFolder + " the copies of a model before this one (moved there when the model's name changes).",
                     "",
                     "Keep:",
                     "  data      the record of every calc's last run. Without it every calc runs again.",

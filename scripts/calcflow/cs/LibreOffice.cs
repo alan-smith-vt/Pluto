@@ -93,6 +93,65 @@ namespace CalcFlow
             File.Move(tmp, dst);
         }
 
+        // src -> dst in which only one tab prints, and nothing else is changed: what LibreOffice is given to print a
+        // single tab. It prints every tab of a workbook, the hidden ones too, and a tab whose print area holds
+        // nothing gives no page: so every other tab's print area is made one empty cell, the last of the sheet.
+        // Throws when the workbook has no such tab.
+        public static void OnlySheet(string src, string dst, string sheet)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(dst)));
+            string tmp = dst + ".tmp";
+            using (FileStream ins = SharedFile.OpenRead(src))
+            using (var zin = new ZipArchive(ins, ZipArchiveMode.Read, false))
+            {
+                string wbPart;
+                SheetParts(zin, out wbPart);
+                using (var outs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                using (var zout = new ZipArchive(outs, ZipArchiveMode.Create))
+                {
+                    foreach (ZipArchiveEntry e in zin.Entries)
+                    {
+                        byte[] data;
+                        using (var ms = new MemoryStream()) { using (Stream s = e.Open()) s.CopyTo(ms); data = ms.ToArray(); }
+                        if (string.Equals(e.FullName.Replace('\\', '/'), wbPart, StringComparison.OrdinalIgnoreCase)) data = PrintOnly(data, sheet, Path.GetFileName(src));
+                        ZipArchiveEntry o = zout.CreateEntry(e.FullName, CompressionLevel.Optimal);
+                        using (Stream s = o.Open()) s.Write(data, 0, data.Length);
+                    }
+                }
+            }
+            if (File.Exists(dst)) File.Delete(dst);
+            File.Move(tmp, dst);
+        }
+
+        const string PrintArea = "_xlnm.Print_Area";
+
+        static byte[] PrintOnly(byte[] data, string sheet, string file)
+        {
+            XDocument d = Load(data);
+            List<XElement> all = d.Descendants(Ns + "sheet").ToList();
+            XElement keep = all.FirstOrDefault(x => string.Equals((string)x.Attribute("name"), sheet, StringComparison.OrdinalIgnoreCase))
+                // (a tab named with a space at its end is still that tab)
+                ?? all.FirstOrDefault(x => string.Equals(((string)x.Attribute("name") ?? "").Trim(), (sheet ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
+            if (keep == null) throw new Exception(file + " has no sheet '" + sheet + "'");
+            string mine = all.IndexOf(keep).ToString(CultureInfo.InvariantCulture);
+            XElement names = d.Root.Element(Ns + "definedNames");
+            if (names == null)
+            {
+                // definedNames comes after sheets, functionGroups and externalReferences
+                names = new XElement(Ns + "definedNames");
+                (d.Root.Element(Ns + "externalReferences") ?? d.Root.Element(Ns + "functionGroups") ?? d.Root.Element(Ns + "sheets")).AddAfterSelf(names);
+            }
+            // the print area the tab has stays; every other tab's is replaced
+            foreach (XElement x in names.Elements(Ns + "definedName").Where(x => (string)x.Attribute("name") == PrintArea && (string)x.Attribute("localSheetId") != mine).ToList()) x.Remove();
+            for (int i = 0; i < all.Count; i++)
+            {
+                if (all[i] == keep) continue;
+                string name = "'" + ((string)all[i].Attribute("name") ?? "").Replace("'", "''") + "'";
+                names.Add(new XElement(Ns + "definedName", new XAttribute("name", PrintArea), new XAttribute("localSheetId", i.ToString(CultureInfo.InvariantCulture)), name + "!$XFD$1048576"));
+            }
+            return Save(d);
+        }
+
         // sheet name -> its part ("xl/worksheets/sheet1.xml")
         static Dictionary<string, string> SheetParts(ZipArchive zip, out string wbPath)
         {

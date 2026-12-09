@@ -4,7 +4,7 @@
 # Windows PowerShell 5.1 syntax.
 
 # ---- the console (2026-12-09) --------------------------------------------------------------------------------------
-# Run all, Setup, Refresh and Check show a title, one line a step and one closing block that says how it ended and what
+# Run all, Setup, Refresh, Check and Print PDFs show a title, one line a step and one closing block that says how it ended and what
 # to do. The working lines every step prints (what was read, what was kept, each note) go to a log file under
 # <project>\calcflow\logs, and to the screen as well with -Detail. Every other verb shows its lines as it always did.
 #   Write-Host      as every working line of this script calls it, is the function below: the line goes to the log,
@@ -16,7 +16,7 @@
 # A verb that Run all runs as a process of its own (post-process, refresh, calcs, run) is a step of it: the environment
 # tells it so. It shows no title and no closing block, writes to the same log, numbers its step lines on from Run
 # all's, and leaves how it ended in a file for Run all to close with.
-$script:CfLaid = @('all', 'setup', 'refresh', 'check') -contains $Verb
+$script:CfLaid = @('all', 'setup', 'refresh', 'check', 'pdf') -contains $Verb
 $script:CfStepOf = "$env:CALCFLOW_STEP"
 $script:CfLogFile = ''
 if ($script:CfStepOf) { $script:CfLogFile = "$env:CALCFLOW_LOG" }

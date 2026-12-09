@@ -315,7 +315,7 @@ Test 'the model under a new name: a copy of the model before that cannot be move
         '   1. Close each file that is open, then run it again.',
         '   2. Or move them out of FilledInCalcs yourself, to wherever you keep them.') -join "`n")
     Assert-True (@($c | Where-Object { $_ -like "*$name*" }).Count -ge 1) ($c -join "`n")
-    Assert-True (@($c | Where-Object { $_ -like '*Close it if it is open (in Excel or in STAAD).*' }).Count -ge 1) ($c -join "`n")
+    Assert-True (@($c | Where-Object { $_ -like '*Close it if it is open (in Excel, in STAAD or in a PDF viewer).*' }).Count -ge 1) ($c -join "`n")
     Assert-True (Test-Path -LiteralPath (Join-Path $filled $name)) 'the copy is where it was'
     Remove-Item -LiteralPath (Join-Path $filled 'Earlier')
     $o = Invoke-CfShown all -Workbook $wb -Engine libreoffice -NoOpen
@@ -331,4 +331,65 @@ Test 'the model under a new name: a copy of the model before that cannot be move
     Assert-True (Test-Path -LiteralPath (Join-Path $filled 'frame-demo')) 'the folder kept the way before is still left alone'
     $rev = @([CalcFlow.Csv]::ReadTable((Join-Path $proj 'calcflow/data/calc-state.csv')) | ForEach-Object { $_['Rev'] }) -join ','
     Assert-Equal $rev 'frame-two'
+}
+
+Test 'Print PDFs: the result tab of each filled-in calc goes to FilledInCalcs\PDF; the next print finds it up to date and clears a PDF that is no tab''s; a calc that runs again loses its PDF; the menu has it' {
+    if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
+    $filled = Join-Path $proj 'FilledInCalcs'
+    $pdfDir = Join-Path $filled 'PDF'
+    $base = @(Get-ChildItem -LiteralPath $filled -Filter '*.xlsx')[0].BaseName
+    $pdf = Join-Path $pdfDir "$base.pdf"
+    $o = Invoke-CfShown pdf -Workbook $wb -Engine libreoffice
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal $o[0] ('=' * 62)
+    Assert-Match $o[1] '^ CalcFlow  -  Print PDFs +proj   \d{1,2} [A-Z][a-z]{2} \d\d:\d\d$'
+    $steps = Get-Steps $o
+    Assert-Equal $steps[0] '  1  Filled-in calcs   1 tab(s) of 1 calc(s): 1 to print, 0 up to date'
+    Assert-Match $steps[1] '^  2  Print             1 printed   \d+\.\d s$'
+    $c = Get-Closing $o
+    Assert-Equal $c[1] ' DONE   1 PDF(s) printed, 0 up to date'
+    Assert-Equal $c[3] ' PDFs: FilledInCalcs\PDF'
+    Assert-Match $c[4] '^ Full log: calcflow[\\/]logs[\\/]print pdfs \d{4}-\d\d-\d\d \d{6}\.txt$'
+    Assert-Equal (@(Get-ChildItem -LiteralPath $pdfDir | ForEach-Object { $_.Name }) -join '|') "$base.pdf" 'named as the filled-in copy: its template and its connection'
+    Assert-Equal ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($pdf), 0, 5)) '%PDF-'
+    # the next print: nothing to do. A PDF named after the copy that is no tab's of it goes; a file of the engineer's stays
+    Set-Content -LiteralPath (Join-Path $pdfDir "$base - Old tab.pdf") -Value 'x'; Set-Content -LiteralPath (Join-Path $pdfDir 'my notes.pdf') -Value 'x'
+    $o = Invoke-CfShown pdf -Workbook $wb -Engine libreoffice
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal ((Get-Steps $o) -join "`n") (@('  1  Filled-in calcs   1 tab(s) of 1 calc(s): 0 to print, 1 up to date', '  2  Print             up to date') -join "`n")
+    Assert-Equal (Get-Closing $o)[1] ' DONE   0 PDF(s) printed, 1 up to date'
+    Assert-Equal (@(Get-ChildItem -LiteralPath $pdfDir | ForEach-Object { $_.Name } | Sort-Object) -join '|') (@("$base.pdf", 'my notes.pdf' | Sort-Object) -join '|')
+    # the menu lists it, and its choice runs the same step with its own closing block
+    $m = @('8', 'Q' | & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $script:CalcFlow 'CalcFlow.ps1') menu -Workbook $wb -Engine libreoffice 2>&1 | ForEach-Object { "$_" })
+    Assert-Equal @($m | Where-Object { $_ -match '^  8  Print the calcs to PDF +each result tab of the filled-in calcs, into FilledInCalcs\\PDF$' }).Count 2 ($m -join "`n")
+    Assert-Equal @($m | Where-Object { $_ -eq ' DONE   0 PDF(s) printed, 1 up to date' }).Count 1 ($m -join "`n")
+    Assert-Equal @($m | Where-Object { $_ -like 'menu     Print the calcs to PDF:*' }).Count 0 'the step''s own block says how it ended'
+    # a value typed for the connection: its calc runs again, and the PDF of the calc as it was is gone at once
+    $t = [CalcFlow.Xlsx]::Read($wb).Sheet($tie)
+    $row = @(0..20 | Where-Object { $t.Text($_, 0) -eq 'TC-1' })[0]
+    $col = -1
+    foreach ($r in 0..$row) { foreach ($k in 0..12) { if ($t.Text($r, $k) -eq 'Demand (kip)') { $col = $k } } }
+    Assert-True ($col -gt 0) 'the tab has the column'
+    Set-Cells $wb @(, @($tie, ([CalcFlow.Xlsx]::ColName($col) + ($row + 1)), 15))
+    $o = Invoke-CfShown all -Workbook $wb -Engine libreoffice -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal @($o | Where-Object { $_ -eq '       ok       TC-1         beam 1, end I      ratio 0.50' }).Count 1 ($o -join "`n")
+    Assert-True (-not (Test-Path -LiteralPath $pdf)) 'no PDF of the calc as it was before'
+    Assert-True (Test-Path -LiteralPath (Join-Path $pdfDir 'my notes.pdf'))
+    $o = Invoke-CfShown pdf -Workbook $wb -Engine libreoffice
+    Assert-Equal (Get-Closing $o)[1] ' DONE   1 PDF(s) printed, 0 up to date'
+    Assert-True (Test-Path -LiteralPath $pdf)
+}
+
+Test 'Print PDFs before any calc has run: it waits, and says to run Run all' {
+    $none = Join-Path $dir 'proj-none'
+    $o = Invoke-CfCli new -Out $none -Anl $anl -Templates $lib
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $o = Invoke-CfShown pdf -Workbook (Join-Path $none 'CalcFlow.xlsx')
+    Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
+    Assert-Equal @(Get-Steps $o)[0] '  1  Filled-in calcs   none yet'
+    $c = Get-Closing $o
+    Assert-Equal $c[1] ' WAITING FOR YOU: no calc has run yet'
+    Assert-Equal (@($c | Where-Object { $_ -match '^   \d\. ' }) -join "`n") "   1. Run Run all: a PDF is printed from a calc's filled-in copy."
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $none 'FilledInCalcs'))) 'nothing is made'
 }

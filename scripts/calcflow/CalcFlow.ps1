@@ -15,6 +15,7 @@
                                                          workbook: every save shows there, until Enter)
                       6  Run STAAD on the plate models   staad (listed when a template makes a model)
                       7  Take the master's set-up        refresh -Master (listed when the Start tab names the master)
+                      8  Print the calcs to PDF          pdf
                     4 and 5 are listed when the Start tab names a frame workbook. A workbook with no model (a master)
                     has Refresh the workbook and Check the set-up. Each choice is a process of its own in the same window, so its
                     report shows and its questions are asked there; then the menu comes back.
@@ -75,6 +76,12 @@
                     makes a model; cs\Models.cs), then the summary: -Workbook <CalcFlow.xlsx>
                     [-StaadProgram <SProStaad.exe>] [-StaadOptions /s] [-StaadSeconds 1800]. The launcher
                     The menu's 6 runs it. The run of the calcs does the same when Run STAAD on the Start tab is Automatic.
+    pdf             the filled-in calcs printed to PDF: -Workbook <CalcFlow.xlsx> [-Engine auto|excel|libreoffice]
+                    [-All]. For each calc the project uses whose template reports a result, each tab of its filled-in
+                    copy that holds one, a PDF of its own in FilledInCalcs\PDF\, named as the copy (and the tab,
+                    where a copy has more than one), as the template prints it. Only what is missing or older than
+                    its copy is printed (-All: every one). A calc that did not come out is not printed. The menu's
+                    8 runs it. A PDF is removed when its calc is written again (cs\Pdfs.cs, cs\Run.cs).
     post-process    reads the STAAD .anl and tabulates it: -Workbook <CalcFlow.xlsx> [-Anl <file>] [-NoOpen]
                     The .anl is -Anl, else the workbook's "Anl file" setting, else you are asked for it (a file dialog).
                     -> the analysis package in <workbook folder>\calcflow\package\<anl name>\ and Model_Data.xlsx
@@ -139,7 +146,7 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory, Position = 0)][ValidateSet('all', 'menu', 'master', 'setup', 'new', 'post-process', 'refresh', 'launchers', 'check', 'calcs', 'excel-check', 'map', 'harvest', 'library-new', 'library-export', 'register-new', 'plan', 'run', 'summary', 'staad')][string]$Verb,
+    [Parameter(Mandatory, Position = 0)][ValidateSet('all', 'menu', 'master', 'setup', 'new', 'post-process', 'refresh', 'launchers', 'check', 'calcs', 'pdf', 'excel-check', 'map', 'harvest', 'library-new', 'library-export', 'register-new', 'plan', 'run', 'summary', 'staad')][string]$Verb,
     [string[]]$Templates,
     [string]$Library,
     [string]$Harvest,
@@ -187,8 +194,9 @@ Import-CalcFlowEngine
 # a bar for each long step, drawn only on a console (cs\Progress.cs); an error closes the bar's line before it is said
 [CalcFlow.Progress]::Auto()
 trap { try { [CalcFlow.Progress]::Close() } catch { }; break }
-# ---- what the verbs are made of (Steps.ps1)
+# ---- what the verbs are made of (Steps.ps1; PdfPrint.ps1 for the PDFs)
 . (Join-Path $PSScriptRoot 'Steps.ps1')
+. (Join-Path $PSScriptRoot 'PdfPrint.ps1')
 
 switch ($Verb) {
     'all' {
@@ -853,6 +861,22 @@ switch ($Verb) {
         if ($bad -gt 0) { exit 1 }
         exit 0
     }
+    'pdf' {
+        Need 'Workbook' $Workbook
+        $wb = Get-CfFull $Workbook
+        if (-not (Test-Path -LiteralPath $wb)) { Stop-CfArgs "No such workbook: $wb" }
+        Assert-CfOutsideRepo (Split-Path -Parent $wb)
+        Start-CfRun (Split-Path -Parent $wb) 'Print PDFs'
+        $Work = Join-Path (Split-Path -Parent $wb) 'calcflow'
+        $Plan = Join-Path $Work 'plan'
+        if (-not (Test-Path -LiteralPath (Join-Path $Plan 'calcs.csv'))) {
+            Write-CfStep 'Filled-in calcs' 'none yet' 'wait'
+            Close-Cf 'waiting' 'no calc has run yet' $null $null @('Run Run all: a PDF is printed from a calc''s filled-in copy.')
+            exit 1
+        }
+        $P = Open-CfPlan
+        exit (Invoke-CfPdf $P)
+    }
     'refresh' {
         Need 'Workbook' $Workbook
         $wb = Get-CfFull $Workbook
@@ -1060,6 +1084,7 @@ switch ($Verb) {
                 $mwb = ''
                 if ($set.ContainsKey($masterKey)) { $mwb = "$($set[$masterKey])".Trim() }
                 if ($mwb) { $items += , @('7', 'Take the master''s set-up', 'how each template is set up, and the connections this project lacks; yours stay', 'master', $mwb) }
+                $items += , @('8', 'Print the calcs to PDF', ('each result tab of the filled-in calcs, into {0}\{1}' -f [CalcFlow.CalcRunner]::FilledFolder, [CalcFlow.Pdfs]::Folder), 'verb', 'pdf')
             }
             else {
                 $items += , @('2', 'Refresh the workbook', 'rebuilds it around the templates folder, keeping what you set up', 'verb', 'refresh')
@@ -1110,7 +1135,7 @@ switch ($Verb) {
             Write-Host ''
             # how the step ended, by its exit code; what it did is in its own lines, above. Run all, Refresh and Check
             # close with a block of their own that says it (DONE, WAITING FOR YOU, STOPPED): nothing is added to that.
-            if ((($pick[3] -eq 'verb' -and @('all', 'refresh', 'check') -contains $pick[4]) -or $pick[3] -eq 'master') -and $null -ne $code) { }
+            if ((($pick[3] -eq 'verb' -and @('all', 'refresh', 'check', 'pdf') -contains $pick[4]) -or $pick[3] -eq 'master') -and $null -ne $code) { }
             elseif ($code -eq 0) { Write-Host ('menu     {0}: ended without an error.' -f $pick[1]) -ForegroundColor Green }
             elseif ($code -eq 3 -and $pick[3] -eq 'frame') { Write-Host ('menu     {0}: nothing written. It needs your yes, and there was no window to ask in.' -f $pick[1]) -ForegroundColor Yellow }
             elseif ($code -eq 3 -and $pick[4] -eq 'refresh') { Write-Host ('menu     {0}: written, but not everything you had typed is in it. Its lines marked [lost ] say what.' -f $pick[1]) -ForegroundColor Red }
