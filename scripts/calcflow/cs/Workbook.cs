@@ -271,7 +271,8 @@ namespace CalcFlow
             // choice, 2026-12-09: they were never removed, three to six a day)
             try
             {
-                var copies = Directory.GetFiles(keep, Path.GetFileNameWithoutExtension(workbook) + " (before refresh *).xlsx")
+                // (with the copies Setup keeps when it changes a setting: "(before setup ...)")
+                var copies = Directory.GetFiles(keep, Path.GetFileNameWithoutExtension(workbook) + " (before *).xlsx")
                     .OrderByDescending(f => File.GetLastWriteTimeUtc(f)).ThenByDescending(f => f, StringComparer.OrdinalIgnoreCase).ToList();
                 foreach (string past in copies.Skip(KeptBackups)) { try { File.Delete(past); res.Cleared++; } catch (IOException) { } catch (UnauthorizedAccessException) { } }
             }
@@ -568,6 +569,36 @@ namespace CalcFlow
                 if (r.TryGetValue("Setting", out k) && !string.IsNullOrEmpty(k)) d[k.Trim()] = r.TryGetValue("Value", out v) ? (v ?? "").Trim() : "";
             }
             return d;
+        }
+
+        // One setting of the Start tab changed in a workbook that is there, and nothing else of it: the one cell is
+        // written in place (the workbook is not built again, as a refresh builds it), and the workbook as it was is
+        // kept in calcflow\backups first, named for Setup. Excel calculates the workbook in full when it next opens
+        // it, so that whatever reads the setting follows. Returns the copy's path. Throws when the Start tab has no
+        // such setting, or the workbook cannot be written (open in Excel).
+        public static string SetSetting(string workbook, string key, string value)
+        {
+            XWorkbook wb = Xlsx.Read(workbook);
+            XTable t = wb.Table("tblStart");
+            XSheet s = t == null ? null : wb.Sheet(t.Sheet);
+            int cs = t == null ? -1 : Array.FindIndex(t.Columns, c => string.Equals(c, "Setting", StringComparison.OrdinalIgnoreCase));
+            int cv = t == null ? -1 : Array.FindIndex(t.Columns, c => string.Equals(c, "Value", StringComparison.OrdinalIgnoreCase));
+            int row = -1;
+            if (s != null && cs >= 0 && cv >= 0)
+                for (int r = t.Top + 1; r <= t.Bottom - t.TotalsRows && row < 0; r++)
+                    if (string.Equals(s.Text(r, t.Left + cs).Trim(), key, StringComparison.OrdinalIgnoreCase)) row = r;
+            if (row < 0) throw new Exception(Path.GetFileName(workbook) + " has no '" + key + "' setting on its Start tab");
+            string dir = Path.GetDirectoryName(Path.GetFullPath(workbook)), tmp = Path.Combine(dir, "~setup-" + Path.GetFileName(workbook));
+            XlsxPatch.Write(workbook, tmp, new[] { new CellWrite(t.Sheet, Xlsx.Ref(row, t.Left + cv), value) }, true);
+            string keep = Path.Combine(Path.Combine(dir, "calcflow"), BackupFolder);
+            Directory.CreateDirectory(keep);
+            string stem = Path.GetFileNameWithoutExtension(workbook) + " (before setup " + DateTime.Now.ToString("yyyy-MM-dd HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+            string backup = Path.Combine(keep, stem + ").xlsx");
+            for (int n = 2; File.Exists(backup); n++) backup = Path.Combine(keep, stem + " " + n.ToString(System.Globalization.CultureInfo.InvariantCulture) + ").xlsx");
+            try { File.Move(workbook, backup); }
+            catch { if (File.Exists(tmp)) File.Delete(tmp); throw; }
+            File.Move(tmp, workbook);
+            return backup;
         }
 
         // CRLF, the console's code page

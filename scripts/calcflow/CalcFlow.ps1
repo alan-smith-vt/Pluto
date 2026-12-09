@@ -671,9 +671,21 @@ switch ($Verb) {
             $set = [CalcFlow.EngineerWorkbook]::Settings($wb)
             if ($set.ContainsKey($frameKey)) { $named = "$($set[$frameKey])".Trim() }
         }
+        # The workbook the Start tab names may be gone: deleted, to be written again from a new STAAD model (2026-12-09:
+        # Setup took the name on trust, wrote nothing and said the project was set up). It is then found as on a first
+        # Setup, and the Start tab is brought to name it (step 2).
+        $goneNote = ''
+        if ($named) {
+            $np = $named
+            if (-not [IO.Path]::IsPathRooted($np)) { $np = Join-Path $folder $np }
+            if (-not (Test-Path -LiteralPath $np -PathType Leaf)) {
+                $goneNote = "{0}, the frame workbook {1}'s Start tab names, is not in this folder." -f $named, $name
+                Write-Host ("frame    {0}" -f $goneNote) -ForegroundColor Yellow
+            }
+        }
         $frames = @([CalcFlow.Flow]::FrameWorkbooks($folder))
         $frameName = ''
-        if ($named) {
+        if ($named -and -not $goneNote) {
             $frameName = $named
             Write-Host ("frame    {0}: named on {1}'s Start tab" -f $named, $name)
             Write-CfStep 'Frame workbook' ("{0}, named on {1}'s Start tab" -f $named, $name) 'same'
@@ -682,13 +694,13 @@ switch ($Verb) {
             Write-Host ("stopped  {0} frame workbooks are in this folder: {1}." -f $frames.Count, ((@($frames | ForEach-Object { [IO.Path]::GetFileName($_) })) -join ', ')) -ForegroundColor Red
             Write-Host '         Setup cannot tell which one the project is. Keep one here (move the others), then run Setup again.' -ForegroundColor Red
             Write-CfStep 'Frame workbook' 'STOPPED' 'stop'
-            Close-Cf 'stopped' ("{0} frame workbooks are in this folder" -f $frames.Count) @(((@($frames | ForEach-Object { [IO.Path]::GetFileName($_) })) -join ', '), 'Setup cannot tell which one the project is.') $null @('Keep one here and move the others.', $setupAgain)
+            Close-Cf 'stopped' ("{0} frame workbooks are in this folder" -f $frames.Count) @(((@($frames | ForEach-Object { [IO.Path]::GetFileName($_) })) -join ', '), 'Setup cannot tell which one the project is.', $goneNote) $null @('Keep one here and move the others.', $setupAgain)
             exit 1
         }
         elseif ($frames.Count -eq 1) {
             $frameName = [IO.Path]::GetFileName($frames[0])
             Write-Host ("frame    {0}: the frame workbook of this folder, left as it is" -f $frameName)
-            Write-CfStep 'Frame workbook' ("{0}, left as it is" -f $frameName) 'same'
+            Write-CfStep 'Frame workbook' ("{0}, left as it is" -f $frameName) 'same' @($goneNote)
         }
         else {
             # no frame workbook yet: it is written from the project's STAAD model, and the model stays as it is
@@ -697,14 +709,22 @@ switch ($Verb) {
                 Write-Host 'stopped  no STAAD model (.std) and no frame workbook is in this folder.' -ForegroundColor Red
                 Write-Host '         Setup starts from the project''s STAAD model: put its .std here (or its frame workbook), then run Setup again.' -ForegroundColor Red
                 Write-CfStep 'Frame workbook' 'STOPPED' 'stop'
-                Close-Cf 'stopped' 'no STAAD model (.std) and no frame workbook is in this folder' @('Setup starts from the project''s STAAD model.') $null @('Put the project''s .std in this folder (or its frame workbook).', $setupAgain)
+                Close-Cf 'stopped' 'no STAAD model (.std) and no frame workbook is in this folder' @('Setup starts from the project''s STAAD model.', $goneNote) $null @('Put the project''s .std in this folder (or its frame workbook).', $setupAgain)
                 exit 1
             }
             if ($stds.Count -gt 1) {
                 Write-Host ("stopped  {0} STAAD models are in this folder: {1}." -f $stds.Count, ((@($stds | ForEach-Object { [IO.Path]::GetFileName($_) })) -join ', ')) -ForegroundColor Red
                 Write-Host '         Setup cannot tell which one the project is. Keep one here (move the others), then run Setup again.' -ForegroundColor Red
                 Write-CfStep 'Frame workbook' 'STOPPED' 'stop'
-                Close-Cf 'stopped' ("{0} STAAD models are in this folder" -f $stds.Count) @(((@($stds | ForEach-Object { [IO.Path]::GetFileName($_) })) -join ', '), 'Setup cannot tell which one the project is.') $null @('Keep one here and move the others.', $setupAgain)
+                # (with the named workbook gone, one of them may be its own model: said, and still the engineer's to choose)
+                $was = ''
+                if ($goneNote) {
+                    $old = @($stds | Where-Object { [IO.Path]::GetFileNameWithoutExtension($_) -eq [IO.Path]::GetFileNameWithoutExtension($named) })
+                    $was = $goneNote
+                    if ($old.Count -eq 1) { $was = "{0} {1} was its model." -f $goneNote, [IO.Path]::GetFileName($old[0]) }
+                    Write-Host ("         {0}" -f $was) -ForegroundColor Red
+                }
+                Close-Cf 'stopped' ("{0} STAAD models are in this folder" -f $stds.Count) @(((@($stds | ForEach-Object { [IO.Path]::GetFileName($_) })) -join ', '), 'Setup cannot tell which one the frame workbook is to be written from.', $was) $null @('Keep that one here and move the others out of the folder.', $setupAgain)
                 exit 1
             }
             $stdName = [IO.Path]::GetFileName($stds[0])
@@ -732,7 +752,7 @@ switch ($Verb) {
                 exit 1
             }
             $frameName = [IO.Path]::GetFileName($made[0])
-            Write-CfStep 'Frame workbook' ("written  {0} from {1}" -f $frameName, $stdName) 'ok' @(("{0} is the model from here on. {1} is left as it is until the workbook changes; Run all then asks before it writes it." -f $frameName, $stdName))
+            Write-CfStep 'Frame workbook' ("written  {0} from {1}" -f $frameName, $stdName) 'ok' @($goneNote, ("{0} is the model from here on. {1} is left as it is until the workbook changes; Run all then asks before it writes it." -f $frameName, $stdName))
             Write-Host ("frame    {0}: the model from here on. {1} is left as it is until the workbook changes." -f $frameName, $stdName)
             Write-Host ("         Run all then asks before it writes {0} from the workbook, every time, and keeps a dated copy of a model the tool did not write." -f $stdName)
         }
@@ -744,9 +764,28 @@ switch ($Verb) {
         if ($framePath -and -not (Test-Path -LiteralPath $framePath -PathType Leaf)) { Write-Host ("[note ] {0} is not there: Run all will say so. Put the frame workbook here, or correct the setting." -f $framePath) -ForegroundColor Yellow }
 
         # ---- 2. CalcFlow.xlsx: written from the master, never over one that is here
+        $typeIt = ''
         if (Test-Path -LiteralPath $wb) {
             Write-Host ("kept     {0}: it is yours once written, and is never written over" -f $wb)
-            Write-CfStep $name 'kept: it is yours once written, and is never written over' 'same'
+            if ($goneNote -and $frameName -and $frameName -ne $named) {
+                # the frame workbook has another name than the one that is gone: the Start tab's one cell follows (the
+                # engineer's choice, 2026-12-09), and the workbook as it was is kept
+                try {
+                    if ([CalcFlow.SharedFile]::IsLocked($wb)) { throw (New-Object IO.IOException ("{0} is open in Excel" -f $name)) }
+                    $kept = [CalcFlow.EngineerWorkbook]::SetSetting($wb, $frameKey, $frameName)
+                    Write-Host ("changed  {0}: `"{1}`" on its Start tab is now {2} (it was {3}). The workbook as it was: {4}" -f $name, $frameKey, $frameName, $named, $kept) -ForegroundColor Green
+                    Write-CfStep $name ("kept, with `"{0}`" on its Start tab now {1}" -f $frameKey, $frameName) 'ok' @(("It was {0}. The workbook as it was is in calcflow\{1}." -f $named, [CalcFlow.EngineerWorkbook]::BackupFolder))
+                }
+                catch {
+                    $why = $_.Exception.Message
+                    if ($_.Exception.InnerException) { $why = $_.Exception.InnerException.Message }
+                    $typeIt = "Type {0} in `"{1}`" on {2}'s Start tab (it still says {3}), and save: Run all starts from it." -f $frameName, $frameKey, $name, $named
+                    Write-Host ("[note ] `"{0}`" on the Start tab of {1} could not be changed to {2} ({3})." -f $frameKey, $name, $frameName, $why) -ForegroundColor Yellow
+                    Write-Host "         $typeIt" -ForegroundColor Yellow
+                    Write-CfStep $name ("kept; `"{0}`" on its Start tab still says {1}" -f $frameKey, $named) 'wait' @(("It could not be changed to {0}: {1}." -f $frameName, $why))
+                }
+            }
+            else { Write-CfStep $name 'kept: it is yours once written, and is never written over' 'same' }
             if (-not $named -and $frameName) { Write-Host ("[note ] its `"{0}`" setting (Start tab) is blank: type {1} there, and Run all starts from it." -f $frameKey, $frameName) -ForegroundColor Yellow }
         }
         elseif ($masterPath) {
@@ -783,6 +822,7 @@ switch ($Verb) {
         Write-Host '            runs STAAD, reads the results, brings the workbook up to date, and stops for you to choose a connection at the beam ends.'
         Write-Host '         3. Choose them on 2 Beam ends, mark the load cases, and run Run all again: it carries on to the calcs.'
         Close-Cf 'done' 'the project is set up' $null $null @(
+            $typeIt,
             ("Open {0} and finish the model there." -f $frameName),
             ("Double-click {0} and press Enter for Run all. It writes the STAAD model, runs STAAD, reads the results, and stops for you to choose a connection at the beam ends." -f [CalcFlow.EngineerWorkbook]::MenuLauncher),
             'Choose them on 2 Beam ends, mark the load cases on 3 Load cases, and run Run all again. It carries on to the calcs.')
