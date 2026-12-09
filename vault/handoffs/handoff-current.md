@@ -19,6 +19,9 @@ created: 2026-11-18
 - **STAAD's design** is in the frame workbook itself: each member's parameters on its own Frames row, and the
   parameter sets, rows by list and run on three STAAD sheets ([[vault/arms/staad-design|staad-design]]). The separate
   `<model>.design.xlsx` of 2026-11-24 is gone.
+- **The 3D viewer follows the frame workbook** (2026-12-09, [[vault/arms/frame-workbook|frame-workbook]]): `-View`
+  writes the viewer's two files again on every save of the workbook while it serves, and opens the viewer with
+  Auto-reload on (`&auto=1`). **Not run on Windows.**
 - **STAAD run from the workbook** (2026-12-03, [[vault/arms/staad-run|staad-run]]): the `Run STAAD` launcher writes
   the `.std`, runs STAAD's analysis engine on it and says how the run ended, as `Open in SAP2000` does for SAP.
 - **SAP <-> workbook <-> STAAD.** The workbook is the master. `-In <SAP export | .std> -Merge <workbook>` reads either

@@ -27,11 +27,12 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 >   | 2 | Refresh the workbook | `refresh` |
 >   | 3 | Check only | `check` |
 >   | 4 | Write the STAAD model | the frame workbook's runner, `-Std` (it asks before it writes over a `.std`) |
->   | 5 | View the model in 3D | the frame workbook's runner, `-View`: the Pluto files written, the viewer opened with them |
+>   | 5 | View the model in 3D | the frame workbook's runner, `-View`: the Pluto files written, the viewer opened with them. The viewer then follows the frame workbook: every save shows there a few seconds later, until Enter in the window (2026-12-09, [[vault/arms/frame-workbook|frame-workbook]]) |
 >   | 6 | Run STAAD on the plate models | `staad` |
+>   | 7 | Take the master's set-up | `refresh -Master` (2026-12-09) |
 >
->   - 4 and 5 are listed when the Start tab names a frame workbook, 6 when a template makes a model.
->   - **A workbook with no model (a master)** lists Refresh the workbook only, so nothing on its menu can wait for a model.
+>   - 4 and 5 are listed when the Start tab names a frame workbook, 6 when a template makes a model, 7 when the Start tab names the master the project was set up from.
+>   - **A workbook with no model (a master)** lists Refresh the workbook and, since 2026-12-09, Check the set-up: nothing on its menu can wait for a model.
 >   - Each choice is a process of its own in the same window: its report shows there and its questions are asked there. The menu then says how it ended, and comes back after Enter.
 >   - What the menu is given (`-Engine`, `-StaadProgram`, `-NoOpen` ...) goes to every step.
 > - **The Start tab's links open the menu.** A link in a workbook cannot choose a step, so its text says which key to press. The Start tab is rebuilt as a checklist in the next part.
@@ -39,7 +40,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **Where the frame workbook's `.std` goes** (`Flow.FrameBase`): under the workbook's own name, unless a launcher of the frame workbook beside it names another (`<name>.cmd` today, `<name> - std.cmd` before).
 > - **The launchers of before are never deleted** (the engineer's word): `Run all.cmd`, `Refresh config.cmd`, `Check.cmd`, `Run calcs.cmd`, `Post-process ANL.cmd`, `Run STAAD.cmd` and the frame workbook's five stay in a folder already set up, and still work, since the verbs they run are unchanged. They are no longer written.
 > - **The workbook as it was before a refresh** goes to `calcflow\backups` (it was beside the workbook, one more file per refresh). None is ever deleted; the ones already beside a workbook stay there.
-> - **Not run:** a real console window, the menu under Windows PowerShell 5.1, the viewer opened from choice 5 (its two files cannot be written under the PowerShell used here).
+> - **Not run:** a real console window, the menu under Windows PowerShell 5.1. The viewer of choice 5 was opened here on 2026-12-09 in a headless browser, with a stand-in for the library its two files need; not on Windows.
 > - Tests: `tests/Setup.Tests.ps1` (the menu on a project and on a master), `tests/Staad.Tests.ps1` (choice 6), `tests/Flow.Tests.ps1`.
 
 > [!info]- What a run shows: a title, a line a step, a closing block (2026-12-09)
