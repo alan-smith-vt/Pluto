@@ -2004,6 +2004,10 @@ public static class StdToFrame
             return false;
         }
 
+        // how far past a member's end a load's distance may be and still be read as at the end: this part of the
+        // clear length (MemberLoad)
+        const double PastEnd = 0.001;
+
         void MemberLoad(int id, string[] t, Pat p, string who, string text)
         {
             Mem m;
@@ -2017,14 +2021,19 @@ public static class StdToFrame
             for (int k = 2; k < t.Length; k++) { double x; if (!Num(t[k], out x)) { Refuse(what); return; } v.Add(x); }
             if ((want == 4 && v.Count != 2) || (want == -1 && v.Count != 1 && v.Count != 3) || (want == -2 && v.Count != 2 && v.Count != 4)) { Refuse(what + " (its numbers)"); return; }
             double clear = m.L - m.ZoneI - m.ZoneJ;
-            // on the clear length, to the digits the distance is written with; a hair past its end taken as the end. Past
-            // the far end that is the member's length rounded as the engineer typed it (2.67 on a member 2.6667 long): within
-            // half a unit of its last digit and half a percent of the length; such a load is said (onto)
+            // on the clear length, to the digits the distance is written with; a hair past its end taken as the end, and
+            // such a load is said (onto). A hair past the far end is either of two:
+            //   the member's length rounded as the engineer typed it (2.67 on a member 2.6667 long): within half a unit
+            //   of the distance's last digit and half a percent of the length;
+            //   a length worked out a touch long by the program that wrote the model (its own arithmetic, or joints
+            //   written with fewer digits than the distance; 2.6668 on that member): within a thousandth of the
+            //   clear length, however many digits it has (the engineer's choice, 2026-12-09: a first model stopped
+            //   on a load 0.0006 % past its member's end).
             Func<double, double> slack = d => 1e-9 * m.L + Math.Min(HalfUnit(d), 1e-5 * m.L);
-            Func<double, bool> inside = d => d >= -slack(d) && d <= clear + 1e-9 * m.L + Math.Min(HalfUnit(d), 0.005 * m.L);
+            Func<double, bool> inside = d => d >= -slack(d) && d <= clear + 1e-9 * m.L + Math.Max(Math.Min(HalfUnit(d), 0.005 * m.L), PastEnd * clear);
             Func<double, double> onto = d =>
             {
-                if (d > clear + slack(d)) NoteFor("member loads typed a hair past the member's end, read as at its end (the distance is the member's length to the digits it is typed with)", who + " member " + I(id) + " at " + FrameStd.N(d) + " of " + FrameStd.N(clear));
+                if (d > clear + slack(d)) NoteFor("member loads typed a hair past the member's end, read as at its end (the distance is the member's length to the digits it is typed with, or within a thousandth of the length past it)", who + " member " + I(id) + " at " + FrameStd.N(d) + " of " + FrameStd.N(clear));
                 return Math.Max(0, Math.Min(clear, d));
             };
             double w1 = v[0], w2 = type == "TRAP" ? v[1] : v[0];
@@ -2044,7 +2053,8 @@ public static class StdToFrame
             double d1 = 0, d2 = clear;
             if (v.Count > 2 || (type == "TRAP" && v.Count == 4)) { d1 = type == "TRAP" ? v[2] : v[1]; d2 = type == "TRAP" ? v[3] : v[2]; }
             if (d2 < d1) { double x = d1; d1 = d2; d2 = x; x = w1; w1 = w2; w2 = x; }
-            if (!inside(d1) || !inside(d2) || d2 - d1 <= 1e-12 * m.L) { Refuse(what + " (from " + FrameStd.N(d1) + " to " + FrameStd.N(d2) + ", off its clear length " + FrameStd.N(clear) + ")"); return; }
+            // (a load that lies whole in that hair past the end has no length on the member)
+            if (!inside(d1) || !inside(d2) || d2 - d1 <= 1e-12 * m.L || Math.Min(clear, d2) - Math.Min(clear, d1) <= 1e-12 * m.L) { Refuse(what + " (from " + FrameStd.N(d1) + " to " + FrameStd.N(d2) + ", off its clear length " + FrameStd.N(clear) + ")"); return; }
             d1 = onto(d1); d2 = onto(d2);
             double z0 = m.ZoneI, a = z0 == 0 ? d1 : Shortest(z0 + d1, x => x - z0, d1), b = z0 == 0 ? d2 : Shortest(z0 + d2, x => x - z0, d2);
             string kA = moment ? "MOverLA" : "FOverLA", kB = moment ? "MOverLB" : "FOverLB";
