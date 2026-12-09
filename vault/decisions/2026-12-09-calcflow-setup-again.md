@@ -64,5 +64,6 @@ With the named frame workbook not in the folder, the frame workbook is found as 
   differs, the copy is kept, Run all analyses the new model); two models; another frame workbook put in the folder;
   the workbook held open.
 - Tried by hand on a copy of the sandbox project, all three cases, then Run all on two of them.
+- The full suite on a copy of the tree, at the commit that holds this: 356 tests, 0 failed.
 - **Not run:** Excel, Windows PowerShell 5.1. The workbook held open is stood in for by a file opened for reading
   with writing denied, as Excel holds one.
