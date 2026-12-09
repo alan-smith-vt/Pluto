@@ -360,11 +360,25 @@ The whole picture, CAESAR and STAAD included, with the commands for each job:
 >     the model's two files (no other file of its folder) at `http://localhost:<a free port>/`, to this machine
 >     only, and opens the browser at `index.html?bin=model/<base>.bin&features=model/<base>.features.json`.
 >   - It serves until Enter is pressed in its window. The viewer's Reload and Auto-reload work while it serves.
+>   - **It follows the workbook while it serves** (2026-12-09, asked for by the engineer). With `-In <name>.xlsx`:
+>     - every save of the workbook writes the viewer's two files again (`Update-View`). Those two only: a
+>       `.s2k`, a `.std` or a workbook the run was asked for is written once, before the viewer opens;
+>     - the viewer is opened with `&auto=1` in its address, which turns its Auto-reload on, so the model shown
+>       is the workbook as saved a few seconds earlier, with the camera and the load case kept;
+>     - a save that does not build (a frame names a section that is not there) is said in the runner's window,
+>       and the viewer keeps the model of the last save that did. The viewer itself gives no sign: the
+>       engineer's choice;
+>     - it sees a save, not what is typed and not yet saved; a save is read once the file has held still for
+>       0.6 s;
+>     - the run's RESULT names the model the files hold at the end, and its `view` part says `follows` and how
+>       many `updates` were written.
+>     - Tried here with a stand-in for the library the preview needs and a headless Chrome: a save showed in
+>       the viewer 3 s later. **Not run on Windows, nor with Excel saving the workbook.**
 >   - **Where the listener cannot start** (access denied, the port taken), it says so in one line, opens
 >     `viewer\index.html` as a file and the model's folder, and names the two files to choose there.
 >   - `-NoOpen` opens nothing and serves all the same. For a test, `-ViewSeconds <n>` stops after n seconds (60 by
 >     default where there is no window to press Enter in) and `-ViewPort <n>` takes that port.
->   - Not with `-Watch`.
+>   - Not with `-Watch`: it follows the workbook itself.
 > - `-MenuLauncher <file>` (with `-Xlsx`, `-NewWorkbook`, `-Refresh` or `-Launchers`, 2026-12-08): for a host project
 >   that has a menu of its own (CalcFlow: `-MenuLauncher CalcFlow.cmd`). No launcher is written, and the Start
 >   sheet's one link opens that file. The workbook's Refresh command carries the switch, so a refresh keeps the link.

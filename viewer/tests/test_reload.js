@@ -67,6 +67,24 @@ const assert = (c, m) => { if (!c) { fails++; console.error('FAIL ' + m); } else
     FEAFiles._setSource({ kind: 'snapshot' });
     assert(!FEAFiles.canReload() && !(await FEAFiles.reload(false)) && logs.some(m => /plain file input/.test(m)), 'snapshot files: no reload, the reason given');
 
+    // the address asks for Auto-reload (&auto=1, as Build-Frame.ps1 -View opens the viewer): on from the start for
+    // a model that can be read again; not for one that cannot, and not without the word
+    assert(!FEAFiles._auto(), 'Auto-reload is off until it is asked for');
+    assert(!FEAFiles.fromQuery(new URLSearchParams('bin=x.bin&auto=1')) && !FEAFiles._auto(), 'auto=1 with files that cannot be read again: not turned on');
+    FEAFiles.setUrlSource('/out/line.bin', '/out/line.features.json');
+    assert(!FEAFiles.fromQuery(new URLSearchParams('bin=/out/line.bin')) && !FEAFiles._auto(), 'an address without auto: Auto-reload stays off');
+    assert(!FEAFiles.fromQuery(new URLSearchParams('bin=/out/line.bin&auto=0')) && !FEAFiles._auto(), 'auto=0: off');
+    assert(FEAFiles.fromQuery(new URLSearchParams('bin=/out/line.bin&features=/out/line.features.json&auto=1')) && FEAFiles._auto(), 'auto=1: Auto-reload is on from the start');
+    assert(logs.some(m => /^Auto-reload is on/.test(m)), 'and the viewer says so');
+    // what it then does is the poll tested above: a change that holds still for a poll is read again
+    calls.length = 0;
+    await FEAFiles._poll();
+    files['/out/line.bin'].modified = 'Wed, 21 Oct 2026 10:09:00 GMT'; files['/out/line.bin'].body = 'BIN3-longer-still';
+    await FEAFiles._poll(); await FEAFiles._poll();
+    assert(calls.length === 1 && calls[0].keepView, 'a rebuilt model is read again by itself, the view kept');
+    FEAFiles.setAuto(false);
+    assert(!FEAFiles._auto(), 'and it can be turned off again');
+
     console.log(fails ? fails + ' FAILED' : 'ALL RELOAD TESTS PASSED');
     process.exitCode = fails ? 1 : 0;
 })();

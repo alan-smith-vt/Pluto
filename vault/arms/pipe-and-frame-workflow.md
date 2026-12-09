@@ -123,8 +123,9 @@ spreadsheets) is not part of this pipeline; see STAAD in the [[vault/arms/Arms m
 > [!info]- A SAP2000 frame model: rack, duct, steel
 > 1. In SAP: File > Export > SAP2000 `.s2k`. Then `... Build-Frame.ps1 -In "<project dir>\rack.s2k" -Xlsx`. The read
 >    checks that writing the model back gives the `.s2k` byte for byte.
-> 2. Edit `rack.xlsx`. Its menu (`rack.cmd`) shows it in the 3D viewer after a save (`-View`); `-Preview -Watch`
->    rebuilds the viewer files on every save.
+> 2. Edit `rack.xlsx`. Its menu (`rack.cmd`) shows it in the 3D viewer (`-View`), and the viewer then follows the
+>    workbook: every save shows there a few seconds later, until Enter in the runner's window. `-Preview -Watch`
+>    rebuilds the viewer files on every save with no viewer opened.
 > 3. `-S2k` (or the menu) for SAP; `-Open` imports it in a SAP of its own and compares the object counts.
 > 4. `-Std` for STAAD.Pro. It is exact or refused: a nonlinear link, a zero-length tie or a partly rigid end zone
 >    refuses the file, every item named ([[vault/format/frame-to-staad|frame-to-staad]]).
