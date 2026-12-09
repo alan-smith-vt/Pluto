@@ -312,7 +312,8 @@ Test 'the Start tab is a checklist: one link, to the menu; a row a step, with wh
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     $now = Get-Steps (Get-Calculated $w2)
     Assert-Equal $now['Name your connections, and the template each uses'] 'ok|2 connection(s)'
-    Assert-Equal $now['Give each connection its row of values on its template''s tab'] 'to do|1 connection(s) with no row yet'
+    # (the refresh wrote LG-1's row, with nothing in it yet; SB-1's row has only its name: both are still to fill in)
+    Assert-Equal $now['Give each connection its row of values on its template''s tab'] 'to do|2 connection(s) still to fill in'
     Assert-Equal $now['Choose a connection at each beam end that needs a calc'] 'ok|1 beam end(s) with a connection'
     Assert-Equal $now['Fill in what differs from one beam end to the next'] 'to do|1 cell(s) empty'
 }

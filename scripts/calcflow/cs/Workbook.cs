@@ -247,7 +247,10 @@ namespace CalcFlow
             // (kept out of the project's folder, which a copy per refresh would fill; none is ever deleted)
             string keep = Path.Combine(Path.Combine(dir, "calcflow"), BackupFolder);
             Directory.CreateDirectory(keep);
-            res.Backup = Path.Combine(keep, Path.GetFileNameWithoutExtension(workbook) + " (before refresh " + DateTime.Now.ToString("yyyy-MM-dd HHmmss", System.Globalization.CultureInfo.InvariantCulture) + ").xlsx");
+            string stem = Path.GetFileNameWithoutExtension(workbook) + " (before refresh " + DateTime.Now.ToString("yyyy-MM-dd HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+            res.Backup = Path.Combine(keep, stem + ").xlsx");
+            // (a second refresh within the second, as a quick machine can make: its copy is numbered, none is written over)
+            for (int n = 2; File.Exists(res.Backup); n++) res.Backup = Path.Combine(keep, stem + " " + n.ToString(System.Globalization.CultureInfo.InvariantCulture) + ").xlsx");
             File.Move(workbook, res.Backup);
             File.Move(tmp, workbook);
             if (!string.IsNullOrEmpty(script)) WriteLaunchers(dir, script, models);
@@ -345,7 +348,7 @@ namespace CalcFlow
             stepRow(cnt.Connections + ">0", "Name your connections, and the template each uses", where(ProjectBook.ConnectionLib),
                 cnt.Connections + "&\" connection(s)\"", "0 connection(s)");
             stepRow(noRow + "=0", "Give each connection its row of values on its template's tab", new XCell("the template tabs", cellB),
-                "IF(" + noRow + "=0,\"every connection has its row\"," + noRow + "&\" connection(s) with no row yet\")", "every connection has its row");
+                "IF(" + noRow + "=0,\"every connection has its row\"," + noRow + "&\" connection(s) still to fill in\")", "every connection has its row");
             XOutSheet setupTab = (tabs ?? new List<XOutSheet>()).FirstOrDefault(x => x.Name == ProjectBook.TemplatesTab);
             if (setupTab != null && !setupTab.Hidden)
                 stepRow("COUNTA(" + q(ProjectBook.TemplatesTab) + "$A$3:$A$2000)>0", "Set up each template once: how it takes its loads, the results to report", where(ProjectBook.TemplatesTab),

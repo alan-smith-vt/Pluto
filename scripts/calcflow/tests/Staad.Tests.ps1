@@ -125,7 +125,7 @@ Test 'the staad verb runs STAAD on the model that is written, not on the one tha
     if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
     $o = Invoke-CfCli staad -Workbook $wb
     Assert-Equal $LASTEXITCODE 2 ($o -join "`n")
-    Assert-Equal (& $said $o '*Run calcs first*') 1 ($o -join "`n")
+    Assert-Equal (& $said $o '*Run all first*') 1 ($o -join "`n")
     $o = Invoke-CfCli calcs -Workbook $wb -Engine libreoffice
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-Equal (& $said $o 'staad *') 0 'Run STAAD is Manual: Run calcs runs no STAAD'

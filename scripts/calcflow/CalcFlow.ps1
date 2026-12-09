@@ -215,7 +215,10 @@ function Open-CfLog {
     try {
         $logs = Join-Path (Join-Path $script:CfDir 'calcflow') 'logs'
         [void][IO.Directory]::CreateDirectory($logs)
-        $script:CfLogFile = Join-Path $logs ('{0} {1}.txt' -f $script:CfWhat.ToLowerInvariant(), $script:CfStamp.ToString('yyyy-MM-dd HHmmss'))
+        $stem = '{0} {1}' -f $script:CfWhat.ToLowerInvariant(), $script:CfStamp.ToString('yyyy-MM-dd HHmmss')
+        $script:CfLogFile = Join-Path $logs ($stem + '.txt')
+        # (a second run within the second has a log of its own)
+        for ($n = 2; (Test-Path -LiteralPath $script:CfLogFile); $n++) { $script:CfLogFile = Join-Path $logs ('{0} {1}.txt' -f $stem, $n) }
         [IO.File]::WriteAllText($script:CfLogFile, ("CalcFlow, {0}, {1}`r`n{2}`r`n`r`n" -f $script:CfWhat, $script:CfStamp.ToString('yyyy-MM-dd HH:mm:ss'), $script:CfDir))
         foreach ($l in $script:CfPending) { [IO.File]::AppendAllText($script:CfLogFile, $l + "`r`n") }
     }
@@ -256,7 +259,8 @@ function Write-CfStep([string]$Name, [string]$Outcome, [string]$Kind, [string[]]
     Add-CfLog ($head + $Outcome)
     Microsoft.PowerShell.Utility\Write-Host $head -NoNewline
     Microsoft.PowerShell.Utility\Write-Host $Outcome -ForegroundColor $color
-    foreach ($t in @($Subs)) { if ($t) { Write-CfSub $t } }
+    # (what a step has to say under its line repeats its working lines: with those on the screen it is said once)
+    if (-not $script:CfShowAll) { foreach ($t in @($Subs)) { if ($t) { Write-CfSub $t } } }
 }
 
 # a line of detail under the step just written; Mark: - (said), ! (to look at), or a word such as ok, over
@@ -374,7 +378,10 @@ function Get-CfFull([string]$Path) { return $ExecutionContext.SessionState.Path.
 
 function Stop-CfArgs([string]$Message) {
     # (a run that cannot start says so on the screen whatever is shown of its working lines)
-    if ($script:CfLaid -or $script:CfStepOf) { Close-Cf 'stopped' '' @($Message) $null $null; if (-not $script:CfShowAll) { Add-CfLog $Message; exit 2 } }
+    # As a step of Run all: left for Run all to close with. On its own: the closing block, or, with the working
+    # lines shown, the line as it always was (said once either way).
+    if ($script:CfStepOf) { Close-Cf 'stopped' '' @($Message) $null $null }
+    elseif ($script:CfLaid -and -not $script:CfShowAll) { Close-Cf 'stopped' '' @($Message) $null $null; exit 2 }
     Write-Host $Message -ForegroundColor Red
     exit 2
 }
@@ -828,6 +835,29 @@ function Show-CfDrift([string]$Wb, $Pkg) {
     return $notes.Count
 }
 
+# What Check's pass over the workbook would stop on, as the closing block lists a problem, and nothing printed: for
+# a stop of Run all that comes before Check, so that the engineer fixes it all in one go. None when it cannot be run.
+function Get-CfOpenProblems([string]$Wb, $Pkg) {
+    $items = @()
+    try {
+        $set = [CalcFlow.EngineerWorkbook]::Settings($Wb)
+        $tdir = ''
+        if ($set.ContainsKey([CalcFlow.EngineerWorkbook]::TemplatesSetting)) { $tdir = $set[[CalcFlow.EngineerWorkbook]::TemplatesSetting] }
+        if (-not $tdir) { return , $items }
+        $limit = ''
+        if ($set.ContainsKey([CalcFlow.EngineerWorkbook]::LimitSetting)) { $limit = $set[[CalcFlow.EngineerWorkbook]::LimitSetting] }
+        $x = [CalcFlow.ProjectBook]::Expand($Wb, $Pkg, (Join-Path (Join-Path (Split-Path -Parent $Wb) 'calcflow') 'generated'), $limit, $tdir)
+        foreach ($p in @($x.Problems | Where-Object { $_[0] -eq 'Error' })) {
+            Add-CfLog ("[fix  ] {0}: {1}" -f $p[1], $p[2])
+            $q = [CalcFlow.Said]::Parts($p[1], $p[2])
+            $items += @{ Where = $q[0]; What = $q[1]; Fix = $q[2] }
+        }
+    }
+    catch { $items = @() }
+    finally { try { [CalcFlow.Progress]::End('expand') } catch { } }
+    return , $items
+}
+
 # check: the saved workbook -> library text, register and plan under <project>\calcflow; $true when nothing is wrong
 function Invoke-CfCheck([string]$Wb) {
     $dir = Split-Path -Parent $Wb
@@ -881,8 +911,10 @@ function Invoke-CfCheck([string]$Wb) {
         return $false
     }
     Write-CfStep 'Check' ("ok   {0} connection(s), {1} beam end(s), {2} calc(s) ready" -f $x.Marks, $x.Connections, $ready) 'ok'
-    foreach ($t in ($notes | Select-Object -First 4)) { Write-CfSub $t '!' 'Yellow' }
-    if ($notes.Count -gt 4) { Write-CfSub ("and {0} more notes, in the log" -f ($notes.Count - 4)) '!' 'Yellow' }
+    if (-not $script:CfShowAll) {
+        foreach ($t in ($notes | Select-Object -First 4)) { Write-CfSub $t '!' 'Yellow' }
+        if ($notes.Count -gt 4) { Write-CfSub ("and {0} more notes, in the log" -f ($notes.Count - 4)) '!' 'Yellow' }
+    }
     if ($Verb -eq 'check') { Close-Cf 'done' ("{0} of {1} connection calc(s) are ready to run" -f $ready, $res.Calcs.Count) @('Nothing was calculated: Run all runs them.') $null $null }
     return $true
 }
@@ -1073,8 +1105,13 @@ switch ($Verb) {
         # (the cells typed per beam end that are blank now: what is blank only after the refresh was listed by it)
         $blankWas = New-Object 'System.Collections.Generic.HashSet[string]'
         $toFill = @()
+        # (the rows of the template tabs that name a connection and hold nothing else: the ones the refresh adds, for
+        # a connection new on 1 Connections, are the engineer's to fill before anything is calculated on them)
+        $emptyWas = New-Object 'System.Collections.Generic.HashSet[string]'
+        $newRows = @()
         if ($fresh.Count -gt 0) {
             foreach ($b in [CalcFlow.ProjectBook]::BlankEndCells($wb)) { [void]$blankWas.Add($b) }
+            foreach ($b in [CalcFlow.ProjectBook]::EmptyRows($wb)) { [void]$emptyWas.Add($b) }
             Write-CfAll ("the workbook: Refresh ({0} thing(s) changed since it was set up)" -f $notes.Count) 'Cyan'
             # (the reading of the results has just listed them)
             if (-not $readNow) { foreach ($n in $notes) { Write-Host "[note ] $n" -ForegroundColor Yellow } }
@@ -1104,6 +1141,7 @@ switch ($Verb) {
             Write-CfStep 'Workbook' 'refreshed' 'ok' $subs
             $refreshed = $true
             $toFill = @([CalcFlow.ProjectBook]::BlankEndCells($wb) | Where-Object { -not $blankWas.Contains($_) })
+            $newRows = @([CalcFlow.ProjectBook]::EmptyRows($wb) | Where-Object { -not $emptyWas.Contains($_) })
             $after = Get-CfDrift $wb $pkg
             [CalcFlow.Flow]::Leave($dir, [string[]]@($after))
             foreach ($n in $after) { Write-Host "[note ] the refresh did not settle: $n" -ForegroundColor Yellow }
@@ -1148,7 +1186,12 @@ switch ($Verb) {
 
         # ---- the engineer's part: what is typed per beam end, on the rows this run's refresh has just listed (once:
         # the next run goes on with what is there, and a cell left blank leaves the template's cell empty)
-        if ($toFill.Count -gt 0) {
+        if ($toFill.Count -gt 0 -or $newRows.Count -gt 0) {
+            $rowTabs = @($newRows | Group-Object { ("$_" -split '\|')[0] })
+            foreach ($g in $rowTabs) {
+                $names = @($g.Group | ForEach-Object { ("$_" -split '\|')[1] })
+                Write-CfAll ("waits for you: tab '{0}' now has a row for connection {1}, with nothing typed in it yet." -f $g.Name, ($names -join ', ')) 'Yellow'
+            }
             $byTab = @($toFill | Group-Object { ("$_" -split '\|')[0] })
             foreach ($g in $byTab) {
                 $n = @($g.Group | ForEach-Object { $p = "$_" -split '\|'; $p[1] + '|' + $p[2] } | Sort-Object -Unique).Count
@@ -1159,8 +1202,12 @@ switch ($Verb) {
             Write-Host '         Save, then run Run all again: it carries on from here.'
             Write-CfStep 'Your part' 'WAITING' 'wait'
             Write-CfStep 'Calcs' 'not started' 'off'
-            # each tab, its columns, and the beam ends whose cells are empty
+            # each tab: the connections whose row was just written, then its columns and the beam ends whose cells are empty
             $what = @()
+            foreach ($g in $rowTabs) {
+                $names = @($g.Group | ForEach-Object { ("$_" -split '\|')[1] })
+                $what += @{ Where = ("Tab {0}" -f $g.Name); What = ("A row was written for connection {0}: nothing is typed in it yet." -f ($names -join ', ')); Fix = 'Fill in its values. A cell left blank keeps the template''s own value.' }
+            }
             foreach ($g in $byTab) {
                 $cols = @($g.Group | ForEach-Object { ("$_" -split '\|')[3] } | Sort-Object -Unique)
                 $rows = @($g.Group | ForEach-Object { $p = "$_" -split '\|'; 'beam {0}, end {1}' -f $p[1], $p[2] } | Select-Object -Unique)
@@ -1168,8 +1215,14 @@ switch ($Verb) {
                 if ($rows.Count -gt 8) { $list += ("; and {0} more" -f ($rows.Count - 8)) }
                 $what += @{ Where = ("Tab {0}, column {1}" -f $g.Name, ($cols -join ', ')); What = ("Nothing is typed yet for: {0}." -f $list); Fix = '' }
             }
-            Close-Cf 'waiting' 'the beam ends just listed have nothing typed yet' $null $what @(
-                ("Open {0} and fill in those cells. Leave one blank only if the template's cell should stay empty." -f $wbName),
+            # and what Check would stop on next, so that it is all put right in one go
+            $also = @(Get-CfOpenProblems $wb $pkg)
+            $say = @()
+            if ($also.Count -gt 0) { $say = @(("Check would also stop on {0} thing(s), listed after the rows to fill." -f $also.Count)) }
+            $head = 'the rows just listed have nothing typed yet'
+            if ($newRows.Count -eq 0) { $head = 'the beam ends just listed have nothing typed yet' }
+            Close-Cf 'waiting' $head $say ($what + $also) @(
+                ("Open {0} and fill in those cells. Leave one blank only if the template's cell should stay as it is." -f $wbName),
                 $again)
             if (-not $NoOpen -and (Test-CfWindows) -and [Environment]::UserInteractive) { Invoke-Item -LiteralPath $wb }
             exit 0

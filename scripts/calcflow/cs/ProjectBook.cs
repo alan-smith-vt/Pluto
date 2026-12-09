@@ -338,6 +338,21 @@ namespace CalcFlow
         }
 
         // the marks that have a row on a template's tab of a saved workbook (null: no such tab)
+        // the marks whose row on a template's tab holds something beside the name (null: no such tab)
+        static IEnumerable<string> MarksFilled(XWorkbook wb, string tab)
+        {
+            XSheet s = wb.Sheet(tab);
+            if (s == null) return null;
+            var marks = new List<string>();
+            for (int r = FirstMarkRow; r < s.Rows.Count; r++)
+            {
+                string m = s.Text(r, 0).Trim();
+                if (m.Length == 0) continue;
+                for (int c = 1; c < s.Width(r); c++) if (s.Text(r, c).Length > 0) { marks.Add(m); break; }
+            }
+            return marks;
+        }
+
         static IEnumerable<string> MarksOn(XWorkbook wb, string tab)
         {
             XSheet s = wb.Sheet(tab);
@@ -831,7 +846,8 @@ namespace CalcFlow
                         }
                         if (cols.Count == 0)
                             notes.Add("tab " + name + ": no input was found on sheet " + sheet + " of " + V(h, "File") + " (no cell with the input fill that holds a typed value), so the tab has no column. If its inputs have another colour, give it as Input fill on the Start tab; else list them in Input cells on the Setup Templates tab; then run Refresh");
-                        schedules.Add(Schedule(name, V(h, "File"), sheet, cols, schedules.Count + 1, V(t, "Load table at").Length > 0, carry, notes));
+                        schedules.Add(Schedule(name, V(h, "File"), sheet, cols, schedules.Count + 1, V(t, "Load table at").Length > 0, carry, notes,
+                            old == null ? null : oldLib.Where(x => Same(V(x, "Template"), name)).Select(x => V(x, "Connection"))));
 
                         // the results: the rows the saved workbook holds, then the cells the engineer gave, else what
                         // harvest found: of this calc's sheets, and of the workbook's sheets that take no input (solver
@@ -927,7 +943,8 @@ namespace CalcFlow
                 var cols = oldCells.Where(x => Same(V(x, "Template"), name)).Select(Strip).ToList();
                 cells.AddRange(cols);
                 outputs.AddRange(oldOuts.Where(x => Same(V(x, "Template"), name)).Select(Strip));
-                schedules.Add(Schedule(name, V(was, "File"), V(was, "Sheet"), cols, schedules.Count + 1, V(was, "Load table at").Length > 0, ScheduleCarry.Read(oldTabOf(name)), notes));
+                schedules.Add(Schedule(name, V(was, "File"), V(was, "Sheet"), cols, schedules.Count + 1, V(was, "Load table at").Length > 0, ScheduleCarry.Read(oldTabOf(name)), notes,
+                    old == null ? null : oldLib.Where(x => Same(V(x, "Template"), name)).Select(x => V(x, "Connection"))));
                 if (harvest != null) notes.Add("template " + name + ": " + V(was, "File") + ", sheet " + V(was, "Sheet") + ", was not found in the templates folder; its tab is kept as it was");
             }
             // a result row that names no template of the workbook is the engineer's: kept
@@ -1196,10 +1213,14 @@ namespace CalcFlow
             // ---- a project's workbook shows the tabs of the templates in use; the others are in it, hidden
             if (project)
             {
+                // (a row with a name and nothing else, as a refresh writes it for a connection new on 1 Connections, is
+                // no row yet: its tab is shown for it to be filled)
                 Dictionary<string, string> use = InUse(oldLib, beams, tname =>
                 {
                     XOutSheet sch = schedules.FirstOrDefault(x => Same(x.Name, tname));
-                    return sch == null ? null : Enumerable.Range(FirstMarkRow, Math.Max(0, sch.Rows.Count - FirstMarkRow)).Select(r => Shown(sch.Rows[r], 0)).Where(x => x.Length > 0);
+                    return sch == null ? null : Enumerable.Range(FirstMarkRow, Math.Max(0, sch.Rows.Count - FirstMarkRow))
+                        .Where(r => sch.Rows[r] != null && Enumerable.Range(1, Math.Max(0, sch.Rows[r].Length - 1)).Any(k => Shown(sch.Rows[r], k).Length > 0))
+                        .Select(r => Shown(sch.Rows[r], 0)).Where(x => x.Length > 0);
                 });
                 foreach (var t in templates)
                 {
@@ -1737,6 +1758,14 @@ namespace CalcFlow
         // tab as it was saved (a refresh): its rows, and the Source and Unit of the headings it shares with cols
         static XOutSheet Schedule(string name, string file, string sheet, List<Dictionary<string, string>> cols, int index, bool table, ScheduleCarry carry, List<string> notes)
         {
+            return Schedule(name, file, sheet, cols, index, table, carry, notes, null);
+        }
+
+        // marks: the connections 1 Connections gives this template (null: none known). One that has no row on the tab
+        // gets one, its name written and its cells left to fill: the engineer does not type the name a second time
+        // (2026-12-09; the test users typed each connection again, and found a run later that a row was missing).
+        static XOutSheet Schedule(string name, string file, string sheet, List<Dictionary<string, string>> cols, int index, bool table, ScheduleCarry carry, List<string> notes, IEnumerable<string> marks)
+        {
             cols = new List<Dictionary<string, string>>(cols);
             if (carry != null)
             {
@@ -1804,6 +1833,23 @@ namespace CalcFlow
                     s.Add(cells);
                     rows++;
                 }
+            if (marks != null)
+            {
+                var has = new HashSet<string>(carry == null ? new string[0] : carry.Rows.Select(r => V(r, "Connection").Trim()), StringComparer.OrdinalIgnoreCase);
+                var added = new List<string>();
+                foreach (string mk in marks.Select(x => (x ?? "").Trim()).Where(x => x.Length > 0))
+                {
+                    if (!has.Add(mk)) continue;
+                    var row = new object[cols.Count + 1];
+                    row[0] = new XCell(mk, Palette.TypedKey());
+                    for (int i = 1; i < row.Length; i++) row[i] = new XCell("", !mine[i - 1] ? grey : V(cols[i - 1], "Kind") == "table" ? text : input);
+                    s.Add(row);
+                    rows++;
+                    added.Add(mk);
+                }
+                if (added.Count > 0 && notes != null)
+                    notes.Add("tab " + name + ": a row is added for connection " + string.Join(", ", added.Take(12).ToArray()) + (added.Count > 12 ? " ..." : "") + " (named on " + ConnectionLib + ", with no row here yet): fill in its values");
+            }
             if (rows == 0)
             {
                 var first = new object[cols.Count + 1];
@@ -1975,7 +2021,23 @@ namespace CalcFlow
                 string name = Shown(tt.Rows[r], 0);
                 XOutSheet sch = name.Length == 0 ? null : tabOf(name);
                 if (sch == null) continue;
-                c.NoRow.Add("SUMPRODUCT((" + uses + "=\"" + name.Replace("\"", "\"\"") + "\")*(" + marks + "<>\"\")*(COUNTIF(" + q(name) + "$A$" + I(FirstMarkRow + 1) + ":$A$2000," + marks + ")=0))");
+                // a connection of this template with no row on its tab, or (where the tab has a cell to type) with a
+                // row that names it and holds nothing else: what a refresh writes for a connection new on 1 Connections
+                string lacking = "SUMPRODUCT((" + uses + "=\"" + name.Replace("\"", "\"\"") + "\")*(" + marks + "<>\"\")*(COUNTIF(" + q(name) + "$A$" + I(FirstMarkRow + 1) + ":$A$2000," + marks + ")=0))";
+                int lastCol = sch.Rows.Count > HeaderRow && sch.Rows[HeaderRow] != null ? sch.Rows[HeaderRow].Length - 1 : 0;
+                bool toType = false;
+                if (sch.Rows.Count > FirstMarkRow && sch.Rows[FirstMarkRow] != null)
+                    for (int k = 1; k < sch.Rows[FirstMarkRow].Length && !toType; k++)
+                    {
+                        var x = sch.Rows[FirstMarkRow][k] as XCell;
+                        toType = x != null && x.Style != null && x.Style.Fill == Palette.PaleYellow;
+                    }
+                if (toType && lastCol >= 1)
+                {
+                    string row1 = I(FirstMarkRow + 1), L = Xlsx.ColName(lastCol);
+                    lacking += "+SUMPRODUCT((" + q(name) + "$A$" + row1 + ":$A$2000<>\"\")*(MMULT(--(" + q(name) + "$B$" + row1 + ":$" + L + "$2000<>\"\"),TRANSPOSE(COLUMN(" + q(name) + "$B$1:$" + L + "$1)^0))=0))";
+                }
+                c.NoRow.Add(lacking);
                 XOutSheet es = ends < 0 ? null : tabOf(Shown(tt.Rows[r], ends));
                 if (es == null || es.Rows.Count < 2 || es.Rows[1] == null || es.Rows[1].Length <= EndCols.Length) continue;
                 string first = Xlsx.ColName(EndCols.Length), last = Xlsx.ColName(es.Rows[1].Length - 1);
@@ -2144,7 +2206,7 @@ namespace CalcFlow
             }
             // a tab the workbook holds hidden whose template is now in use (InUse): a refresh shows it. A tab that is
             // shown and no longer in use is not said: it starts no refresh, and the next one hides it.
-            Dictionary<string, string> use = InUse(lib, config, tname => MarksOn(wb, tname));
+            Dictionary<string, string> use = InUse(lib, config, tname => MarksFilled(wb, tname));
             foreach (var t in templates)
             {
                 string name = V(t, "Template"), why;
@@ -2152,7 +2214,40 @@ namespace CalcFlow
                 XSheet s = wb.Sheet(name);
                 if (s != null && s.Hidden) notes.Add("tab " + name + " is hidden, and " + why);
             }
+            // a connection named on 1 Connections with no row on its template's tab: a refresh writes the row
+            foreach (var t in templates)
+            {
+                string name = V(t, "Template");
+                IEnumerable<string> on = name.Length == 0 ? null : MarksOn(wb, name);
+                if (on == null) continue;
+                var has = new HashSet<string>(on.Select(x => (x ?? "").Trim()), StringComparer.OrdinalIgnoreCase);
+                var lacks = lib.Where(l => Same(V(l, "Template"), name) && V(l, "Connection").Length > 0 && !has.Contains(V(l, "Connection"))).Select(l => V(l, "Connection")).ToList();
+                if (lacks.Count > 0) notes.Add("connection " + string.Join(", ", lacks.Take(12).ToArray()) + (lacks.Count > 12 ? " ..." : "") + " has no row on tab " + name + " yet: a refresh writes it");
+            }
             return notes;
+        }
+
+        // The rows of every template's tab that name a connection and hold nothing else: "tab|connection". What a
+        // refresh has just added is in this list after it and was not before: Run all stops once for those rows.
+        public static List<string> EmptyRows(string workbook)
+        {
+            var list = new List<string>();
+            XWorkbook wb = Open(workbook, 256);
+            if (wb.Sheet(TemplatesTab) == null) return list;
+            foreach (string name in OldTab(wb, TemplatesTab).Select(t => V(t, "Template")).Where(x => x.Length > 0))
+            {
+                XSheet s = wb.Sheet(name);
+                if (s == null) continue;
+                ScheduleCarry c = ScheduleCarry.Read(s);
+                if (c == null) continue;
+                foreach (var r in c.Rows)
+                {
+                    string mk = V(r, "Connection").Trim();
+                    if (mk.Length == 0) continue;
+                    if (!c.Heads.Any(h => V(r, h).Trim().Length > 0)) list.Add(name + "|" + mk);
+                }
+            }
+            return list;
         }
 
         // The cells typed per beam end that are still blank, on every template's tab of beam ends: "tab|beam|end|column".
@@ -2342,6 +2437,10 @@ namespace CalcFlow
                 var typed = new List<KeyValuePair<int, string[]>>();     // column index -> param name, unit
                 var blocks = new List<KeyValuePair<int, string[]>>();    // a table column: column index -> sheet, range, unit, heading
                 bool support = false;
+                // whether anything of the model's forces goes into this template, and the typed columns that look like
+                // a load by their unit (a calc that takes none runs on what is typed, the same for every load case)
+                bool takesForce = V(t, "Load table at").Length > 0;
+                var loadish = new List<string>();
                 for (int c = 1; s.Text(HeaderRow, c).Trim().Length > 0; c++)
                 {
                     string col = s.Text(HeaderRow, c).Trim(), source = s.Text(SourceRow, c).Trim(), unit = s.Text(UnitRow, c).Trim();
@@ -2379,9 +2478,12 @@ namespace CalcFlow
                         string param = ParamName(V(t, "Sheet"), V(cell, "Sheet"), V(cell, "Cell"));
                         input["Binding"] = "param:" + param; input["PerCase"] = "N"; input["Required"] = "N";
                         typed.Add(new KeyValuePair<int, string[]>(c, new[] { param, unit, col }));
+                        Unit lu;
+                        if (unit.Length > 0 && Units.TryParse(unit, out lu) && (lu.Dim == Dimension.Force || lu.Dim == Dimension.Moment)) loadish.Add("'" + col + "' (" + unit + ")");
                     }
                     else
                     {
+                        if (known[1].StartsWith("load:", StringComparison.Ordinal)) takesForce = true;
                         input["Binding"] = known[1]; input["Required"] = "Y";
                         input["PerCase"] = known[1].StartsWith("load:", StringComparison.Ordinal) || known[1].StartsWith("case:", StringComparison.Ordinal) ? "Y" : "N";
                         if (known[1].StartsWith("load:", StringComparison.Ordinal) && unit.Length == 0)
@@ -2390,6 +2492,12 @@ namespace CalcFlow
                     }
                     rows["tblInputs"].Add(input);
                 }
+                // (found by the test users, 2026-12-08: a check ran on the template's own 20 kip at every beam end, and
+                // nothing said that no force of the model went into it)
+                if (!takesForce && loadish.Count > 0)
+                    res.Warn(name, "no column of this template takes a force of the model, so its calcs run on what is typed, the same for every beam end and load case. " +
+                        (loadish.Count == 1 ? "Column " + loadish[0] + " is typed and has" : "Columns " + string.Join(", ", loadish.Take(6).ToArray()) + " are typed and have") +
+                        " a force unit: if the model's force belongs there, choose Fx ... Mz in the column's Source row (the + above the headings opens it)");
 
                 // the rows: one per mark
                 var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
