@@ -29,6 +29,7 @@ $brace = 'T001 Brace-Check'; $tie = 'T002 Tie-Check'
 function Set-Cells([string]$File, [object[]]$Cells) { $t = $File + '.tmp'; Save-Cells $File $t $Cells; Move-Item -LiteralPath $t -Destination $File -Force }
 function Get-Sources([string]$Tab) { $t = [CalcFlow.Xlsx]::Read($wb).Sheet($Tab); return (@(1..8 | ForEach-Object { if ($t.Text(4, $_)) { "$($t.Text(4, $_))=$($t.Text(1, $_))" } }) -join ' | ') }
 function Get-ColOf([string]$Tab, [string]$Heading) { return Get-Col ([CalcFlow.Xlsx]::Read($wb)) $Tab $Heading 5 }
+function Get-ColIx([string]$Letters) { $c = 0; $r = 0; [void][CalcFlow.Xlsx]::ParseRef($Letters + '1', [ref]$c, [ref]$r); return $c }
 $said = { param($o, $like) @($o | Where-Object { $_ -like $like }).Count }
 function Get-TabXml([string]$File, [string]$Tab) {
     $names = @([CalcFlow.Xlsx]::Read($File).Sheets | ForEach-Object { $_.Name })
@@ -119,10 +120,10 @@ Test 'text typed where the template holds a number is said by Check with its con
         Set-Cells $wb @(, @($brace, ($col + '6'), $bad))
         $o = Invoke-CfCli check -Workbook $wb
         Assert-Equal $LASTEXITCODE 1 "$bad`n$($o -join "`n")"
-        Assert-Equal (& $said $o "``[fix  ``] ${brace}: connection BR-1, column 'Plate thickness (in)': '$bad' is text, and the template's cell holds a number (0.5): type a number, with a point before the decimals (0.625), or (blank) to empty the cell") 1 ($o -join "`n")
+        Assert-Equal (& $said $o "``[fix  ``] ${brace}: connection BR-1, column 'Plate thickness (in)': '$bad' is text, and the template's cell holds a number (0.5): type a number, with a point before the decimals (0.625), or (blank) to empty the cell. If this input takes text as well, type text in the column's Unit row (the + above the headings opens it)") 1 ($o -join "`n")
     }
-    $q = [CalcFlow.Said]::Parts($brace, "connection BR-1, column 'Plate thickness (in)': '0,625' is text, and the template's cell holds a number (0.5): type a number, with a point before the decimals (0.625), or (blank) to empty the cell")
-    Assert-Equal ($q -join ' | ') "Tab $brace, connection BR-1, column 'Plate thickness (in)' | '0,625' is text, and the template's cell holds a number (0.5). | Type a number, with a point before the decimals (0.625), or (blank) to empty the cell."
+    $q = [CalcFlow.Said]::Parts($brace, "connection BR-1, column 'Plate thickness (in)': '0,625' is text, and the template's cell holds a number (0.5): type a number, with a point before the decimals (0.625), or (blank) to empty the cell. If this input takes text as well, type text in the column's Unit row (the + above the headings opens it)")
+    Assert-Equal ($q -join ' | ') "Tab $brace, connection BR-1, column 'Plate thickness (in)' | '0,625' is text, and the template's cell holds a number (0.5). | Type a number, with a point before the decimals (0.625), or (blank) to empty the cell. If this input takes text as well, type text in the column's Unit row (the + above the headings opens it)."
     foreach ($good in 0.625, '0.625', '1e-1', '(blank)', '') {
         Set-Cells $wb @(, @($brace, ($col + '6'), $good))
         $o = Invoke-CfCli check -Workbook $wb
@@ -133,6 +134,38 @@ Test 'text typed where the template holds a number is said by Check with its con
     $o = Invoke-CfCli check -Workbook $wb
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-Equal "$([CalcFlow.ProjectBook]::IsNumber('0.625')) $([CalcFlow.ProjectBook]::IsNumber('-3')) $([CalcFlow.ProjectBook]::IsNumber('0,625')) $([CalcFlow.ProjectBook]::IsNumber('1,000')) $([CalcFlow.ProjectBook]::IsNumber(''))" 'True True False False False'
+}
+
+Test 'an input that takes text as well says so in its Unit row: with text there, Check takes a word or a number, the word reaches the calc as typed, and a refresh keeps the choice' {
+    $col = Get-ColOf $brace 'Plate thickness (in)'
+    Assert-Equal ([CalcFlow.Xlsx]::Read($wb).Sheet($brace).Text(2, (Get-ColIx $col))) 'in' 'the unit read from its label'
+    Set-Cells $wb @(@($brace, ($col + '6'), 'by others'), @($brace, ($col + '3'), 'text'))
+    $o = Invoke-CfCli check -Workbook $wb
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o '*is text, and the template''s cell holds a number*') 0 ($o -join "`n")
+    $cells = @{}; foreach ($r in [CalcFlow.Csv]::ReadTable((Join-Path $proj 'calcflow/plan/plan.csv'))) { if ($r['Calc'] -eq 'J1-M1A') { $cells[$r['Cell']] = $r['Value'] } }
+    Assert-Equal $cells['B7'] 'by others' 'written into the template''s cell as typed'
+    # a number there is still a number, written as typed (no unit to convert from)
+    Set-Cells $wb @(, @($brace, ($col + '6'), 0.625))
+    $o = Invoke-CfCli check -Workbook $wb
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $cells = @{}; foreach ($r in [CalcFlow.Csv]::ReadTable((Join-Path $proj 'calcflow/plan/plan.csv'))) { if ($r['Calc'] -eq 'J1-M1A') { $cells[$r['Cell']] = $r['Value'] } }
+    Assert-Equal $cells['B7'] '0.625'
+    # the choice is the engineer's: a refresh carries it, and the note of the Unit row says what it does
+    Set-Cells $wb @(, @($brace, ($col + '6'), 'by others'))
+    $o = Invoke-CfCli refresh -Workbook $wb -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $b = [CalcFlow.Xlsx]::Read($wb)
+    Assert-Equal "$($b.Sheet($brace).Text(2, (Get-ColIx $col)))|$($b.Sheet($brace).Text(5, (Get-ColIx $col)))" 'text|by others'
+    Assert-Match (Get-TabXml $wb $brace) 'text: the input takes text as well as a number\.' 'said beside the Unit row'
+    $o = Invoke-CfCli check -Workbook $wb
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    # the unit it had: a word there stops Check again
+    Set-Cells $wb @(, @($brace, ($col + '3'), 'in'))
+    $o = Invoke-CfCli check -Workbook $wb
+    Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
+    Set-Cells $wb @(, @($brace, ($col + '6'), ''))
+    Assert-Equal "$([CalcFlow.ProjectBook]::TakesText('text')) $([CalcFlow.ProjectBook]::TakesText(' Text ')) $([CalcFlow.ProjectBook]::TakesText('in')) $([CalcFlow.ProjectBook]::TakesText('')) $([CalcFlow.ProjectBook]::TakesText('words'))" 'True True False False False'
 }
 
 Test 'a connection named with no template is said once, where it is named: not again as "not on the tab" at the beam end that calls it' {

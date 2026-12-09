@@ -1975,6 +1975,17 @@ namespace CalcFlow
         }
 
         // a typed value as a cell holds it: a number when it reads as one
+        // The Unit of a column whose input takes text as well as a number: Check then does not hold what is typed there
+        // against the kind of the template's own value. It is one of the tool's units already (Units, Dimension.Text):
+        // a value with it is written as typed, a number unconverted.
+        public const string TextUnit = "text";
+
+        public static bool TakesText(string unit)
+        {
+            Unit u;
+            return !string.IsNullOrEmpty(unit) && Units.TryParse(unit.Trim(), out u) && u.Dim == Dimension.Text;
+        }
+
         // a typed value reads as a number (as the run writes it: a point before the decimals, no thousands mark)
         public static bool IsNumber(string v)
         {
@@ -2136,7 +2147,7 @@ namespace CalcFlow
 
             // the notes shown beside a selected cell: what it is, and what is expected in it
             Hints.Range(s, "B" + (UnitRow + 1) + ":" + lastCol + (UnitRow + 1), "Unit",
-                "The unit of this column's values, as the template expects them. A column that takes a force or a moment of the model needs one, such as kip, kN, kip-in, kip-ft or kN-m.");
+                "The unit of this column's values, as the template expects them. A column that takes a force or a moment of the model needs one, such as kip, kN, kip-in, kip-ft or kN-m. " + TextUnit + ": the input takes text as well as a number.");
             Hints.Range(s, "B" + (ValueRow + 1) + ":" + lastCol + (ValueRow + 1), "Template value", "The value the template holds now, for reference. Written by the tool: a change here is not read.");
             Hints.Column(s, 0, HeaderRow, FirstMarkRow, "Connection", "A name from the 1 Connections tab whose Template is this tab: one row a connection. The same connection may sit at many beam ends on 2 Beam ends.");
             for (int i = 0; i < cols.Count; i++)
@@ -2826,10 +2837,12 @@ namespace CalcFlow
                         string v = s.Text(r, tc.Key).Trim();
                         // text where the template's cell holds a number (2026-12-09: it was found at the run only, as
                         // #VALUE! with no input named; "0,625" was taken for 625 by the program that calculates)
-                        if (v.Length > 0 && tc.Value[3] == "number" && !Same(v, Blank) && !IsNumber(v))
+                        // An input that takes text as well says so in its Unit row: text (the engineer's choice,
+                        // 2026-12-09, when the check stopped a real input whose template value is a number).
+                        if (v.Length > 0 && tc.Value[3] == "number" && !Same(v, Blank) && !IsNumber(v) && !TakesText(tc.Value[1]))
                         {
                             res.Error(name, "connection " + mark + ", column '" + tc.Value[2] + "': '" + Short(v, 40) + "' is text, and the template's cell holds a number" + (tc.Value[4].Length > 0 && tc.Value[4].Length <= 24 ? " (" + tc.Value[4] + ")" : "") +
-                                ": type a number, with a point before the decimals (0.625), or " + Blank + " to empty the cell");
+                                ": type a number, with a point before the decimals (0.625), or " + Blank + " to empty the cell. If this input takes text as well, type " + TextUnit + " in the column's Unit row (the + above the headings opens it)");
                             continue;
                         }
                         if (v.Length > 0) rows["tblParams"].Add(Row("Type", mark, "Step", "", "Param", tc.Value[0], "Default", v, "Unit", tc.Value[1], "Notes", tc.Value[2]));
