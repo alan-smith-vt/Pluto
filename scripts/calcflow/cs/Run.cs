@@ -11,12 +11,14 @@
 //                    is not OK-like marks its check NG)
 //                    records: the calculated copy the governing case was read from, one per check (checks with the
 //                    same governing case share it). They are the filled-in calcs the engineer opens and issues, so
-//                    they sit beside the work folder: <project>\FilledInCalcs\<rev>\<template>_<mark>.xlsx, with the
+//                    they sit beside the work folder: <project>\FilledInCalcs\<template>_<mark>.xlsx, with the
 //                    beam end added where each beam end has its own copy and the load case where a calc keeps more
 //                    than one. The stamp of each (engine and version, template SHA, case, DCRs, rev, input hash) stays
 //                    in the work folder: records\<rev>\<calc>\s<step>....calcflow.json
-//                    a job whose inputs have not changed since the last revision carries its record forward instead
-//                    of calculating again
+//                    FilledInCalcs holds the copies of the model in use. Before the first run on a newly named
+//                    model the copies of the model before go to FilledInCalcs\Earlier\<its name> (SetAside), and
+//                    a job whose inputs have not changed since carries its record forward from there instead of
+//                    calculating again
 //                  data\results\<calc>__s<step>.csv (every case's outputs and validity), ...checks.csv (per check and
 //                  connection), data\calc-state.csv (one row per job); each job is saved as it finishes, so a run
 //                  that is stopped keeps every job it finished.
@@ -391,6 +393,10 @@ namespace CalcFlow
         public int Jobs, Ok, Invalid, Failed, Carried, Cases, Evaluations;
         public double Seconds;
         public readonly List<string> Messages = new List<string>();
+        // a newly named model: what was moved to the folder of the model before, a line per model; and the files
+        // that could not be moved, each with why (then nothing was calculated)
+        public readonly List<string> Aside = new List<string>();
+        public readonly List<string[]> Stuck = new List<string[]>();
     }
 
     // ===================================================================================== the runner
@@ -426,7 +432,7 @@ namespace CalcFlow
                 else if (!string.Equals(s.InputHash, j.InputHash, StringComparison.OrdinalIgnoreCase)) j.Due = "inputs changed";
                 else if (!string.Equals(s.Rev, Rev, StringComparison.OrdinalIgnoreCase)) j.Due = "new revision " + Rev + " (carried from " + s.Rev + ")";
                 else if (RecordsMissing(s)) j.Due = "a record is missing";
-                else if (RecordsElsewhere(s)) j.Due = "its filled-in copy goes to " + FilledFolder;
+                else if (RecordsElsewhere(s)) j.Due = MovedDue;
                 if (j.Due.Length > 0) due.Add(j);
             }
             return due;
@@ -450,10 +456,12 @@ namespace CalcFlow
         }
 
         public const string RetiredFolder = "No longer used";
+        // why a step whose copy is kept somewhere else than FilledInCalcs itself runs once more
+        public const string MovedDue = "its filled-in copy goes to " + FilledFolder;
 
         // The calcs of this revision that the plan no longer has (a connection taken off its beam end, a connection
         // deleted): each leaves the records of the runs, and its filled-in copies go to a folder of their own beside
-        // the others, so that what is in FilledInCalcs\<rev> is what the summary reports. Each as "calc (template)".
+        // the others, so that what is in FilledInCalcs is what the summary reports. Each as "calc (template)".
         // calcIds: every calc of the plan, ready or not (one that has gaps is still the workbook's).
         public List<string> Retire(ICollection<string> calcIds)
         {
@@ -492,13 +500,22 @@ namespace CalcFlow
             return false;
         }
 
-        // ---- the filled-in copies: <project>\FilledInCalcs\<rev>, beside the work folder (<project>\calcflow)
+        // ---- the filled-in copies: <project>\FilledInCalcs, beside the work folder (<project>\calcflow). It holds
+        // the copies of the model in use; the copies of a model before it are in FilledInCalcs\Earlier\<its name>.
+        // (Until 2026-12-09 every model had a folder of its own, FilledInCalcs\<rev>. A copy kept so is left where it
+        // is, and its step runs once more: RecordsElsewhere.)
         public const string FilledFolder = "FilledInCalcs";
+        public const string EarlierFolder = "Earlier";
         public const string RecordColumn = "Filled-in copy";     // of a row in a calc's results: the copy kept that holds it
         const int MaxPath = 259, MaxDir = 247;      // what Windows takes for a file's full name and for its folder
 
         string WorkFull { get { return Path.GetFullPath(Work).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); } }
-        public string FilledDir { get { return Path.Combine(Path.Combine(Path.GetDirectoryName(WorkFull) ?? WorkFull, FilledFolder), SafeName(Rev)); } }
+        public string FilledDir { get { return FilledDirOf(Work); } }
+        public static string FilledDirOf(string workDir)
+        {
+            string w = Path.GetFullPath(workDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return Path.Combine(Path.GetDirectoryName(w) ?? w, FilledFolder);
+        }
         string StampDir(string rev, string calc) { return Path.Combine(Path.Combine(Path.Combine(Work, "records"), SafeName(rev)), SafeName(calc)); }
 
         // the name of a calc's filled-in copy, without its extension: the template (its ID and short name) and the
@@ -521,16 +538,193 @@ namespace CalcFlow
             return Path.Combine(StampDir(rev, j.Calc), "s" + j.Step.ToString(CultureInfo.InvariantCulture) + tail + ".calcflow.json");
         }
 
+        static bool SameDir(string a, string b)
+        {
+            char[] ends = { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar };
+            return string.Equals(a.TrimEnd(ends), b.TrimEnd(ends), StringComparison.OrdinalIgnoreCase);
+        }
+
+        // the record is in FilledInCalcs itself
         bool InFilled(string record)
         {
             string dir = Path.GetDirectoryName(Path.GetFullPath(Path.Combine(Work, record)));
-            return dir != null && string.Equals(Path.GetFileName(Path.GetDirectoryName(dir) ?? ""), FilledFolder, StringComparison.OrdinalIgnoreCase);
+            return dir != null && SameDir(dir, FilledDir);
         }
 
-        // a record kept the earlier way, inside the work folder
+        // the record was set aside with the others of its model: FilledInCalcs\Earlier\<rev>
+        bool InEarlier(string record)
+        {
+            string dir = Path.GetDirectoryName(Path.GetFullPath(Path.Combine(Work, record)));
+            string up = dir == null ? null : Path.GetDirectoryName(dir);
+            return up != null && SameDir(up, Path.Combine(FilledDir, EarlierFolder));
+        }
+
+        // a record kept an earlier way: in a folder of its model's (FilledInCalcs\<rev>), or inside the work folder
         bool RecordsElsewhere(CalcState s)
         {
             return s.Records.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).Any(r => !InFilled(r));
+        }
+
+        // Where the copies of these steps are kept, for the steps that run once more because it is not FilledInCalcs
+        // itself (MovedDue): the folders, named from the project folder. The copies stay there, and the run says so.
+        // Asked before the run, which gives each step its new record. (Not the tool's own Earlier: a calc left on
+        // a model whose name comes back runs once more too, and that folder is not one to clear away.)
+        public List<string> KeptBefore(IList<CalcJob> jobs)
+        {
+            CalcStateStore st = CalcStateStore.Load(StatePath);
+            var dirs = new List<string>();
+            string project = (Path.GetDirectoryName(WorkFull) ?? WorkFull).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            foreach (CalcJob j in jobs)
+            {
+                CalcState s = j.Due == MovedDue ? st.Get(j.Calc, j.Step) : null;
+                if (s == null) continue;
+                foreach (string r in s.Records.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string full = Path.GetFullPath(Path.Combine(Work, r));
+                    if (InFilled(r) || InEarlier(r) || !File.Exists(full)) continue;
+                    string d = Path.GetDirectoryName(full);
+                    if (d.StartsWith(project, StringComparison.OrdinalIgnoreCase)) d = d.Substring(project.Length);
+                    if (!dirs.Contains(d, StringComparer.OrdinalIgnoreCase)) dirs.Add(d);
+                }
+            }
+            return dirs;
+        }
+
+        // ---- a newly named model: the copies of the model before leave FilledInCalcs
+        // Every copy that a calc of another revision still has in FilledInCalcs itself goes to
+        // FilledInCalcs\Earlier\<that revision>, with the files of its plate model (STD Models there), and the state
+        // and the results name it where it is now. FilledInCalcs then holds this model's alone; a calc whose inputs
+        // are the same is carried from there (Carry), which copies. The copies of calcs taken out of the workbook
+        // (No longer used) go with the latest of the models set aside. Nothing is written over: a folder that
+        // already holds a file of the same name (a model's name used a second time) is left, and the copies go to
+        // "<rev> (2)". said: a line per model moved. Returns the files that could not be moved (open in Excel or in
+        // STAAD), each with why: the run then calculates nothing, since it would write over them.
+        List<string[]> SetAside(CalcStateStore st, List<string> said)
+        {
+            var stuck = new List<string[]>();
+            char[] bar = { '|' };
+            var rows = st.ByKey.Values.Where(s => !string.Equals(s.Rev, Rev, StringComparison.OrdinalIgnoreCase)
+                && s.Records.Split(bar, StringSplitOptions.RemoveEmptyEntries).Any(r => InFilled(r) && File.Exists(Path.Combine(Work, r)))).ToList();
+            if (rows.Count == 0) return stuck;
+            string modelDir = Models.Dir(Work), lastAside = null, lastRun = "";
+            try
+            {
+                foreach (var g in rows.GroupBy(s => SafeName(s.Rev), StringComparer.OrdinalIgnoreCase))
+                {
+                    // (what goes, by its name under the folder: the folder is chosen so that none is there already)
+                    var names = new List<string>();
+                    foreach (CalcState s in g)
+                        foreach (string r in s.Records.Split(bar, StringSplitOptions.RemoveEmptyEntries).Where(x => InFilled(x)))
+                        {
+                            names.Add(Path.GetFileName(r));
+                            names.AddRange(ModelFiles(modelDir, Path.GetFileNameWithoutExtension(r)).Select(m => Path.Combine(Models.Folder, Path.GetFileName(m))));
+                        }
+                    string aside = AsideDir(g.Key, names);
+                    int n = 0;
+                    foreach (CalcState s in g)
+                    {
+                        var now = new List<string>();
+                        bool moved = false;
+                        foreach (string r in s.Records.Split(bar, StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            string src = Path.GetFullPath(Path.Combine(Work, r));
+                            if (!InFilled(r) || !File.Exists(src)) { now.Add(r); continue; }
+                            string[] not = MoveAside(src, aside, modelDir);
+                            if (not == null) { now.Add(Relative(Path.Combine(aside, Path.GetFileName(src)))); moved = true; n++; }
+                            else { now.Add(r); stuck.Add(not); }
+                        }
+                        if (!moved) continue;
+                        s.Records = string.Join("|", now.ToArray());
+                        Repoint(s.Calc, s.Step, now);
+                        if (string.CompareOrdinal(s.LastRun, lastRun) >= 0) { lastRun = s.LastRun; lastAside = aside; }
+                    }
+                    if (n > 0)
+                        said.Add("the " + n.ToString(CultureInfo.InvariantCulture) + " filled-in calc(s) of model " + g.First().Rev + " are now in " + Path.Combine(Path.Combine(FilledFolder, EarlierFolder), Path.GetFileName(aside))
+                            + (Directory.Exists(Path.Combine(aside, Models.Folder)) ? ", their plate models in " + Models.Folder + " there" : ""));
+                }
+            }
+            finally { st.Save(StatePath); }
+            string retired = Path.Combine(FilledDir, RetiredFolder);
+            if (lastAside != null && Directory.Exists(retired))
+            {
+                string to = Path.Combine(lastAside, RetiredFolder);
+                foreach (string f in Directory.GetFiles(retired))
+                    try
+                    {
+                        string dst = Path.Combine(to, Path.GetFileName(f));
+                        if (File.Exists(dst)) continue;
+                        Directory.CreateDirectory(to);
+                        File.Move(f, dst);
+                    }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                try { if (Directory.GetFileSystemEntries(retired).Length == 0) Directory.Delete(retired); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+            return stuck;
+        }
+
+        // the files of a copy's plate model: the .std named as the copy, and what STAAD wrote under that name
+        static List<string> ModelFiles(string modelDir, string name)
+        {
+            if (!Directory.Exists(modelDir)) return new List<string>();
+            return Directory.GetFiles(modelDir).Where(f => string.Equals(Path.GetFileNameWithoutExtension(f), name, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
+        // FilledInCalcs\Earlier\<rev>, or "<rev> (2)" ... when that folder holds one of these names already
+        string AsideDir(string rev, ICollection<string> names)
+        {
+            string root = Path.Combine(FilledDir, EarlierFolder);
+            for (int i = 1; ; i++)
+            {
+                string dir = Path.Combine(root, i == 1 ? rev : rev + " (" + i.ToString(CultureInfo.InvariantCulture) + ")");
+                if (!Directory.Exists(dir) || !names.Any(n => File.Exists(Path.Combine(dir, n)))) return dir;
+            }
+        }
+
+        // A copy moved to the folder of its model, the files of its plate model first: one that cannot move leaves
+        // the copy where it is, and the next run takes the rest. null when it is done, or the file and why not.
+        static string[] MoveAside(string src, string aside, string modelDir)
+        {
+            string at = src;
+            try
+            {
+                string models = Path.Combine(aside, Models.Folder);
+                foreach (string m in ModelFiles(modelDir, Path.GetFileNameWithoutExtension(src)))
+                {
+                    at = m;
+                    Directory.CreateDirectory(models);
+                    File.Move(m, Path.Combine(models, Path.GetFileName(m)));
+                }
+                at = src;
+                Directory.CreateDirectory(aside);
+                File.Move(src, Path.Combine(aside, Path.GetFileName(src)));
+                return null;
+            }
+            catch (IOException ex) { return new[] { Path.GetFileName(at), ex.Message.Trim() }; }
+            catch (UnauthorizedAccessException ex) { return new[] { Path.GetFileName(at), ex.Message.Trim() }; }
+        }
+
+        // the checks file and the rows of a step name its filled-in copies: pointed at where they are now, by name
+        void Repoint(string calc, int step, IList<string> now)
+        {
+            string stemOf = Path.Combine(ResultsDir, SafeName(calc) + "__s" + step.ToString(CultureInfo.InvariantCulture));
+            foreach (string checks in new[] { stemOf + ".checks.csv", stemOf + ".csv" })
+            if (File.Exists(checks))
+            {
+                var rows = Csv.ReadAll(checks);
+                int rc = rows.Count == 0 ? -1 : Array.IndexOf(rows[0], checks.EndsWith(".checks.csv", StringComparison.OrdinalIgnoreCase) ? "Record" : RecordColumn);
+                if (rc < 0) continue;
+                for (int i = 1; i < rows.Count; i++)
+                    if (rc < rows[i].Length && rows[i][rc].Length > 0)
+                    {
+                        string name = Path.GetFileName(rows[i][rc].Replace('\\', '/'));
+                        string hit = now.FirstOrDefault(m => Path.GetFileName(m.Replace('\\', '/')) == name);
+                        if (hit != null) rows[i][rc] = hit;
+                    }
+                Csv.Write(checks, rows[0], rows.Skip(1).Select(r => r.Cast<object>().ToArray()));
+            }
         }
 
         // the filled-in copies and stamps a job left in this revision, before it writes them again
@@ -586,6 +780,9 @@ namespace CalcFlow
             var sum = new RunSummary();
             var clock = System.Diagnostics.Stopwatch.StartNew();
             CalcStateStore st = CalcStateStore.Load(StatePath);
+            // (the first run on a newly named model: the copies of the model before leave FilledInCalcs first)
+            sum.Stuck.AddRange(SetAside(st, sum.Aside));
+            if (sum.Stuck.Count > 0) { sum.Seconds = clock.Elapsed.TotalSeconds; return sum; }
             string runDir = Path.Combine(Path.Combine(Work, "run"), DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture));
             string inDir = Path.Combine(runDir, "in");
             Directory.CreateDirectory(inDir);
@@ -951,14 +1148,15 @@ namespace CalcFlow
             st.Save(StatePath);
         }
 
-        // inputs unchanged since an earlier revision: its records copied into this revision's folder, its state moved on
+        // inputs unchanged since an earlier revision: its records, set aside with that revision's (SetAside), copied
+        // back into FilledInCalcs, its state moved on
         bool Carry(CalcJob j, CalcState prev, CalcStateStore st)
         {
             var recs = prev.Records.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
             if (recs.Any(r => !File.Exists(Path.Combine(Work, r)))) return false;
-            // (a record kept the earlier way, inside the work folder, is not carried: the step runs again and writes
-            // its filled-in copy where they are kept now)
-            if (recs.Any(r => !InFilled(r))) return false;
+            // (a record kept an earlier way, in a folder of its model's or inside the work folder, is not carried: the
+            // step runs again and writes its filled-in copy where they are kept now)
+            if (recs.Any(r => !InEarlier(r))) return false;
             string recDir = FilledDir;
             if (recs.Any(r => Path.Combine(recDir, Path.GetFileName(r)).Length > MaxPath)) return false;
             try { ClearFilled(j); } catch (IOException) { return false; } catch (UnauthorizedAccessException) { return false; }
@@ -978,24 +1176,10 @@ namespace CalcFlow
                 }
                 moved.Add(Relative(dst));
                 // (a copy a model was written from takes its model and the model's results along)
-                Models.Carry(Work, prev.Rev, Rev, Path.GetFileNameWithoutExtension(dst));
+                Models.Carry(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(src)), Models.Folder), Models.Dir(Work), Path.GetFileNameWithoutExtension(dst));
             }
             // the checks files and the rows name the records: point them at this revision's copies
-            string stemOf = Path.Combine(ResultsDir, SafeName(j.Calc) + "__s" + j.Step.ToString(CultureInfo.InvariantCulture));
-            foreach (string checks in new[] { stemOf + ".checks.csv", stemOf + ".csv" })
-            if (File.Exists(checks))
-            {
-                var rows = Csv.ReadAll(checks);
-                int rc = rows.Count == 0 ? -1 : Array.IndexOf(rows[0], checks.EndsWith(".checks.csv", StringComparison.OrdinalIgnoreCase) ? "Record" : RecordColumn);
-                for (int i = 1; i < rows.Count && rc >= 0; i++)
-                    if (rc < rows[i].Length && rows[i][rc].Length > 0)
-                    {
-                        string name = Path.GetFileName(rows[i][rc].Replace('\\', '/'));
-                        string hit = moved.FirstOrDefault(m => Path.GetFileName(m.Replace('\\', '/')) == name);
-                        if (hit != null) rows[i][rc] = hit;
-                    }
-                Csv.Write(checks, rows[0], rows.Skip(1).Select(r => r.Cast<object>().ToArray()));
-            }
+            Repoint(j.Calc, j.Step, moved);
             var s = new CalcState();
             s.Calc = prev.Calc; s.Step = prev.Step; s.Template = prev.Template; s.Rev = Rev; s.Engine = prev.Engine; s.EngineVersion = prev.EngineVersion;
             s.InputHash = prev.InputHash; s.TemplateSha = prev.TemplateSha; s.LastRun = prev.LastRun; s.Result = prev.Result; s.Cases = prev.Cases;
@@ -1031,7 +1215,7 @@ namespace CalcFlow
             return sb.ToString();
         }
 
-        // a path as the state and the results hold it: from the work folder (..\FilledInCalcs\<rev>\<file> for a
+        // a path as the state and the results hold it: from the work folder (..\FilledInCalcs\<file> for a
         // filled-in copy, which sits beside it)
         string Relative(string full)
         {

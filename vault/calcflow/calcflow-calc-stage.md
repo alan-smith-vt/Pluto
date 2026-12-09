@@ -41,7 +41,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 summary -
 >
 >    The engine recalculates a batch of copies and saves them. The outputs are then read back with the template reader.
 > 6. **Each job is saved as it finishes** (results, checks, state, records), so a run that is stopped keeps every job it finished.
-> 7. **A calc the workbook no longer has is retired** (2026-12-09, `CalcRunner.Retire`): a connection taken off its beam end, or deleted. Its row leaves the record of runs, its filled-in copies go to `FilledInCalcs\<rev>\No longer used`, and the run says which, by beam and end. The folder then holds what the summary reports. Chosen again, the calc runs again.
+> 7. **A calc the workbook no longer has is retired** (2026-12-09, `CalcRunner.Retire`): a connection taken off its beam end, or deleted. Its row leaves the record of runs, its filled-in copies go to `FilledInCalcs\No longer used`, and the run says which, by beam and end. The folder then holds what the summary reports. Chosen again, the calc runs again.
 
 > [!info]- Validity, checks and records
 > **A case is valid when:**
@@ -57,14 +57,15 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 summary -
 > - A group gets the same per connection, from that connection's own demand rows (an envelope row with no connection counts for every connection).
 > - A **status** output that is not OK-like (OK, PASS, Y, YES, TRUE, ADEQUATE, ACCEPTABLE, SATISFACTORY) marks its check **NG**. This is a default, not one of the copied engineering rules: confirm it against the real templates.
 >
-> **Records**, the filled-in calcs (`<project>\FilledInCalcs\<rev>\<template>_<mark>.xlsx`, beside the work folder; since 2026-11-30):
+> **Records**, the filled-in calcs (`<project>\FilledInCalcs\<template>_<mark>.xlsx`, beside the work folder; since 2026-11-30, and in the folder itself since 2026-12-09: [[vault/decisions/2026-12-09-calcflow-filled-folder|2026-12-09-calcflow-filled-folder]]):
+> - **The folder holds the model in use.** Before the first run on a newly named model, the copies of the model before go to `FilledInCalcs\Earlier\<its name>\` with their plate models (`CalcRunner.SetAside`); a calc whose inputs are the same is carried from there, which copies. A file that cannot be moved stops the run before a calc is written. Nothing in `Earlier` is written over: a name used a second time gets `<name> (2)`.
 > - Each record is the calculated copy the governing case was read from, so it shows exactly what was read.
 > - There is one per check; checks with the same governing case share a file.
 > - **Name:** the template (its ID and short name) and the mark: `T012 Short name_M-1.xlsx`. Where each beam end of a mark has its own copy (a template of one load case at a time) the beam end is added (`..._M-1_J12-M34A.xlsx`); where a calc keeps more than one copy, each says the load case that governs in it (`..._LC101.xlsx`); a step after the first adds `_s2`; an invalid step's copy ends in `_invalid`.
 > - **Why the name changed:** it used to hold every check that shared the copy (`1-WG-RECT-Weld+Base metal.xlsx`) under `records\<rev>\<calc>\`; with several ratio columns that went past the 260 characters Windows takes for a path, and the run stopped at saving the record. The engineer asked for the template and the mark, in a folder of the project.
 > - **A copy that cannot be saved** (a path still too long, a copy open in Excel) is said in the step's message, with the path and what to shorten; the results are kept all the same.
-> - **A record kept the earlier way,** inside the work folder, makes its step due once more ("its filled-in copy goes to FilledInCalcs"); the old file is left where it is.
-> - **A template that makes a model** (a base plate workbook whose macro writes a STAAD file): the model is saved from the record under the record's name, in `FilledInCalcs\<rev>\STD Models\`, and STAAD writes its results beside it. Every run says which models wait, STAAD is run on the ones that are written (the `staad` verb, or Run calcs with `Run STAAD` = Automatic), the summary has a `Models` tab while a template makes one, and a calc carried to a new revision takes its `.std` and `.anl` along (`cs/Models.cs`; see [[vault/calcflow/calcflow-workbook|calcflow-workbook]]).
+> - **A record kept an earlier way,** in a folder of its model (`FilledInCalcs\<rev>\`, until 2026-12-09) or inside the work folder, makes its step due once more ("its filled-in copy goes to FilledInCalcs"); the old file is left where it is, the run says which folder that is, and no later model carries it or sets it aside.
+> - **A template that makes a model** (a base plate workbook whose macro writes a STAAD file): the model is saved from the record under the record's name, in `FilledInCalcs\STD Models\`, and STAAD writes its results beside it. Every run says which models wait, STAAD is run on the ones that are written (the `staad` verb, or Run calcs with `Run STAAD` = Automatic), the summary has a `Models` tab while a template makes one, and a calc carried to a new revision takes its `.std` and `.anl` along (`cs/Models.cs`; see [[vault/calcflow/calcflow-workbook|calcflow-workbook]]).
 > - Its stamp stays in the work folder, `records\<rev>\<calc>\s<step>....calcflow.json`, holding:
 >   - the calc, type, step, connections, template and its SHA-256;
 >   - the engine and its version;
@@ -86,7 +87,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 summary -
 > | `data\results\<calc>__s<step>.csv` | every case: Row, LC, Connection, Calculated, Valid, Why, Filled-in copy (the copy kept that holds the row; blank when it was not kept), and each output's value |
 > | `data\results\<calc>__s<step>.checks.csv` | per check and connection: Max DCR, Status (NG), LC, Row, valid / invalid cases, Record |
 > | `data\calc-state.csv` | per (calc, step): Template, Rev, Engine, Engine Version, Input Hash, Template Sha256, Last Run, Result (OK / INVALID / FAILED), Cases, Invalid, Failed, Seconds, Records, Carried From, Message |
-> | `..\FilledInCalcs\<rev>\...` and `records\<rev>\<calc>\*.calcflow.json` | above |
+> | `..\FilledInCalcs\...` and `records\<rev>\<calc>\*.calcflow.json` | above |
 > | `reports\Design_Summary_<date>.xlsx` | below (written after every run) |
 
 > [!info]- The engines
@@ -132,7 +133,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 summary -
 >   - The tool's own columns follow, folded behind a `+`: Beam end (the id `J4-M3B`), Calc, Group, Disposition, Step, Engine, Rev, Last Run.
 >   - Until then the first column was the id, the name was `Type`, and the end was A or B. The test users could not find their connection in it.
 >   - A group's connections each show the DCRs of their own demand rows.
->   - **Records is a link to the filled-in copy** (2026-12-09): the copy that holds the member end's governing row, by its name, with the way to it written from the summary's own folder (`..\..\FilledInCalcs\<rev>\<file>`), so that a click opens it. Where more copies hold a row of it the cell says how many. It was the calc's records as text, named from another folder, and for a batch they were not the member end's own.
+>   - **Records is a link to the filled-in copy** (2026-12-09): the copy that holds the member end's governing row, by its name, with the way to it written from the summary's own folder (`..\..\FilledInCalcs\<file>`), so that a click opens it. Where more copies hold a row of it the cell says how many. It was the calc's records as text, named from another folder, and for a batch they were not the member end's own.
 >     - a member end of a batch: the copies that hold its rows;
 >     - connections designed as one on their envelope: the calc's one record, which governs them together;
 >     - any other: the calc's.

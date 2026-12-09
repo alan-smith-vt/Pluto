@@ -164,7 +164,7 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   a result whose label the template works out is guarded by the label's formula, named by fixed text, and what the
   label reads comes back as the governing mode; each calc sheet of a template file is its own template; a template
   has an ID and a short name (`T012 Short name` is its tab); a sheet named with a space at its end is found.
-  The filled-in copies now go to `FilledInCalcs\<anl name>\` beside the workbook, named by the template and the
+  The filled-in copies now go to `FilledInCalcs\` beside the workbook (in a folder of the model's name until 2026-12-09), named by the template and the
   mark (the record's old name, with every check in it, went past Windows' path limit on the user's machine).
   The user's run after the pull worked; an output headed by a typed number has no label, left so at their word.
   The user's Run calcs with the new folder and names went through in Excel.
@@ -313,6 +313,14 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
 - **Two classes run STAAD:** `StaadEngine` (`scripts/arms`, for the frame workbook's own launcher) and CalcFlow's
   `Staad` (`scripts/calcflow/cs/Models.cs`). They hold the same code, because CalcFlow's C# is compiled apart from
   the lib; a change to one goes to the other.
+- **The filled-in calcs in `FilledInCalcs` itself (2026-12-09;
+  [[vault/decisions/2026-12-09-calcflow-filled-folder|2026-12-09-calcflow-filled-folder]]).** Asked by the user
+  after their first Run all from the menu. The copies are in `FilledInCalcs\`, the plate models in
+  `FilledInCalcs\STD Models\`, the copies of calcs taken out in `FilledInCalcs\No longer used\`. Before the first
+  run on a newly named model the copies of the model before go to `FilledInCalcs\Earlier\<its name>\`, and the
+  unchanged calcs are carried from there; a file that cannot be moved stops the run. A project with copies in
+  `FilledInCalcs\<model>\` runs every calc once more and writes each plate model again; that folder is left for
+  the user to delete. **Not run in Excel or with a file held open.**
 - **Seen by the user and good (2026-12-07):** Run all, the design summary after Run calcs on a real project, and a
   real plate model through Run STAAD (centre von Mises, `Stress check` = agrees).
 - **Waiting on the user:** `Setup.cmd` again on their model (the next refusals, if any; then the dated copy and

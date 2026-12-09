@@ -109,7 +109,7 @@ $anl = Join-Path $script:Fixtures 'frame-demo.anl'
 $proj = Join-Path $dir 'proj'
 $wb = Join-Path $proj 'CalcFlow.xlsx'
 $t = 'T001 Plate-Maker'
-$models = Join-Path $proj 'FilledInCalcs/frame-demo/STD Models'
+$models = Join-Path $proj 'FilledInCalcs/STD Models'
 $logs = Join-Path $proj 'calcflow/data/models'
 function Set-Cells([object[]]$Cells) { $tmp = $wb + '.tmp'; Save-Cells $wb $tmp $Cells; Move-Item -LiteralPath $tmp -Destination $wb -Force }
 function Get-StartCell([string]$Setting) {

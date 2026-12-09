@@ -1,7 +1,7 @@
 # Run.Tests.ps1 -- the calc stage with the tests' engine (CalcFlow.ScriptedEngine), on the fixture project: jobs from
 # the plan, cells written where the library says (in the template's units, text as text), the governing case per
 # check and per connection of a group, records per check, invalid and failed cases, what is due on the next run,
-# a new revision carried forward, and a stale plan refused. The engine's DCRs are computed from the load cells it
+# a new revision carried forward (the copies of the model before set aside first), and a stale plan refused. The engine's DCRs are computed from the load cells it
 # finds in each copy, so a wrong write shows up as a wrong DCR.
 
 $dir = New-TestDir 'run'
@@ -75,7 +75,7 @@ Test 'a run: every case calculated from its own written loads, the largest DCR p
     }
 }
 
-Test 'records: the filled-in copy of each governing case beside the work folder, in FilledInCalcs\<rev>, named by its template and connection; its stamp in the work folder; the state names them' {
+Test 'records: the filled-in copy of each governing case beside the work folder, in FilledInCalcs itself, named by its template and connection; its stamp in the work folder; the state names them' {
     $st = [CalcFlow.CalcStateStore]::Load((Join-Path $work 'data/calc-state.csv'))
     foreach ($j in $jobs) {
         $s = $st.Get($j.Calc, $j.Step)
@@ -83,7 +83,7 @@ Test 'records: the filled-in copy of each governing case beside the work folder,
         Assert-Equal $s.InputHash $j.InputHash
         $rec = Join-Path $work $s.Records
         Assert-True (Test-Path -LiteralPath $rec) "no record $rec"
-        Assert-Match $s.Records ("^\.\.[\\/]FilledInCalcs[\\/]R01[\\/]" + [regex]::Escape($j.Template) + "_") $s.Records
+        Assert-Match $s.Records ("^\.\.[\\/]FilledInCalcs[\\/]" + [regex]::Escape($j.Template) + "_[^\\/]+$") $s.Records
         Assert-True ([IO.Path]::GetFileName($s.Records).Length -lt 80) 'a name of the template and the connection, not of every check'
         $json = [IO.File]::ReadAllText((Join-Path $work "records/R01/$($j.Calc)/s$($j.Step).calcflow.json")) | ConvertFrom-Json
         Assert-Equal "$($json.engine) $($json.rev) $($json.inputHash)" "Scripted R01 $($j.InputHash)"
@@ -120,37 +120,169 @@ Test 'the next run: nothing is due; a changed input makes its one step due; a mi
     Assert-Equal $r2.Due($jobs, $false, $null).Count 0
 }
 
-Test 'a new revision with unchanged inputs carries each record forward instead of calculating again' {
+Test 'a new revision: the copies of the model before go to Earlier\<its name> with their plate models, and unchanged inputs carry each record forward instead of calculating again' {
     $r3 = New-Runner $work 'R02'
     $d = $r3.Due($jobs, $false, $null)
     Assert-Equal (@($d | ForEach-Object { $_.Due } | Select-Object -Unique) -join '|') 'new revision R02 (carried from R01)'
     $calls = $eng.Calls
-    # a model written from the first calc's copy, and its results (made-up files): they go with the copy
+    $filled = Join-Path $work '../FilledInCalcs'
+    $was = @(Get-ChildItem -LiteralPath $filled -Filter '*.xlsx' | ForEach-Object { $_.Name } | Sort-Object)
+    Assert-Equal $was.Count 5
+    # a model written from the first calc's copy, its results, and a file STAAD left under its name (made-up files):
+    # they go with the copy
     $st0 = [CalcFlow.CalcStateStore]::Load((Join-Path $work 'data/calc-state.csv'))
     $copy = [IO.Path]::GetFileNameWithoutExtension((($st0.Get($jobs[0].Calc, $jobs[0].Step).Records -split '\|')[0] -replace '\\', '/'))
-    $m1 = [CalcFlow.Models]::Dir($work, 'R01'); $m2 = [CalcFlow.Models]::Dir($work, 'R02')
-    New-Item -ItemType Directory -Force -Path $m1 | Out-Null
-    Set-Content -LiteralPath (Join-Path $m1 "$copy.std") -Value 'STAAD SPACE'; Set-Content -LiteralPath (Join-Path $m1 "$copy.ANL") -Value 'results'
+    $m = [CalcFlow.Models]::Dir($work)
+    Assert-Equal ($m -replace '\\', '/') (((Resolve-Path -LiteralPath $filled).Path -replace '\\', '/') + '/STD Models')
+    New-Item -ItemType Directory -Force -Path $m | Out-Null
+    Set-Content -LiteralPath (Join-Path $m "$copy.std") -Value 'STAAD SPACE'; Set-Content -LiteralPath (Join-Path $m "$copy.ANL") -Value 'results'
+    Set-Content -LiteralPath (Join-Path $m "$copy.log") -Value 'left by STAAD'; Set-Content -LiteralPath (Join-Path $m 'another.std') -Value 'not a calc''s'
     $when = [DateTime]::UtcNow.AddDays(-3)
-    [IO.File]::SetLastWriteTimeUtc((Join-Path $m1 "$copy.std"), $when)
+    [IO.File]::SetLastWriteTimeUtc((Join-Path $m "$copy.std"), $when)
     $s = $r3.Run($eng, $d)
-    Assert-Equal "$($s.Carried) $($s.Evaluations)" '5 0'
-    Assert-True ((Test-Path -LiteralPath (Join-Path $m2 "$copy.std")) -and (Test-Path -LiteralPath (Join-Path $m2 "$copy.ANL"))) 'the model and its results are carried with the copy'
-    Assert-True ([Math]::Abs(([IO.File]::GetLastWriteTimeUtc((Join-Path $m2 "$copy.std")) - $when).TotalSeconds) -lt 2) 'with the time the model was written'
-    Assert-Equal (Split-Path -Leaf $m2) 'STD Models'
+    Assert-Equal "$($s.Carried) $($s.Evaluations) $($s.Stuck.Count)" '5 0 0'
     Assert-Equal $eng.Calls $calls 'the engine was not called'
+    Assert-Equal ($s.Aside -join '|').Replace('/', '\') 'the 5 filled-in calc(s) of model R01 are now in FilledInCalcs\Earlier\R01, their plate models in STD Models there'
+    # the folder of the model before: every copy, and the model's files
+    $aside = Join-Path $filled 'Earlier/R01'
+    Assert-Equal (@(Get-ChildItem -LiteralPath $aside -Filter '*.xlsx' | ForEach-Object { $_.Name } | Sort-Object) -join '|') ($was -join '|')
+    Assert-Equal (@(Get-ChildItem -LiteralPath (Join-Path $aside 'STD Models') | ForEach-Object { $_.Name } | Sort-Object) -join '|') (@("$copy.ANL", "$copy.log", "$copy.std" | Sort-Object) -join '|')
+    # FilledInCalcs: this model's copies, the carried model and its results with the time they had
+    Assert-Equal (@(Get-ChildItem -LiteralPath $filled -Filter '*.xlsx' | ForEach-Object { $_.Name } | Sort-Object) -join '|') ($was -join '|')
+    Assert-Equal (@(Get-ChildItem -LiteralPath $m | ForEach-Object { $_.Name } | Sort-Object) -join '|') (@("$copy.ANL", "$copy.std", 'another.std' | Sort-Object) -join '|') 'the model and its results are carried with the copy; a file that is no calc''s stays'
+    Assert-True ([Math]::Abs(([IO.File]::GetLastWriteTimeUtc((Join-Path $m "$copy.std")) - $when).TotalSeconds) -lt 2) 'with the time the model was written'
     $st = [CalcFlow.CalcStateStore]::Load((Join-Path $work 'data/calc-state.csv'))
     foreach ($j in $jobs) {
         $x = $st.Get($j.Calc, $j.Step)
         Assert-Equal "$($x.Rev) $($x.CarriedFrom)" 'R02 R01'
-        Assert-Match $x.Records '^\.\.[\\/]FilledInCalcs[\\/]R02[\\/]'
+        Assert-Match $x.Records '^\.\.[\\/]FilledInCalcs[\\/][^\\/]+$'
         Assert-True (Test-Path -LiteralPath (Join-Path $work $x.Records)) $x.Records
         $json = [IO.File]::ReadAllText((Join-Path $work "records/R02/$($j.Calc)/s$($j.Step).calcflow.json")) | ConvertFrom-Json
         Assert-Equal "$($json.rev) $($json.carriedFrom) $($json.carriedTo)" 'R01 R01 R02'
-        Assert-Match @(Read-Checks $work $j.Calc $j.Step | Where-Object { $_['Connection'] -eq '' })[0]['Record'] '^\.\.[\\/]FilledInCalcs[\\/]R02[\\/]'
+        Assert-Match @(Read-Checks $work $j.Calc $j.Step | Where-Object { $_['Connection'] -eq '' })[0]['Record'] '^\.\.[\\/]FilledInCalcs[\\/][^\\/]+$'
     }
-    Assert-True (@(Get-ChildItem -LiteralPath (Join-Path $work '../FilledInCalcs/R01') -Filter '*.xlsx').Count -gt 0) 'the R01 copies stay'
     Assert-Equal $r3.Due($jobs, $false, $null).Count 0
+}
+
+# a project of its own for the tests of a model's name that changes: five calcs run on R01
+function New-Named([string]$Name) {
+    $w = Join-Path (Join-Path $dir $Name) 'work'
+    $script:Spec = Get-Spec $lib
+    $e = New-Engine $null
+    $all = [CalcFlow.CalcJob]::FromPlan($plan, $lib, $P.Templates)
+    $r = New-Runner $w 'R01'
+    [void]$r.Run($e, $r.Due($all, $false, $null))
+    return [pscustomobject]@{ Work = $w; Filled = (Join-Path (Join-Path $dir $Name) 'FilledInCalcs'); Engine = $e; Jobs = $all; State = (Join-Path $w 'data/calc-state.csv') }
+}
+function Get-Copies([string]$Folder) { return @(Get-ChildItem -LiteralPath $Folder -Filter '*.xlsx' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name } | Sort-Object) }
+
+Test 'a new revision with one input changed: that calc is calculated, the others carried, and the copy of the model before is kept as it was' {
+    $n = New-Named 'p-changed'
+    $r = New-Runner $n.Work 'R02'
+    $edited = [CalcFlow.CalcJob]::FromPlan($plan, $lib, $P.Templates)
+    $one = @($edited | Where-Object { $_.Key -eq 'J2-M2A|1' })[0]
+    $one.InputHash = 'f' * 64
+    $name = [IO.Path]::GetFileName(([CalcFlow.CalcStateStore]::Load($n.State).Get('J2-M2A', 1).Records -replace '\\', '/'))
+    $before = [IO.File]::ReadAllBytes((Join-Path $n.Filled $name))
+    $calls = $n.Engine.Calls
+    $s = $r.Run($n.Engine, $r.Due($edited, $false, $null))
+    Assert-Equal "$($s.Jobs) $($s.Carried) $($s.Ok) $($s.Failed)" '5 4 1 0'
+    Assert-True ($n.Engine.Calls -gt $calls) 'the changed calc was calculated'
+    Assert-Equal (Get-Copies (Join-Path $n.Filled 'Earlier/R01')).Count 5 'every copy of the model before is set aside'
+    Assert-Equal ([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $n.Filled "Earlier/R01/$name")))) ([Convert]::ToBase64String($before)) 'as it was'
+    Assert-Equal (Get-Copies $n.Filled).Count 5
+    $x = [CalcFlow.CalcStateStore]::Load($n.State).Get('J2-M2A', 1)
+    Assert-Equal "$($x.Rev)|$($x.CarriedFrom)|$($x.InputHash)" "R02||$('f' * 64)"
+}
+
+Test 'a model''s name used a second time: nothing in Earlier is written over, the copies go to a second folder' {
+    $n = New-Named 'p-twice'
+    foreach ($rev in 'R02', 'R01', 'R03') {
+        $r = New-Runner $n.Work $rev
+        $s = $r.Run($n.Engine, $r.Due($n.Jobs, $false, $null))
+        Assert-Equal "$rev $($s.Carried) $($s.Stuck.Count)" "$rev 5 0"
+        if ($rev -eq 'R02') { $first = [IO.File]::GetLastWriteTimeUtc((Join-Path $n.Filled "Earlier/R01/$((Get-Copies (Join-Path $n.Filled 'Earlier/R01'))[0])")) }
+    }
+    Assert-Equal (@(Get-ChildItem -LiteralPath (Join-Path $n.Filled 'Earlier') -Directory | ForEach-Object { $_.Name } | Sort-Object) -join '|') 'R01|R01 (2)|R02'
+    foreach ($f in 'R01', 'R01 (2)', 'R02') { Assert-Equal (Get-Copies (Join-Path $n.Filled "Earlier/$f")).Count 5 $f }
+    Assert-Equal ([IO.File]::GetLastWriteTimeUtc((Join-Path $n.Filled "Earlier/R01/$((Get-Copies (Join-Path $n.Filled 'Earlier/R01'))[0])"))) $first 'the first R01 copies were not touched'
+    Assert-Equal (Get-Copies $n.Filled).Count 5 'and FilledInCalcs holds the model in use'
+    $st = [CalcFlow.CalcStateStore]::Load($n.State)
+    foreach ($j in $n.Jobs) { Assert-Equal $st.Get($j.Calc, $j.Step).Rev 'R03' }
+    Assert-Equal (New-Runner $n.Work 'R03').Due($n.Jobs, $false, $null).Count 0
+}
+
+Test 'a calc left on the model before, when that model''s name comes back: it runs once more, and Earlier is not named as a folder from before' {
+    $n = New-Named 'p-back'
+    # R02 runs four of the calcs: all five copies of R01 are set aside, four are carried, one stays on R01
+    $r2 = New-Runner $n.Work 'R02'
+    $four = [string[]]@($n.Jobs | Where-Object { $_.Calc -ne 'J2-M2A' } | ForEach-Object { $_.Calc } | Select-Object -Unique)
+    $s = $r2.Run($n.Engine, $r2.Due($n.Jobs, $false, $four))
+    Assert-Equal "$($s.Jobs) $($s.Carried)" '4 4'
+    Assert-Equal (Get-Copies (Join-Path $n.Filled 'Earlier/R01')).Count 5
+    Assert-Equal (Get-Copies $n.Filled).Count 4
+    $r1 = New-Runner $n.Work 'R01'
+    $due = @($r1.Due($n.Jobs, $false, $null))
+    Assert-Equal (@($due | Where-Object { $_.Calc -eq 'J2-M2A' } | ForEach-Object { $_.Due }) -join '|') 'its filled-in copy goes to FilledInCalcs'
+    Assert-Equal @($r1.KeptBefore([CalcFlow.CalcJob[]]$due)).Count 0 'the folder of a model before is the tool''s own'
+    $s = $r1.Run($n.Engine, [CalcFlow.CalcJob[]]$due)
+    Assert-Equal "$($s.Jobs) $($s.Carried) $($s.Ok) $($s.Failed)" '5 4 1 0'
+    Assert-Equal (Get-Copies $n.Filled).Count 5
+    Assert-Equal (Get-Copies (Join-Path $n.Filled 'Earlier/R01')).Count 5 'what was set aside is as it was'
+    Assert-Equal (Get-Copies (Join-Path $n.Filled 'Earlier/R02')).Count 4
+    Assert-Equal $r1.Due($n.Jobs, $false, $null).Count 0
+}
+
+Test 'a copy of the model before that cannot be moved stops the run before anything is written over it; the next run takes the rest' {
+    $n = New-Named 'p-stuck'
+    # (a file where the folder Earlier would be made: no copy can go there)
+    Set-Content -LiteralPath (Join-Path $n.Filled 'Earlier') -Value 'in the way'
+    $text = [IO.File]::ReadAllText($n.State)
+    $calls = $n.Engine.Calls
+    $r = New-Runner $n.Work 'R02'
+    $s = $r.Run($n.Engine, $r.Due($n.Jobs, $true, $null))
+    Assert-Equal "$($s.Jobs) $($s.Carried) $($s.Stuck.Count) $($s.Aside.Count)" '0 0 5 0'
+    Assert-Equal (@($s.Stuck | ForEach-Object { $_[0] } | Sort-Object) -join '|') ((Get-Copies $n.Filled) -join '|') 'each file by its name'
+    Assert-True ($s.Stuck[0][1].Length -gt 0) 'and why'
+    Assert-Equal $n.Engine.Calls $calls 'nothing was calculated'
+    Assert-Equal ([IO.File]::ReadAllText($n.State)) $text 'the records are as they were'
+    Remove-Item -LiteralPath (Join-Path $n.Filled 'Earlier')
+    $s = $r.Run($n.Engine, $r.Due($n.Jobs, $false, $null))
+    Assert-Equal "$($s.Jobs) $($s.Carried) $($s.Stuck.Count)" '5 5 0'
+    Assert-Equal (Get-Copies (Join-Path $n.Filled 'Earlier/R01')).Count 5
+}
+
+Test 'copies kept the way before, in a folder of their model: they stay there, each step runs once more into FilledInCalcs, and no later model takes them' {
+    $n = New-Named 'p-before'
+    # the layout before 2026-12-09: FilledInCalcs\<rev>\<copy>, with the model's own STD Models
+    $old = Join-Path $n.Filled 'R01'
+    New-Item -ItemType Directory -Force -Path (Join-Path $old 'STD Models') | Out-Null
+    $st = [CalcFlow.CalcStateStore]::Load($n.State)
+    foreach ($x in @($st.ByKey.Values)) {
+        $name = [IO.Path]::GetFileName(($x.Records -replace '\\', '/'))
+        Move-Item -LiteralPath (Join-Path $n.Filled $name) -Destination (Join-Path $old $name)
+        $x.Records = ('..', 'FilledInCalcs', 'R01', $name) -join [IO.Path]::DirectorySeparatorChar
+    }
+    $st.Save($n.State)
+    Set-Content -LiteralPath (Join-Path $old 'STD Models/kept.std') -Value 'STAAD SPACE'
+    $names = Get-Copies $old
+    $r = New-Runner $n.Work 'R01'
+    $due = @($r.Due($n.Jobs, $false, $null))
+    Assert-Equal (@($due | ForEach-Object { $_.Due } | Select-Object -Unique) -join '|') 'its filled-in copy goes to FilledInCalcs'
+    Assert-Equal (@($r.KeptBefore([CalcFlow.CalcJob[]]$due)) -join '|').Replace('/', '\') 'FilledInCalcs\R01' 'where they are, named from the project folder'
+    $s = $r.Run($n.Engine, [CalcFlow.CalcJob[]]$due)
+    Assert-Equal "$($s.Jobs) $($s.Ok) $($s.Carried) $($s.Aside.Count)" '5 5 0 0'
+    Assert-Equal ((Get-Copies $n.Filled) -join '|') ($names -join '|') 'each copy is written again, in FilledInCalcs itself'
+    Assert-Equal ((Get-Copies $old) -join '|') ($names -join '|') 'the folder from before is left as it was'
+    Assert-True (Test-Path -LiteralPath (Join-Path $old 'STD Models/kept.std'))
+    Assert-Equal $r.Due($n.Jobs, $false, $null).Count 0
+    Assert-Equal @($r.KeptBefore([CalcFlow.CalcJob[]]$n.Jobs)).Count 0
+    # a later model sets aside what is in FilledInCalcs, and leaves that folder alone
+    $r2 = New-Runner $n.Work 'R02'
+    $s = $r2.Run($n.Engine, $r2.Due($n.Jobs, $false, $null))
+    Assert-Equal "$($s.Carried)" '5'
+    Assert-Equal ((Get-Copies $old) -join '|') ($names -join '|')
+    Assert-Equal (Get-Copies (Join-Path $n.Filled 'Earlier/R01')).Count 5
 }
 
 Test 'two checks: one record when the same case governs both, one each when different cases do' {
@@ -171,7 +303,7 @@ Test 'two checks: one record when the same case governs both, one each when diff
         if ([double](Get-Cell $b 'Rect. Fillet Weld Group!B6').Value -eq 0.375) { $d['Rect. Fillet Weld Group!F48'] = $weld / 2 }
         else { $d['Rect. Fillet Weld Group!F48'] = 1 / (1 + $weld) }
     }
-    $w2 = Join-Path $dir 'work2'
+    $w2 = Join-Path (Join-Path $dir 'p2') 'work'
     $r = New-Runner $w2 'R01'
     [void]$r.Run($e2, [CalcFlow.CalcJob[]]$jobs2)
     $script:Spec = Get-Spec $lib
@@ -197,7 +329,7 @@ Test 'two checks: one record when the same case governs both, one each when diff
 
 Test 'a result that is #NAME? says the calculating program lacks a function of the template' {
     $noFn = New-Engine { param($b, $t, $d) if ($t.Template -eq 'WG-I') { $d['I Fillet Weld Group!F58'] = [CalcFlow.CellError]::new('#NAME?') } }
-    $wn = Join-Path $dir 'work-name'
+    $wn = Join-Path (Join-Path $dir 'p-name') 'work'
     $s = (New-Runner $wn 'R01').Run($noFn, $jobs)
     $st = [CalcFlow.CalcStateStore]::Load((Join-Path $wn 'data/calc-state.csv'))
     Assert-Equal $st.Get('J2-M2A', 1).Result 'INVALID'
@@ -209,7 +341,7 @@ Test 'invalid cases: a solver check off its Expect, a DCR that is an error value
         if ($t.Template -eq 'BP') { $d['Rigid!Converged'] = $false }
         if ($t.Template -eq 'WG-I') { $d['I Fillet Weld Group!F58'] = [CalcFlow.CellError]::new('#DIV/0!') }
     }
-    $w3 = Join-Path $dir 'work3'
+    $w3 = Join-Path (Join-Path $dir 'p3') 'work'
     $r = New-Runner $w3 'R01'
     $s = $r.Run($bad, $jobs)
     Assert-Equal "$($s.Ok) $($s.Invalid) $($s.Failed)" '2 3 0' (($bad.Errors + $s.Messages) -join '; ')
@@ -217,7 +349,7 @@ Test 'invalid cases: a solver check off its Expect, a DCR that is an error value
     Assert-Match $st.Get('G-BP', 1).Message 'Converged is FALSE, not TRUE'
     Assert-Match $st.Get('J2-M2A', 1).Message 'Governing DCR is #DIV/0!'
     Assert-Equal $st.Get('G-BP', 1).Result 'INVALID'
-    Assert-Match $st.Get('G-BP', 1).Records '^\.\.[\\/]FilledInCalcs[\\/]R01[\\/]BP_.*_invalid\.xlsx$'
+    Assert-Match $st.Get('G-BP', 1).Records '^\.\.[\\/]FilledInCalcs[\\/]BP_.*_invalid\.xlsx$'
     $json = [IO.File]::ReadAllText((Join-Path $w3 'records/R01/G-BP/s1_invalid.calcflow.json')) | ConvertFrom-Json
     Assert-Match $json.invalid 'Converged'
     $rows = @([CalcFlow.Csv]::ReadTable((Join-Path $w3 'data/results/J2-M2A__s1.csv')))
@@ -227,7 +359,7 @@ Test 'invalid cases: a solver check off its Expect, a DCR that is an error value
 Test 'a case the engine cannot calculate fails its step; the next run takes the failed step again, and only it' {
     $flaky = New-Engine { param($b, $t, $d) if ($t.Template -eq 'BP' -and $script:FailNow) { throw 'engine fell over' } }
     $script:FailNow = $true
-    $w4 = Join-Path $dir 'work4'
+    $w4 = Join-Path (Join-Path $dir 'p4') 'work'
     $r = New-Runner $w4 'R01'
     $s = $r.Run($flaky, $jobs)
     Assert-Equal "$($s.Ok) $($s.Failed)" '4 1' ($s.Messages -join '; ')

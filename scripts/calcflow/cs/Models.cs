@@ -2,7 +2,7 @@
 // workbook whose macro writes a plate model) is filled in and calculated like any calc; its filled-in copy is then
 // opened by the engineer, its macro run, and the model saved as
 //
-//   <project>\FilledInCalcs\<anl name>\STD Models\<template>_<mark>.std
+//   <project>\FilledInCalcs\STD Models\<template>_<mark>.std
 //
 // under the name of the filled-in copy. STAAD writes the model's results beside it (<the same name>.anl). This file
 // says, for every such calc, where those files go and how they stand:
@@ -77,11 +77,11 @@ namespace CalcFlow
         public const string Folder = "STD Models";
         public const string Missing = "Missing", Old = "Out of date", Current = "Up to date";
 
-        // <project>\FilledInCalcs\<rev>\STD Models, for the work folder <project>\calcflow
-        public static string Dir(string workDir, string rev)
+        // <project>\FilledInCalcs\STD Models, for the work folder <project>\calcflow: the models of the model in
+        // use (those of a model before it go with its filled-in copies, to FilledInCalcs\Earlier\<its name>)
+        public static string Dir(string workDir)
         {
-            var r = new CalcRunner(workDir, rev, "");
-            return Path.Combine(r.FilledDir, Folder);
+            return Path.Combine(CalcRunner.FilledDirOf(workDir), Folder);
         }
 
         // the model's name for a calc step: the name of its filled-in copy
@@ -104,7 +104,7 @@ namespace CalcFlow
         public static List<ModelRow> Build(PlanSet plan, Library lib, string workDir, string rev, bool make)
         {
             var rows = new List<ModelRow>();
-            string dir = Dir(workDir, rev);
+            string dir = Dir(workDir);
             CalcStateStore st = CalcStateStore.Load(Path.Combine(Path.Combine(workDir, "data"), "calc-state.csv"));
             foreach (var c in plan.Calcs)
             {
@@ -246,10 +246,10 @@ namespace CalcFlow
         }
 
         // A calc carried to a new revision of the frame model with its inputs unchanged takes its model and the
-        // model's results with it, each with the time it had (so that neither reads as newer than it is).
-        public static void Carry(string workDir, string fromRev, string toRev, string name)
+        // model's results with it, each with the time it had (so that neither reads as newer than it is). from: the
+        // STD Models of the folder the earlier revision's copies were set aside in; to: the one in use.
+        public static void Carry(string from, string to, string name)
         {
-            string from = Dir(workDir, fromRev), to = Dir(workDir, toRev);
             if (!Directory.Exists(from) || string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) return;
             foreach (string ext in new[] { ".std", ".anl" })
             {

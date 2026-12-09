@@ -91,7 +91,7 @@ $anl = Join-Path $script:Fixtures 'frame-demo.anl'
 $proj = Join-Path $dir 'proj'
 $wb = Join-Path $proj 'CalcFlow.xlsx'
 $t = 'T001 Plate-Maker'
-$models = Join-Path $proj 'FilledInCalcs/frame-demo/STD Models'
+$models = Join-Path $proj 'FilledInCalcs/STD Models'
 function Set-StaadCells([object[]]$Cells) { $tmp = $wb + '.tmp'; Save-Cells $wb $tmp $Cells; Move-Item -LiteralPath $tmp -Destination $wb -Force }
 # the cell of a setting on the Start tab
 function Get-StartCell([string]$Setting) {

@@ -240,7 +240,7 @@ Test 'calcs: check, then LibreOffice fills and calculates each connection; two c
     $rec = [CalcFlow.TemplateBook]::Open((Join-Path $work $a['Record']))
     Assert-Equal $rec.Sheet('Rect. Fillet Weld Group').Get(5, 1).Value '0.25'
     # a template of one load case at a time: each beam end of a mark has its own filled-in copy, named with it
-    Assert-Match $a['Record'] 'FilledInCalcs[\\/]frame-demo[\\/]T003 Rect\. Fillet Weld Group_[^_]+_J2-M2A(_LC[^_]+)?\.xlsx$'
+    Assert-Match $a['Record'] 'FilledInCalcs[\\/]T003 Rect\. Fillet Weld Group_[^_]+_J2-M2A(_LC[^_]+)?\.xlsx$'
     Assert-Equal $rec.Sheet('Rect. Fillet Weld Group').Get(4, 5).Value '70'
     $recB = [CalcFlow.TemplateBook]::Open((Join-Path $work $c['Record']))
     Assert-Equal $recB.Sheet('Rect. Fillet Weld Group').Get(5, 1).Value '0.5'
@@ -348,7 +348,7 @@ Test 'a table with more rows than its template holds: every copy is kept, each r
     $o = Invoke-CfCli calcs -Workbook $small -Engine libreoffice
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     $work = Join-Path $proj2 'calcflow'
-    $filled = Join-Path $proj2 'FilledInCalcs/frame-demo'
+    $filled = Join-Path $proj2 'FilledInCalcs'
     $names = @(Get-ChildItem -LiteralPath $filled -Filter "${batch}_SB-1*.xlsx" | ForEach-Object { $_.Name } | Sort-Object)
     Assert-Equal ($names -join ' | ') "${batch}_SB-1_part1of2.xlsx | ${batch}_SB-1_part2of2.xlsx" 'both copies are kept, and the one copy of the run before is gone'
     # each row of the results names the copy that holds it: rows 1 to 4 the first, 5 and 6 the second
@@ -376,7 +376,7 @@ Test 'a table with more rows than its template holds: every copy is kept, each r
     foreach ($f in $links) {
         $m = [regex]::Match($f, '^HYPERLINK\("([^"]+)","([^"]+)"\)$')
         Assert-True $m.Success $f
-        Assert-Match $m.Groups[1].Value '^\.\.\\\.\.\\FilledInCalcs\\frame-demo\\' 'from calcflow\reports, two folders up'
+        Assert-Match $m.Groups[1].Value '^\.\.\\\.\.\\FilledInCalcs\\' 'from calcflow\reports, two folders up'
         Assert-True (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $sumPath) $m.Groups[1].Value.Replace('\', '/'))) "the link leads to a file: $($m.Groups[1].Value)"
     }
     # the tab of the copies: each with the beam ends and the cases it holds

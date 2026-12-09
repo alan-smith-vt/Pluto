@@ -191,7 +191,7 @@ Test 'a connection taken off its beam end: the run says its calc is no longer in
     $o = Invoke-CfShown all -Workbook $wb -Engine libreoffice -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     Assert-Equal (Get-Closing $o)[1] ' DONE   2 beam end(s) ok'
-    $filled = Join-Path $proj 'FilledInCalcs/frame-demo'
+    $filled = Join-Path $proj 'FilledInCalcs'
     $both = @(Get-ChildItem -LiteralPath $filled -Filter '*.xlsx' | ForEach-Object { $_.Name } | Sort-Object)
     Assert-Equal $both.Count 2 ($both -join ', ')
     $second = @($both | Where-Object { $_ -like '*M2A*' })[0]
@@ -201,7 +201,7 @@ Test 'a connection taken off its beam end: the run says its calc is no longer in
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     $k = [Array]::IndexOf([string[]]$o, "       - no longer in the workbook, and out of the summary: beam 2, end I ($tie). Their filled-in")
     Assert-True ($k -gt 0) ($o -join "`n")
-    Assert-Equal $o[$k + 1] '         copies are in FilledInCalcs\frame-demo\No longer used.'
+    Assert-Equal $o[$k + 1] '         copies are in FilledInCalcs\No longer used.'
     Assert-Equal (Get-Closing $o)[1] ' DONE   1 beam end(s) ok'
     Assert-Equal (@(Get-ChildItem -LiteralPath $filled -Filter '*.xlsx' | ForEach-Object { $_.Name }) -join ', ') (@($both | Where-Object { $_ -ne $second }) -join ', ') 'the folder holds what the summary reports'
     Assert-True (Test-Path -LiteralPath (Join-Path (Join-Path $filled 'No longer used') $second)) 'the copy is kept, apart'
@@ -256,4 +256,79 @@ Test 'a message of check taken apart: the place before the first colon, the fix 
     Assert-Match $q[1] '^A result''s cell holds no formula in the template now \(output Check!B11 holds no formula: it is not a result\)\.'
     $q = [CalcFlow.Said]::PlanParts('', 'LIBRARY', "tblInputs row 9: T002 Clip-Batch Clip!G9: load:Mx is a moment, the cell's unit kip is not")
     Assert-Equal "$($q[0]) | $($q[1])" "A template's tab, the Unit row | A column's unit does not fit what fills it (T002 Clip-Batch Clip!G9: load:Mx is a moment, the cell's unit kip is not)."
+}
+
+Test 'copies kept the way before, in a folder of their model: Run all says that each calc ran once more, where its copy is kept now, and that the folder from before is left' {
+    if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
+    # the layout before 2026-12-09: FilledInCalcs\<model>\<copy>
+    $filled = Join-Path $proj 'FilledInCalcs'
+    $old = Join-Path $filled 'frame-demo'
+    $statePath = Join-Path $proj 'calcflow/data/calc-state.csv'
+    $st = [CalcFlow.CalcStateStore]::Load($statePath)
+    New-Item -ItemType Directory -Force -Path $old | Out-Null
+    $names = @()
+    foreach ($x in @($st.ByKey.Values)) {
+        $name = [IO.Path]::GetFileName(($x.Records -replace '\\', '/'))
+        Move-Item -LiteralPath (Join-Path $filled $name) -Destination (Join-Path $old $name)
+        $x.Records = ('..', 'FilledInCalcs', 'frame-demo', $name) -join [IO.Path]::DirectorySeparatorChar
+        $names += $name
+    }
+    $st.Save($statePath)
+    Assert-Equal $names.Count 1
+    $o = Invoke-CfShown all -Workbook $wb -Engine libreoffice -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Match @(Get-Steps $o)[4] '^  5  Calcs             1 run   \d+\.\d s$'
+    $k = [Array]::IndexOf([string[]]$o, '       - 1 calc step(s) ran once more: each filled-in copy is now kept in FilledInCalcs itself, and the plate')
+    Assert-True ($k -gt 0) ($o -join "`n")
+    Assert-Equal ($o[$k + 1].Replace('/', '\')) '         models in FilledInCalcs\STD Models. The copies from before are left as they were, in'
+    Assert-Equal ($o[$k + 2].Replace('/', '\')) '         FilledInCalcs\frame-demo: delete that folder when you like.'
+    Assert-Equal (Get-Closing $o)[1] ' DONE   1 beam end(s) ok'
+    Assert-True (Test-Path -LiteralPath (Join-Path $filled $names[0])) 'the copy is written again, in FilledInCalcs itself'
+    Assert-True (Test-Path -LiteralPath (Join-Path $old $names[0])) 'the one from before is left where it was'
+    # said once: the next run finds the calc up to date
+    $o = Invoke-CfShown all -Workbook $wb -Engine libreoffice -NoOpen
+    Assert-Equal @(Get-Steps $o)[4] '  5  Calcs             up to date'
+    Assert-Equal @($o | Where-Object { $_ -like '*ran once more*' }).Count 0 ($o -join "`n")
+}
+
+Test 'the model under a new name: a copy of the model before that cannot be moved stops the run; once it can, the copies go to Earlier and the run says so' {
+    if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
+    $filled = Join-Path $proj 'FilledInCalcs'
+    $name = @(Get-ChildItem -LiteralPath $filled -Filter '*.xlsx')[0].Name
+    Assert-Equal @(Get-ChildItem -LiteralPath (Join-Path $filled 'No longer used') -Filter '*.xlsx').Count 1 'the copy of the calc taken out above'
+    Copy-Item -LiteralPath (Join-Path $proj 'frame-demo.anl') -Destination (Join-Path $proj 'frame-two.anl')
+    $st = [CalcFlow.Xlsx]::Read($wb).Sheet('Start')
+    $row = @(0..60 | Where-Object { $st.Text($_, 0) -eq 'Anl file' })[0] + 1
+    Set-Cells $wb @(, @('Start', "B$row", 'frame-two.anl'))
+    # (a file where the folder Earlier would be made: no copy can go there)
+    Set-Content -LiteralPath (Join-Path $filled 'Earlier') -Value 'in the way'
+    $o = Invoke-CfShown all -Workbook $wb -Engine libreoffice -NoOpen
+    Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
+    $c = Get-Closing $o
+    Assert-Equal $c[1] ' STOPPED: 1 file(s) of the model before could not be set aside, so nothing was calculated'
+    Assert-Equal $c[3] ' The model has a new name. Its calcs are written in FilledInCalcs, and those of the model before go to'
+    Assert-Equal $c[4] ' FilledInCalcs\Earlier first.'
+    Assert-Equal $c[5] "  1  $name"
+    Assert-Match $c[6] '^     could not be moved: \S'
+    Assert-Equal (@($c | Where-Object { $_ -match '^ What to do$|^   \d\. ' }) -join "`n") (@(
+        ' What to do',
+        '   1. Close each file that is open, then run it again.',
+        '   2. Or move them out of FilledInCalcs yourself, to wherever you keep them.') -join "`n")
+    Assert-True (@($c | Where-Object { $_ -like "*$name*" }).Count -ge 1) ($c -join "`n")
+    Assert-True (@($c | Where-Object { $_ -like '*Close it if it is open (in Excel or in STAAD).*' }).Count -ge 1) ($c -join "`n")
+    Assert-True (Test-Path -LiteralPath (Join-Path $filled $name)) 'the copy is where it was'
+    Remove-Item -LiteralPath (Join-Path $filled 'Earlier')
+    $o = Invoke-CfShown all -Workbook $wb -Engine libreoffice -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $k = [Array]::IndexOf([string[]]$o, '       - The model has a new name: the 1 filled-in calc(s) of model frame-demo are now in')
+    Assert-True ($k -gt 0) ($o -join "`n")
+    Assert-Equal ($o[$k + 1].Replace('/', '\')) '         FilledInCalcs\Earlier\frame-demo.'
+    Assert-Equal (Get-Closing $o)[1] ' DONE   1 beam end(s) ok'
+    Assert-True (Test-Path -LiteralPath (Join-Path $filled "Earlier/frame-demo/$name")) 'the copy of the model before'
+    Assert-True (Test-Path -LiteralPath (Join-Path $filled $name)) 'the copy of the model in use'
+    Assert-Equal @(Get-ChildItem -LiteralPath (Join-Path $filled 'Earlier/frame-demo/No longer used') -Filter '*.xlsx').Count 1 'the copy taken out during the model before goes with it'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $filled 'No longer used')))
+    Assert-True (Test-Path -LiteralPath (Join-Path $filled 'frame-demo')) 'the folder kept the way before is still left alone'
+    $rev = @([CalcFlow.Csv]::ReadTable((Join-Path $proj 'calcflow/data/calc-state.csv')) | ForEach-Object { $_['Rev'] }) -join ','
+    Assert-Equal $rev 'frame-two'
 }

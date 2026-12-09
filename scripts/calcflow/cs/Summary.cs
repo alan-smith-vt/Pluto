@@ -248,7 +248,7 @@ namespace CalcFlow
             foreach (StepStatus ss in res.Steps.Where(x => x.Status == "Failed" || x.Status == "Invalid"))
                 res.Problems.Add(new[] { "Error", ss.Calc, ss.Status == "Failed" ? "RUN_FAILED" : "INVALID", "step " + ss.Step + " (" + ss.Template + "): " + ss.Why });
             // the models: where each goes and how its files stand (the folder is made for the engineer to save into)
-            res.ModelsDir = Models.Dir(workDir, rev);
+            res.ModelsDir = Models.Dir(workDir);
             res.Models.AddRange(Models.Build(plan, lib, workDir, rev, true));
             // the members: STAAD's code checks of the model the plan was made from
             res.Members = MemberChecks.Load(plan.Source("package"));
@@ -304,7 +304,7 @@ namespace CalcFlow
         static string FileOf(string record) { string f = (record ?? "").Replace('\\', '/'); return f.Substring(f.LastIndexOf('/') + 1); }
 
         // The way from the summary's folder to a record (which is named from the work folder), as Excel follows it
-        // from a workbook: ..\..\FilledInCalcs\<rev>\<file>. "" when it cannot be said (no folder given, another drive).
+        // from a workbook: ..\..\FilledInCalcs\<file>. "" when it cannot be said (no folder given, another drive).
         public static string LinkTo(string workDir, string reportsDir, string record)
         {
             if (string.IsNullOrEmpty(reportsDir) || string.IsNullOrEmpty(workDir) || string.IsNullOrEmpty(record)) return "";

@@ -12,7 +12,7 @@ Decided by the engineer on 2026-11-30, from options put to them (one workbook wi
 
 - **One workbook.** Everything stays in `CalcFlow.xlsx`; the plate models are listed on a tab of it.
 - **One model per mark.**
-- **The model files** go in `FilledInCalcs\<anl name>\STD Models\`, beside the filled-in calcs.
+- **The model files** go in `FilledInCalcs\<anl name>\STD Models\`, beside the filled-in calcs. (Since 2026-12-09 `FilledInCalcs\STD Models\`, without the folder of the model's name: [[vault/decisions/2026-12-09-calcflow-filled-folder|2026-12-09-calcflow-filled-folder]].)
 - **Each step after the calc is Manual or Automatic**, chosen on the Start tab. Writing the `.std` could only be manual at first: the template's macro asks where to save, and the templates are not to be changed. Since 2026-12-07 it has both choices as well: with `Write models` = Automatic the tool runs the macro as it is and answers its windows ([[vault/decisions/2026-12-03-calcflow-run-all|2026-12-03-calcflow-run-all]], increment 3; not yet run in Excel). Running STAAD gets both choices.
 - **After STAAD:** the largest plate stress is reported in the summary. What it is compared with is not settled, so no pass or fail yet.
 

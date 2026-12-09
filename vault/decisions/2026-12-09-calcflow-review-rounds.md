@@ -52,7 +52,7 @@ Each is built, tested and pushed on its own.
 > - **`Design_Summary.xlsx` beside the workbook** (`Summary.WriteLatest`), linked from the Start tab of a project; the dated one is written as before. The console names the latest.
 > - **`calcflow\What is in this folder.txt`** (`EngineerWorkbook.FolderNote`): what to keep and what may be deleted.
 > - **The newest 20 backups are kept** (`EngineerWorkbook.KeptBackups`, in `Refresh`).
-> - **A calc the workbook no longer has** (`CalcRunner.Retire`, called by `run`): out of the record of runs, its filled-in copies moved to `FilledInCalcs\<rev>\No longer used`, and said by beam and end.
+> - **A calc the workbook no longer has** (`CalcRunner.Retire`, called by `run`): out of the record of runs, its filled-in copies moved to `FilledInCalcs\<rev>\No longer used` (`FilledInCalcs\No longer used` since the folder change of the same day), and said by beam and end.
 > - How each runs: "The design summary" and "What run does" in [[vault/calcflow/calcflow-calc-stage|calcflow-calc-stage]]; "The results in one place" in [[vault/calcflow/calcflow-workbook|calcflow-workbook]].
 
 > [!info]- What was built: round 2

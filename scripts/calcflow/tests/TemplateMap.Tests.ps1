@@ -398,7 +398,7 @@ Test 'calcs: the ratios of every row come back, each beam end with its own' {
     Assert-True ($s.Get(14, 1) -eq $null -or $s.Get(14, 1).IsEmpty) 'the seventh row is empty'
     # the filled-in copies sit beside the workbook, under the .anl's name, each named by its template and its mark;
     # only workbooks are there (their stamps stay in the work folder)
-    $filled = Join-Path $proj 'FilledInCalcs/frame-demo'
+    $filled = Join-Path $proj 'FilledInCalcs'
     Assert-Equal (@(Get-ChildItem -LiteralPath $filled | ForEach-Object { $_.Name } | Sort-Object) -join ' | ') 'T001 Brace-Batch_BR-1.xlsx | T002 Clip-Batch_CL-1.xlsx | T003 Plate_PL-1.xlsx'
     Assert-True (Test-Path -LiteralPath (Join-Path $proj 'calcflow/records/frame-demo/CL-1/s1.calcflow.json')) 'the stamp of the clip'
 }
@@ -859,7 +859,7 @@ Test 'the plate workbook is filled in and calculated like any calc: the model sh
     $chk = @([CalcFlow.Csv]::ReadTable((Join-Path $work 'data/results/BP-1__s1.checks.csv')))
     Assert-Equal $chk[0]['Check'] 'Anchor ratio'
     Assert-True ([double]$chk[0]['Max DCR'] -gt 0) 'the anchor ratio of the governing row'
-    $copy = Join-Path $projPlate "FilledInCalcs/frame-demo/${pt}_BP-1.xlsx"
+    $copy = Join-Path $projPlate "FilledInCalcs/${pt}_BP-1.xlsx"
     Assert-True (Test-Path -LiteralPath $copy) 'the filled-in copy, which a model would be written from'
     $rec = [CalcFlow.TemplateBook]::Open($copy)
     Assert-Equal "$($rec.Sheet('Plate STAAD').Get(1, 1).Value)|$($rec.Sheet('Plate STAAD').Get(2, 1).Value)" '1|Envelope'
@@ -890,14 +890,14 @@ Test 'a template a model is written from: all its load rows have to fit its one 
     Remove-Item -LiteralPath (Join-Path $pm 'FilledInCalcs') -Recurse -Force -ErrorAction SilentlyContinue
     $o = Invoke-CfCli calcs -Workbook $wm -Engine libreoffice
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
-    Assert-True (Test-Path -LiteralPath (Join-Path $pm "FilledInCalcs/frame-demo/${pt}_BP-1.xlsx")) 'a copy to write the model from, though nothing is read back'
+    Assert-True (Test-Path -LiteralPath (Join-Path $pm "FilledInCalcs/${pt}_BP-1.xlsx")) 'a copy to write the model from, though nothing is read back'
 }
 
 Test 'the models a project''s calcs write: Run calcs says which wait and the summary lists them, as a made-up .std and its results are put in the folder; the workbook has a Models tab' {
     if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
     $pm = Join-Path $dir 'proj-plate-model'
     $wm = Join-Path $pm 'CalcFlow.xlsx'
-    $models = Join-Path $pm 'FilledInCalcs/frame-demo/STD Models'
+    $models = Join-Path $pm 'FilledInCalcs/STD Models'
     $row = { @([CalcFlow.Xlsx]::Read(@(Get-ChildItem -LiteralPath (Join-Path $pm 'calcflow/reports') -Filter 'Design_Summary_*.xlsx' | Sort-Object LastWriteTime)[-1].FullName).TableRows('tblSummaryModels'))[0] }
     $said = { param($o, $like) @($o | Where-Object { $_ -like $like }).Count }
     # nothing is due, and the model still waits: said on every run
@@ -937,11 +937,11 @@ Test 'the models a project''s calcs write: Run calcs says which wait and the sum
     $m = @($b.TableRows('tblModels'))
     Assert-Equal $m.Count 1
     Assert-Equal "$($m[0]['Connection'])|$($m[0]['Template'])|$($m[0]['Filled-in copy'])|$($m[0]['Save the model as'])|$($m[0]['Folder'])|$($m[0]['Note'])" "BP-1|$pt|${pt}_BP-1.xlsx|${pt}_BP-1.std|STD Models|"
-    Assert-Equal $m[0]['Full path to paste'] "FilledInCalcs\frame-demo\STD Models\${pt}_BP-1.std" 'as it reads before Excel works out where the workbook is'
+    Assert-Equal $m[0]['Full path to paste'] "FilledInCalcs\STD Models\${pt}_BP-1.std" 'as it reads before Excel works out where the workbook is'
     $ms = [CalcFlow.TemplateBook]::Open($wm).Sheet('Models')
-    Assert-Equal $ms.Get(2, 2).Formula "HYPERLINK(`"FilledInCalcs\frame-demo\${pt}_BP-1.xlsx`",`"${pt}_BP-1.xlsx`")"
-    Assert-Match $ms.Get(2, 4).Formula '^IFERROR\(LEFT\(CELL\("filename",\$A\$1\),FIND\("\[",CELL\("filename",\$A\$1\)\)-1\)&"FilledInCalcs\\frame-demo\\STD Models\\'
-    Assert-Equal $ms.Get(2, 5).Formula 'HYPERLINK("FilledInCalcs\frame-demo\STD Models","STD Models")'
+    Assert-Equal $ms.Get(2, 2).Formula "HYPERLINK(`"FilledInCalcs\${pt}_BP-1.xlsx`",`"${pt}_BP-1.xlsx`")"
+    Assert-Match $ms.Get(2, 4).Formula '^IFERROR\(LEFT\(CELL\("filename",\$A\$1\),FIND\("\[",CELL\("filename",\$A\$1\)\)-1\)&"FilledInCalcs\\STD Models\\'
+    Assert-Equal $ms.Get(2, 5).Formula 'HYPERLINK("FilledInCalcs\STD Models","STD Models")'
     # a project whose templates make no model has no such tab
     Assert-True ($null -eq [CalcFlow.Xlsx]::Read($wbPlate).Sheet('Models')) 'no Models tab where no template makes a model'
 }
@@ -1054,7 +1054,7 @@ Test 'a cell that holds a formula, left to the template, is not written; turned 
     $o = Invoke-CfCli calcs -Workbook $w -Engine libreoffice
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     # (no table of load rows: a copy for each beam end that calls the mark, named with it)
-    $copy = [CalcFlow.TemplateBook]::Open((Join-Path $p "FilledInCalcs/frame-demo/${bt}_BK-1_J2-M2A.xlsx"))
+    $copy = [CalcFlow.TemplateBook]::Open((Join-Path $p "FilledInCalcs/${bt}_BK-1_J2-M2A.xlsx"))
     $f5 = $copy.Sheet('Bracket').Get(4, 5)
     Assert-Equal "$($f5.IsFormula)|$($f5.Value)" 'False|13'
     Assert-Near ([double]$copy.Sheet('Bracket').Get(7, 5).Value) 0.5 1e-9 'the ratio reads the typed depth: (13 + 2) / 30'
