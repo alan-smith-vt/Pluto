@@ -31,6 +31,9 @@ namespace CalcFlow
         // such a template that the tool writes a row at a time
         public readonly HashSet<string> Coloured = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public readonly List<LoadTable> Tables = new List<LoadTable>();
+        // the fill colours found on each sheet: template, sheet, fill (six hex digits), cells with a typed value,
+        // cells with a formula, Y where the fill is taken as the inputs'
+        public readonly List<string[]> Fills = new List<string[]>();
         // every sheet of every template workbook, in the workbook's order: template, sheet, the sheets its formulas
         // read however far (joined by "|"). Sheets that read one another are parts of one calc.
         public readonly List<string[]> Sheets = new List<string[]>();
@@ -53,7 +56,10 @@ namespace CalcFlow
 
         static readonly Regex DcrWords = new Regex(@"(?i)(^|[^a-z])(dcr|d/c|ratio|unity|utili[sz]ation|interaction)");
         static readonly Regex HealthWords = new Regex(@"(?i)(converge|singular|valid|warning|error|status|check)");
-        static readonly Regex StatusFormula = new Regex("(?i)\"\\s*(OK|PASS|N\\.?G\\.?|FAIL|NOT OK)\\s*\"");
+        // a text verdict a formula can give: every word a run takes for a pass (CalcRunner.OkStatus, but for Y / YES /
+        // TRUE, which are flags), and the words for its opposite. Until 2026-12-09 only OK, PASS, NG, FAIL and NOT OK
+        // were found, though a run judged ADEQUATE and the others too.
+        static readonly Regex StatusFormula = new Regex("(?i)\"\\s*(OK|O\\.K\\.|OKAY|PASS(ES|ED)?|GOOD|SAFE|ADEQUATE|ACCEPTABLE|SATISFACTORY|N\\.?G\\.?|NO GOOD|NOT OK|NOT O\\.K\\.|FAIL(S|ED)?|INADEQUATE|NOT ADEQUATE|UNACCEPTABLE|NOT ACCEPTABLE|UNSATISFACTORY|UNSAFE|OVERSTRESSED)\\s*\"");
 
         // templatesDir: the folder File is written relative to ("" = file names only)
         // file formats harvest reads (Office Open XML workbooks and templates) and the old ones it lists as skipped
@@ -135,6 +141,9 @@ namespace CalcFlow
             TemplateLook look = null;
             try { look = TemplateLook.Read(b.Path); map = TemplateMap.Read(b, look, InputFills); }
             catch (Exception ex) { res.Problems.Add(file + ": its fills could not be read (" + ex.Message + "); its inputs are guessed from its formulas"); }
+            if (map != null)
+                foreach (MapFill f in map.Fills)
+                    res.Fills.Add(new[] { id, f.Sheet, f.Fill, f.Cells.ToString(CultureInfo.InvariantCulture), f.Formulas.ToString(CultureInfo.InvariantCulture), f.Input ? "Y" : "" });
             // (a workbook whose only cells with the input fill hold formulas has none to type: it is read the old way)
             bool coloured = map != null && map.Blocks.Any(x => x.Columns.Any(c => c.Formula.Length == 0));
             if (coloured) res.Coloured.Add(id);

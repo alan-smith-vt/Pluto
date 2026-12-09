@@ -233,6 +233,7 @@ namespace CalcFlow
                     // (a tab the tool wrote and writes no more: a template's tab of beam ends once no column of it is
                     // typed per beam end, a template's own tab. Not the engineer's, and said as a note)
                     bool wasTools = old.Tables.Any(t => string.Equals(t.Sheet, s.Name, StringComparison.OrdinalIgnoreCase) && (t.Name.StartsWith("tblEnds", StringComparison.OrdinalIgnoreCase) || t.Name.StartsWith("tblSchedule", StringComparison.OrdinalIgnoreCase)));
+                    if (ProjectBook.WasRetired(s.Name)) continue;      // (said with its template, by the tabs)
                     if (wasTools) res.Notes.Add("tab '" + s.Name + "' is not written any more: nothing of its template calls for it now. What was on it is in the copy of the workbook from before");
                     else res.Notes.Add(ProjectBook.NotCarried + "tab '" + s.Name + "' is not one of CalcFlow's: a refresh writes the tool's tabs only, and it is not in the refreshed workbook");
                 }
@@ -411,6 +412,9 @@ namespace CalcFlow
             if (setupTab != null && !setupTab.Hidden)
                 stepRow("", "", "COUNTA(" + q(ProjectBook.TemplatesTab) + "$A$3:$A$2000)>0", "Set up each template once: how it takes its loads, the results to report", where(ProjectBook.TemplatesTab),
                     "COUNTA(" + q(ProjectBook.TemplatesTab) + "$A$3:$A$2000)&\" template(s)\"", "0 template(s)");
+            // (2026-12-09: four of eight templates of a test user reported nothing, and only Check said so)
+            stepRow(cnt.Connections + ">0", "once a connection is named", cnt.NoResult + "=0", "Each template in use reports a result (Use = Y)", where(ProjectBook.OutputsTab),
+                "IF(" + cnt.NoResult + "=0,\"every template in use reports a result\"," + cnt.NoResult + "&\" template(s) in use report nothing\")", "every template in use reports a result");
             if (project)
             {
                 stepRow("AND(" + cnt.Beams + ">0," + cnt.Connections + ">0)", "once the model is read and a connection is named", cnt.Ends + ">0", "Choose a connection at each beam end that needs a calc", where(ProjectBook.ModelConfig),
@@ -452,7 +456,7 @@ namespace CalcFlow
             setting(TemplatesSetting, saved(TemplatesSetting, ""), "The folder that holds the calc template workbooks.");
             Palette.When(s, "B" + s.Rows.Count, "B" + s.Rows.Count + "=\"\"", Palette.Need);      // no template tab can be made without it
             setting(LimitSetting, saved(LimitSetting, "1.0"), "A DCR above this is flagged in the summary.");
-            setting(FillSetting, saved(FillSetting, ""), "Leave blank when the cells to fill in are yellow in your templates. Else the fill colour that marks them, six hex digits (several: with commas), as CalcFlow.ps1 map lists them on its Fills tab. Then run Refresh.");
+            setting(FillSetting, saved(FillSetting, ""), "Yellow cells are always taken as the cells to fill in. Where your templates colour them otherwise, add that fill here: six hex digits (several: with commas), as the Template Sheets tab lists them under Fills found. Then run Refresh.");
             setting(SetupTabsSetting, saved(SetupTabsSetting, "Shown"), "The tabs a template is set up on once: Setup Templates, Setup Results, Setup Sign maps. Hidden: in the workbook but not shown, as in a project made from a master. Shown: for a workbook that is set up in itself. Takes effect at the next Refresh.");
             XValidation setup = s.Validations.First(x => x.Sqref == "B" + s.Rows.Count);
             setup.List = "\"Shown,Hidden\""; setup.Strict = true;

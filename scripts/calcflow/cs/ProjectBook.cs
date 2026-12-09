@@ -267,7 +267,7 @@ namespace CalcFlow
         static readonly string[] CellCols = { "Template", "Column", "Sheet", "Cell", "Label cell", "Label", "Unit", "Kind", "List", "Template value", "File", "Formula" };
         static readonly string[] OutputCols = { "Template", "Use", "Check", "Kind", "Expect", "Per row", "Result", "Sheet", "Cell", "Label cell", "Label", "File" };
         static readonly string[] CaseCols = { "LC", "Title", "Kind", "Use", "Basis" };
-        static readonly string[] SheetCols = { "File", "Sheet", "Inputs", "Results", "On tab", "Says" };
+        static readonly string[] SheetCols = { "File", "Sheet", "Inputs", "Results", "On tab", "Fills found", "Says" };
         // The names the tabs had until 2026-12-08, each with today's. A workbook saved under the old names is read as if
         // it had the new ones (Open), so everything in it is found; the next refresh writes it under the new names.
         static readonly string[][] OldNames =
@@ -444,6 +444,9 @@ namespace CalcFlow
         // tab of beam ends): they are not tabs that went missing
         [ThreadStatic] static HashSet<string> _renamed;
         public static bool WasRenamed(string tab) { return _renamed != null && _renamed.Contains(tab); }
+        // the templates this refresh took out of the workbook (their tabs are not written, and that is said once)
+        [ThreadStatic] static HashSet<string> _retired;
+        public static bool WasRetired(string tab) { return _retired != null && (_retired.Contains(tab) || _retired.Any(t => Same((t.Length > 26 ? t.Substring(0, 26).Trim() : t) + " ends", tab))); }
 
         // The cells of a saved workbook that sit to the right of a tab's table, on the tabs a refresh writes again: a
         // refresh carries what is in the tables (a column of the engineer's own inside one too), and nothing beside
@@ -542,6 +545,7 @@ namespace CalcFlow
             // in the saved workbook.
             var origOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             _renamed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            _retired = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             _lists = new List<KeyValuePair<string, List<string>>>();
             int nextId = 1, numberedNow = 0;
             foreach (var t in oldTemplates) { Match m = Regex.Match(V(t, "ID"), @"^T(\d+)$"); if (m.Success) nextId = Math.Max(nextId, int.Parse(m.Groups[1].Value, Inv) + 1); }
@@ -641,6 +645,14 @@ namespace CalcFlow
                             continue;
                         }
                         plans.Add(new KeyValuePair<string, LoadTable>(harvest.Layout.First(x => V(x, "Template") == hid && Same(V(x, "Sheet"), ws))["Sheet"], null));
+                    }
+                    // A workbook on which nothing was found (its inputs have another colour, and no formula reads a
+                    // typed cell) still gets its row and its tab: the tab says that no input was found and what to do.
+                    // It was missing from the workbook, with nothing to point at (2026-12-09).
+                    if (plans.Count == 0 && order.Count > 0)
+                    {
+                        string first = harvest.Outputs.Where(o => V(o, "Template") == hid).Select(o => V(o, "Sheet")).FirstOrDefault(x => order.Any(o => Same(o, x))) ?? order[0];
+                        plans.Add(new KeyValuePair<string, LoadTable>(order.First(o => Same(o, first)), null));
                     }
                     var inputSheets = new HashSet<string>(plans.Select(x => x.Key).Concat(parts.Values.SelectMany(x => x)), StringComparer.OrdinalIgnoreCase);
                     var made = new List<string[]>();        // sheet, the name of its tab
@@ -870,6 +882,7 @@ namespace CalcFlow
                                 notes.Add(OutputsTab + ": " + grp.Count() + " result(s) of sheet " + grp.Key + " were listed under " + name + " and are taken off it: that sheet is a calc of its own, with its own tab");
                             before = before.Except(foreign).ToList();
                         }
+                        FollowResults(before, Book(books, templatesDir, V(h, "File")), name, V(h, "File"), notes);
                         outputs.AddRange(before);
                         List<Dictionary<string, string>> results = null;
                         if (V(t, "Result cells").Length > 0)
@@ -933,11 +946,17 @@ namespace CalcFlow
                             List<string> with = parts.ContainsKey(sh) ? parts[sh] : new List<string>();
                             says = "A calc tab of its own" + (with.Count > 0 ? ", which also holds the inputs of the sheets it works with: " + string.Join(", ", with.ToArray()) : "") + "." +
                                 (its == null ? "" : " It is a table of load rows (from " + its.At + ", " + I(its.MaxRows) + " rows): the tool writes a row for each beam end, and the tab shows the table's columns with what fills each.");
+                            // (a workbook on which nothing was found has its tab all the same: said here too)
+                            if (nIn == 0 && its == null && with.Count == 0)
+                                says = "A calc tab of its own, with no input found. If its inputs have a colour of their own (Fills found), add it to Input fill on the Start tab; else give the cells in Input cells on Setup Templates, as '" + sh + "'!B5. Then run Refresh.";
                         }
                         else if (carried.Count > 0) says = "Part of that calc: its inputs are columns of the tab, headed '" + sh + ": ...'.";
                         else if (nIn > 0) says = "Its inputs are on no tab: no calc tab reads this sheet, and with so few inputs and no result found it does not look like a calc. For a tab of its own, add a row on Setup Templates with this File and Sheet and a Template name, then run Refresh.";
-                        else says = "No input found" + (nOut > 0 ? " (its results are on Setup Results)" : "") + ". If it takes one, give the cells in Input cells on Setup Templates, as '" + sh + "'!B5, then run Refresh.";
-                        sheetRows.Add(Row("File", V(h, "File"), "Sheet", sh, "Inputs", I(nIn), "Results", I(nOut), "On tab", string.Join(", ", own.Concat(carried).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()), "Says", says));
+                        else says = "No input found" + (nOut > 0 ? " (its results are on Setup Results)" : "") + ". If its inputs have a colour of their own (Fills found), add it to Input fill on the Start tab; else give the cells in Input cells on Setup Templates, as '" + sh + "'!B5. Then run Refresh.";
+                        // the fill colours of the sheet, the most used first: "FFFF99 x12 (inputs); DDEBF7 x30"
+                        string fills = string.Join("; ", harvest.Fills.Where(f => f[0] == hid && Same(f[1], sh)).Where(f => f[3] != "0" || f[5] == "Y")
+                            .Select(f => f[2] + " x" + f[3] + (f[5] == "Y" ? " (inputs)" : "")).Take(8).ToArray());
+                        sheetRows.Add(Row("File", V(h, "File"), "Sheet", sh, "Inputs", I(nIn), "Results", I(nOut), "On tab", string.Join(", ", own.Concat(carried).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()), "Fills found", fills, "Says", says));
                     }
                 }
 
@@ -953,10 +972,25 @@ namespace CalcFlow
                 outputs.AddRange(oldOuts.Where(x => Same(V(x, "Template"), name)).Select(Strip));
                 schedules.Add(Schedule(name, V(was, "File"), V(was, "Sheet"), cols, schedules.Count + 1, V(was, "Load table at").Length > 0, ScheduleCarry.Read(oldTabOf(name)), notes,
                     old == null ? null : oldLib.Where(x => Same(V(x, "Template"), name)).Select(x => V(x, "Connection"))));
-                if (harvest != null) notes.Add("template " + name + ": " + V(was, "File") + ", sheet " + V(was, "Sheet") + ", was not found in the templates folder; its tab is kept as it was");
+                if (harvest != null) notes.Add("template " + name + ": " + V(was, "File") + ", sheet " + V(was, "Sheet") + ", was not found in the templates folder; its tab is kept as it was. To take it out of the workbook for good, delete its row on " + TemplatesTab + " and run Refresh");
             }
-            // a result row that names no template of the workbook is the engineer's: kept
-            outputs.AddRange(oldOuts.Where(x => !found.Contains(V(x, "Template"))).Select(Strip));
+            // ---- a template that is retired (2026-12-09: there was no way to take one out). Its file is no longer
+            // in the templates folder and the engineer deleted its row on Setup Templates: its tab, its result rows
+            // and what the tool keeps of its cells are left out of the workbook, and that is said. The copy of the
+            // workbook from before the refresh holds them. (With its file still in the folder it is read as new.)
+            if (harvest != null && old != null)
+                foreach (string gone in oldCells.Select(x => V(x, "Template")).Concat(oldOuts.Select(x => V(x, "Template"))).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+                {
+                    if (found.Contains(gone) || _renamed.Contains(gone) || oldTabOf(gone) == null) continue;
+                    _retired.Add(gone);
+                    int nres = oldOuts.Count(x => Same(V(x, "Template"), gone));
+                    var still = oldLib.Where(x => Same(V(x, "Template"), gone) && V(x, "Connection").Length > 0).Select(x => V(x, "Connection")).ToList();
+                    notes.Add("template " + gone + " is retired: it has no row on " + TemplatesTab + " and its file is not in the templates folder. Its tab" + (nres > 0 ? " and its " + I(nres) + " row(s) on " + OutputsTab : "") +
+                        " are left out of the workbook; the copy from before this refresh holds them" +
+                        (still.Count > 0 ? ". Connection " + string.Join(", ", still.Take(8).ToArray()) + (still.Count > 8 ? " ..." : "") + " still name" + (still.Count == 1 ? "s" : "") + " it on " + ConnectionLib + ": give " + (still.Count == 1 ? "it" : "them") + " another template, or clear the row" : ""));
+                }
+            // a result row that names no template the workbook ever had is the engineer's: kept
+            outputs.AddRange(oldOuts.Where(x => !found.Contains(V(x, "Template")) && !_retired.Contains(V(x, "Template"))).Select(Strip));
 
             // ---- 2 Beam ends
             var beams = new List<Dictionary<string, string>>();
@@ -1423,7 +1457,8 @@ namespace CalcFlow
             foreach (XOutSheet s in sorted)
             {
                 bool setup = Same(s.Name, TemplatesTab) || Same(s.Name, OutputsTab) || Same(s.Name, SignMaps);
-                bool tool = Same(s.Name, SheetsTab) || Same(s.Name, CellsTab) || Same(s.Name, ListsTab);
+                // (Template Sheets is shown where the templates are set up: it says what became of each sheet, and why one has no tab)
+                bool tool = (Same(s.Name, SheetsTab) && project) || Same(s.Name, CellsTab) || Same(s.Name, ListsTab);
                 bool model = Same(s.Name, ModelConfig) || Same(s.Name, LoadCases);
                 bool yours = Same(s.Name, ConnectionLib) || model || schedules.Contains(s);
                 if (tool || (setup && project && !setupShown) || (model && !hasModel)) s.Hidden = true;
@@ -1588,6 +1623,49 @@ namespace CalcFlow
                     (leftOut ? "" : ", and what was typed for it is kept"));
             }
             return changed ? lead + string.Join(", ", entries.ToArray()) : text;
+        }
+
+        // The saved rows of Setup Results of one template, each held against the template as it is now (2026-12-09).
+        // A result is a cell beside a label. When rows or columns were put into the template, the label is no longer
+        // where the row says: where it now stands in exactly one place, with a formula as far from it as the result
+        // was, the row follows it (its Cell and Label cell are written again, its Use, Check and Expect stay) and that
+        // is said. Where the label is gone or stands in several such places the row is left as it is, and said: Check
+        // stops on it, as before. A row with no label, or with a label the template works out, is not looked at.
+        static void FollowResults(List<Dictionary<string, string>> rows, TemplateBook b, string name, string file, List<string> notes)
+        {
+            if (b == null) return;
+            foreach (var x in rows)
+            {
+                string label = Flat(V(x, "Label")), at = V(x, "Label cell"), cell = V(x, "Cell");
+                if (label.Length == 0 || TemplateBook.IsFormulaGuard(V(x, "Label")) || at.Length == 0 || at.IndexOf('!') >= 0 || cell.IndexOf(':') >= 0) continue;
+                TSheet sh = b.Sheet(V(x, "Sheet"));
+                int c0, r0, lc0, lr0;
+                if (sh == null || !Xlsx.ParseRef(cell, out c0, out r0) || !Xlsx.ParseRef(at, out lc0, out lr0)) continue;
+                TCell there = sh.Get(lr0, lc0);
+                if (there != null && string.Equals(Flat(there.Value), label, StringComparison.OrdinalIgnoreCase)) continue;      // where it was
+                var found = new List<int[]>();
+                int seen = 0;
+                foreach (TCell k in sh.Cells.Values)
+                {
+                    if (!string.Equals(Flat(k.Value), label, StringComparison.OrdinalIgnoreCase)) continue;
+                    seen++;
+                    int nr = r0 + (k.Row - lr0), nc = c0 + (k.Col - lc0);
+                    if (nr < 0 || nc < 0) continue;
+                    TCell res = sh.Get(nr, nc);
+                    if (res != null && res.IsFormula) found.Add(new[] { k.Row - lr0, k.Col - lc0 });
+                }
+                string what = OutputsTab + ": " + name + ", '" + V(x, "Result") + "'";
+                if (found.Count == 1 && !rows.Any(o => !ReferenceEquals(o, x) && Same(V(o, "Sheet"), V(x, "Sheet")) && Same(V(o, "Cell"), Xlsx.Ref(r0 + found[0][0], c0 + found[0][1]))))
+                {
+                    string now = Xlsx.Ref(r0 + found[0][0], c0 + found[0][1]);
+                    x["Cell"] = now; x["Label cell"] = Xlsx.Ref(lr0 + found[0][0], lc0 + found[0][1]);
+                    notes.Add(what + ": its cell has moved in " + file + " (its label '" + Short(label, 40) + "' moved, " + Way(found[0][0], found[0][1]) + "): the row now reads " + now + " and keeps its Use and Check");
+                }
+                else
+                    notes.Add(what + " (" + cell + "): the label it was read with, '" + Short(label, 40) + "', is no longer at " + at + " in " + file + ", and " +
+                        (seen == 0 ? "is nowhere on sheet " + sh.Name + " now" : found.Count == 0 ? "no formula stands beside it as the result did" : "it stands in " + I(seen) + " places") +
+                        ". The row is left as it is: correct its Cell and Label cell on " + OutputsTab + ", or clear its Use");
+            }
         }
 
         static string Way(int dr, int dc)
@@ -2014,6 +2092,8 @@ namespace CalcFlow
         public sealed class StartCounts
         {
             public string Beams = "0", Cases = "0", CasesUsed = "0", Connections = "0", Ends = "0";
+            // the templates a connection uses that report no result (no row of Setup Results with Use = Y), and make no model
+            public string NoResult = "0";
             public readonly List<string> NoRow = new List<string>(), EmptyEnds = new List<string>();
             public bool ModelShown, CasesShown;      // 2 Beam ends and 3 Load cases are shown (a workbook with no model holds them hidden)
         }
@@ -2040,6 +2120,13 @@ namespace CalcFlow
             }
             if (lib != null) c.Connections = "COUNTA(" + q(ConnectionLib) + "$A$3:$A$2000)";
             if (lib == null || tt == null) return c;
+            XOutSheet ot = tabOf(OutputsTab);
+            if (ot != null)
+            {
+                string tA = q(TemplatesTab) + "$A$3:$A$500", model = Xlsx.ColName(Array.IndexOf(TemplateCols, "Makes a model")), use = Xlsx.ColName(Array.IndexOf(OutputCols, "Use"));
+                c.NoResult = "SUMPRODUCT((" + tA + "<>\"\")*(COUNTIF(" + q(ConnectionLib) + "$B$3:$B$2000," + tA + ")>0)*(COUNTIFS(" + q(OutputsTab) + "$A$3:$A$2000," + tA + "," + q(OutputsTab) + "$" + use + "$3:$" + use + "$2000,\"Y*\")=0)*(LEFT(" +
+                    q(TemplatesTab) + "$" + model + "$3:$" + model + "$500,1)<>\"Y\"))";
+            }
             int ends = Array.IndexOf(TemplateCols, "Beam ends tab");
             string marks = q(ConnectionLib) + "$A$3:$A$2000", uses = q(ConnectionLib) + "$B$3:$B$2000";
             for (int r = 2; r < tt.Rows.Count; r++)
@@ -2635,6 +2722,16 @@ namespace CalcFlow
 
             Progress.End("expand");
 
+            // ---- a workbook with no model (a master): its set-up is what there is to check. Nothing is written.
+            if (pkg == null)
+            {
+                int idle = templates.Count(t => V(t, "Template").Length > 0 && !markTemplate.Values.Any(x => Same(x, V(t, "Template"))));
+                if (markTemplate.Count == 0) res.Warn(ConnectionLib, "no connection is named yet: there is nothing to check. Name each connection and choose its template");
+                else if (idle > 0) res.Warn(TemplatesTab, I(idle) + " template(s) have no connection yet: their set-up is not checked until one uses them");
+                HiddenNotes(wb, res);
+                return res;
+            }
+
             // ---- 2 Beam ends -> the register: every member end of the model, the ones with a connection carrying its mark
             var marked = new Dictionary<string, string[]>(StringComparer.Ordinal);     // "member|A" -> mark, frames into, comment
             var inConfig = new HashSet<int>();
@@ -2728,13 +2825,18 @@ namespace CalcFlow
             res.RegisterPath = Path.Combine(outDir, "Connection_Register.xlsx");
             if (File.Exists(res.RegisterPath)) File.Delete(res.RegisterPath);
             Register.WriteTables(res.RegisterPath, conns, new List<Dictionary<string, string>>(), combos, settings, markTemplate.Keys.ToList());
-            // a line about a tab the workbook holds hidden says so (a project's workbook shows the template tabs in use)
+            HiddenNotes(wb, res);
+            return res;
+        }
+
+        // a line about a tab the workbook holds hidden says so (a project's workbook shows the template tabs in use)
+        static void HiddenNotes(XWorkbook wb, ExpandResult res)
+        {
             foreach (string[] p in res.Problems)
             {
                 XSheet on = wb.Sheet(p[1]);
                 if (on != null && on.Hidden) p[2] += " (this tab is hidden: in Excel, right-click a tab and choose Unhide)";
             }
-            return res;
         }
 
         // the name of a typed cell's parameter: c_B4, and c_Sheet2_B4 on another sheet of the workbook

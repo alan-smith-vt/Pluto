@@ -83,19 +83,31 @@ Test 'a row put into the template: each cell given by hand follows its label, th
     Assert-Equal (Get-Heads) 'Bolt diameter (in) | Beam depth (in) | Web t | Web w' 'the line of instructions is still no column, and no input went missing'
     Assert-Equal "$(Get-Typed 'Web t') $(Get-Typed 'Web w') $(Get-Typed 'Beam depth (in)')" '0.5 10 14'
     Assert-Equal "$((Get-CellOf 'Web t')['Cell']) $((Get-CellOf 'Web w')['Cell']) $((Get-CellOf 'Beam depth (in)')['Cell'])" 'B7 B8 B5'
-    # The result's cell moved too. A result is not followed: check stops on it and says so (its row on Setup Results
-    # is the engineer's to correct), which is how a moved cell was always caught where it has a label to guard it.
-    $c = Invoke-CfCli check -Workbook $wb
-    Assert-Equal $LASTEXITCODE 1 ($c -join "`n")
-    Assert-Equal (& $said $c "*${tpl} OUTPUT_NOT_FORMULA: output Check!B11 holds no formula: it is not a result") 1 ($c -join "`n")
-    $b = [CalcFlow.Xlsx]::Read($wb)
-    $rr = @($b.TableRows('tblConfigOutputs') | Where-Object { $_['Template'] -eq $tpl })[0]['__row']
-    Set-Cells $wb @(@('Setup Results', ((Get-Col $b 'Setup Results' 'Cell' 2) + $rr), 'B12'), @('Setup Results', ((Get-Col $b 'Setup Results' 'Label cell' 2) + $rr), 'A12'))
+    # The result's cell moved too, and its row on Setup Results follows it by its label (2026-12-09; until then
+    # Check stopped on it and the row was the engineer's to correct), with its Use as it was
+    Assert-Equal (& $said $o "*Setup Results: ${tpl}, 'Governing ratio': its cell has moved in Splice Check.xlsx (its label 'Governing ratio' moved, 1 row(s) down): the row now reads B12 and keeps its Use and Check") 1 ($o -join "`n")
+    $res = @([CalcFlow.Xlsx]::Read($wb).TableRows('tblConfigOutputs') | Where-Object { $_['Template'] -eq $tpl })
+    Assert-Equal (@($res | ForEach-Object { "$($_['Result'])|$($_['Use'])|$($_['Cell'])|$($_['Label cell'])" }) -join ' / ') 'Governing ratio|Y|B12|A12' 'one row, moved: not a stale one and a new one'
     # and the calc is planned with each value in the cell its input is in now
     $c = Invoke-CfCli check -Workbook $wb
     Assert-Equal $LASTEXITCODE 0 ($c -join "`n")
     $cells = @{}; foreach ($r in [CalcFlow.Csv]::ReadTable((Join-Path $proj 'calcflow/plan/plan.csv'))) { $cells[$r['Cell']] = $r['Value'] }
     Assert-Equal "$($cells['B5']) $($cells['B7']) $($cells['B8'])" '14 0.5 10'
+}
+
+Test 'a result whose label is nowhere in the template now is not followed: its row is left as it is, and the refresh says what to correct' {
+    $b = [CalcFlow.Xlsx]::Read($wb)
+    $rr = @($b.TableRows('tblConfigOutputs') | Where-Object { $_['Template'] -eq $tpl })[0]['__row']
+    $lab = (Get-Col $b 'Setup Results' 'Label' 2) + $rr
+    Set-Cells $wb @(, @('Setup Results', $lab, 'Utilisation'))
+    $o = Invoke-CfCli refresh -Workbook $wb -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o "*Setup Results: ${tpl}, 'Governing ratio' (B12): the label it was read with, 'Utilisation', is no longer at A12 in Splice Check.xlsx, and is nowhere on sheet Check now. The row is left as it is: correct its Cell and Label cell on Setup Results, or clear its Use") 1 ($o -join "`n")
+    $res = @([CalcFlow.Xlsx]::Read($wb).TableRows('tblConfigOutputs') | Where-Object { $_['Template'] -eq $tpl })
+    Assert-Equal (@($res | ForEach-Object { "$($_['Use'])|$($_['Cell'])|$($_['Label cell'])|$($_['Label'])" }) -join ' / ') 'Y|B12|A12|Utilisation'
+    Set-Cells $wb @(, @('Setup Results', $lab, 'Governing ratio'))
+    $o = Invoke-CfCli refresh -Workbook $wb -NoOpen
+    Assert-Equal (& $said $o '*the label it was read with*') 0 ($o -join "`n")
 }
 
 Test 'a label reworded where it stands: the tool cannot tell a move from a new wording, so the entry is set aside with a ?, its values kept, and check stops' {

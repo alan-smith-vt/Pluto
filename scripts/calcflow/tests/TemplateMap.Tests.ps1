@@ -161,14 +161,16 @@ Test 'a first answer is only offered where the heading and the value agree: Beam
     Assert-Equal (@('FFF2CC', '000000', 'FFF2C9', 'FFEEB9', '4472C4', 'FFFF00', 'B4C7E7' | ForEach-Object { "$_=$([CalcFlow.TemplateLook]::IsInputColour($_))" }) -join ' ') 'FFF2CC=True 000000=False FFF2C9=True FFEEB9=True 4472C4=False FFFF00=True B4C7E7=False'
 }
 
-Test 'a library whose inputs are not yellow: the fill is named, and only its cells are inputs' {
+Test 'a library with inputs of another colour: the fill named adds its cells to the yellow ones' {
     $m = [CalcFlow.TemplateMap]::Read($platePath, [string[]]@('#ddebf7'))
-    Assert-Equal (& $say $m) 'Pattern!M3 Cell'
+    # (it took the place of yellow until 2026-12-09: a library with both lost its yellow inputs)
+    Assert-Equal (& $say $m) 'Pattern!M3 Cell | Pattern!D4:E9 Table | Pattern!G5:K5 Row of cells | Pattern!H8 Cell | Pattern!H9 Cell | Pattern!H10 Cell | Pattern!H12 Cell | Loads!A3:D8 Table (tool)'
     Assert-Equal "$($m.Blocks[0].Columns[0].Heading)=$($m.Blocks[0].Columns[0].Example)" 'Factor=1.25'
+    Assert-Equal (& $say ([CalcFlow.TemplateMap]::Read($platePath, [string[]]@()))) 'Pattern!D4:E9 Table | Pattern!G5:K5 Row of cells | Pattern!H8 Cell | Pattern!H9 Cell | Pattern!H10 Cell | Pattern!H12 Cell | Loads!A3:D8 Table (tool)' 'with none named: the yellow ones'
     Assert-Throws { [CalcFlow.TemplateMap]::Read($platePath, [string[]]@('yellow')) } 'six hex digits'
     $o = Invoke-CfCli map -Templates $platePath -Out (Join-Path $dir 'out-blue') -InputFill DDEBF7
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
-    Assert-True (@($o | Where-Object { $_ -like 'found *1 cell(s) or rows of cells, 0 list(s) or table(s)*' }).Count -eq 1) ($o -join "`n")
+    Assert-True (@($o | Where-Object { $_ -like 'found *cell(s) or rows of cells, * list(s) or table(s)*' }).Count -eq 1) ($o -join "`n")
 }
 
 Test 'map writes the look at a templates folder: a row per input cell or table column, and every fill found' {
@@ -552,7 +554,7 @@ Test 'the colours of what is still needed: no rule fires in a finished project, 
     Assert-Equal (@(& $asks 'no-tab.xlsx' | Where-Object { $_ -like '1 Connections!*' }) -join "`n") '1 Connections!B3:B2000 AND($B3<>"",ISERROR(INDIRECT("''"&$B3&"''!A1")))'
 }
 
-Test 'a library whose input colour is not yellow: given once, kept on the Start tab, used again by a refresh' {
+Test 'a library with inputs of another colour: the fill is given once, kept on the Start tab, used again by a refresh, and the yellow cells stay inputs' {
     $blueLib = Join-Path $dir 'blue-library'
     New-Item -ItemType Directory -Force -Path $blueLib | Out-Null
     Copy-Item -LiteralPath $platePath -Destination $blueLib
@@ -561,10 +563,15 @@ Test 'a library whose input colour is not yellow: given once, kept on the Start 
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
     $w = Join-Path $pb 'CalcFlow.xlsx'
     Assert-Equal ([CalcFlow.EngineerWorkbook]::Settings($w))['Input fill'] 'DDEBF7'
-    Assert-Equal (& $headsOf ([CalcFlow.Xlsx]::Read($w)) 'T001 Plate') 'Factor<Typed here' 'the one blue cell, and none of the yellow ones'
+    $both = "Factor<Typed here | Bolt pattern<Typed here | Mark<Typed here | Joint<Node | Face<Typed here | left (in)<Typed here | right (in)<Typed here | t<Typed here | d<Typed here | Fy<Typed here | Twice t<Template's own value | LC<Load case | Fx (kip)<Fx | Fy (kip)<Fy | Mz (kip-ft)<Mz"
+    Assert-Equal (& $headsOf ([CalcFlow.Xlsx]::Read($w)) 'T001 Plate') $both 'the blue cell, and the yellow ones with it'
     $o = Invoke-CfCli refresh -Workbook $w -NoWait -NoOpen
     Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
-    Assert-Equal (& $headsOf ([CalcFlow.Xlsx]::Read($w)) 'T001 Plate') 'Factor<Typed here'
+    Assert-Equal (& $headsOf ([CalcFlow.Xlsx]::Read($w)) 'T001 Plate') $both
+    # the fills found are listed beside each sheet, the ones taken as inputs marked
+    $found = @([CalcFlow.Xlsx]::Read($w).TableRows('tblTemplateSheets') | Where-Object { $_['Sheet'] -eq 'Pattern' })[0]['Fills found']
+    Assert-Match $found '(^|; )DDEBF7 x1 \(inputs\)(;|$)' $found
+    Assert-Match $found 'x\d+ \(inputs\); ' 'the yellow ones too'
     $o = Invoke-CfCli new -Out (Join-Path $dir 'proj-bad') -Anl $fixtureAnl -Templates $blueLib -InputFill blue
     Assert-Equal $LASTEXITCODE 2 ($o -join "`n")
     Assert-Match ($o -join "`n") "Input fill: 'blue' is not a fill colour: give it as six hex digits"
