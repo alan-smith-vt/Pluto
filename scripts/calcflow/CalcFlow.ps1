@@ -796,7 +796,11 @@ switch ($Verb) {
                 if ($_.Exception.InnerException) { $why = $_.Exception.InnerException.Message }
                 Write-Host "stopped  $why" -ForegroundColor Red
                 Write-CfStep $name 'STOPPED' 'stop'
-                Close-Cf 'stopped' ("{0} was not written from the master" -f $name) @($why) $null @($setupAgain)
+                # (a refusal of the tool's own writer is a fault of the tool: running Setup again does not help, and
+                # nothing in the engineer's files is wrong. 2026-12-09: the block said only "Then run Setup again.")
+                $do = @('Close the master if it is open in Excel, look at what it says above, then run Setup again.')
+                if ($why -like 'XlsxWriter:*') { $do = @('This is a fault in the tool, not in your files: running Setup again will stop the same way. Send the line above to the tool''s maintainer.') }
+                Close-Cf 'stopped' ("{0} was not written from the master" -f $name) @($why) $null $do
                 exit 1
             }
             foreach ($n in $copyNotes) { Write-Host "[note ] $n" -ForegroundColor Yellow }

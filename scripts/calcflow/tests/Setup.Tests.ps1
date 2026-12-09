@@ -450,6 +450,39 @@ Test 'CalcFlow.xlsx open in Excel when its Start tab is to follow: the frame wor
     Assert-Equal (Get-SetupCopies $proj).Count 1
 }
 
+Test 'a master in which a template has cells left out: Setup writes the project''s workbook, the tab without those cells and the setting with it' {
+    # (2026-12-09: Setup stopped with "XlsxWriter: table tblSchedule28 needs a text heading in B5". A cell left out is
+    # kept in Template Cells with no column name, for the next refresh to compare; Setup, which builds the workbook
+    # from the master without reading the templates again, made a column of it.)
+    $c2 = Join-Path $tmp 'central-left'
+    $m2 = Join-Path $c2 'CalcFlow.xlsx'
+    $o = Invoke-CfCli master -Out $c2 -Templates $lib
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $b = [CalcFlow.Xlsx]::Read($m2)
+    Set-Cells $m2 @(@('1 Connections', 'A3', 'TC-1'), @('1 Connections', 'B3', 'T001 Tie-Check'), @('Setup Templates', ((Get-Col $b 'Setup Templates' 'Left out cells' 2) + '3'), 'B2'))
+    $o = Invoke-CfCli refresh -Workbook $m2 -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $b = [CalcFlow.Xlsx]::Read($m2)
+    $heads = { param($book) $s = $book.Sheet('T001 Tie-Check'); (@(0..6 | ForEach-Object { $s.Text(4, $_) } | Where-Object { $_ }) -join ' | ') }
+    Assert-Equal (& $heads $b) 'Connection | Demand (kip)' 'the master''s tab is without the cell left out'
+    $left = @($b.TableRows('tblTemplateCells') | Where-Object { $_['Kind'] -eq 'left out' })
+    Assert-Equal "$($left.Count) [$($left[0]['Column'])] $($left[0]['Cell'])" '1 [] B2' 'and Template Cells keeps it, with no column name'
+    $proj = Join-Path $tmp 'proj-left'
+    New-Item -ItemType Directory -Force -Path $proj | Out-Null
+    Set-Std (Join-Path $proj 'rack.std')
+    $o = Invoke-CfCli setup -Out $proj -Master $m2 -Templates $lib
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Equal (& $said $o '*XlsxWriter*') 0 ($o -join "`n")
+    $wb = Join-Path $proj 'CalcFlow.xlsx'
+    $p = [CalcFlow.Xlsx]::Read($wb)
+    Assert-Equal (& $heads $p) 'Connection | Demand (kip)' 'the project''s tab is the master''s'
+    Assert-Equal @($p.TableRows('tblConfigTemplates'))[0]['Left out cells'] 'B2'
+    Assert-Equal (@($p.TableRows('tblTemplateCells') | ForEach-Object { "$($_['Kind'])=$($_['Column'])" }) -join ' | ') (@($b.TableRows('tblTemplateCells') | ForEach-Object { "$($_['Kind'])=$($_['Column'])" }) -join ' | ') 'Template Cells is carried as it is'
+    Assert-Equal $p.Sheet('T001 Tie-Check').Text(5, 0) 'TC-1'
+    Assert-Equal ([CalcFlow.XlsxCheck]::Tables($wb) + [CalcFlow.XlsxCheck]::Validations($wb)).Count 0
+    Copy-Item -LiteralPath $wb -Destination (Join-Path $dir 'CalcFlow from master left out.xlsx') -Force
+}
+
 Test 'with no master, Setup makes the workbook from the templates folder; in the master''s own folder it refuses; a master that is gone is said' {
     $proj = Join-Path $tmp 'proj-d'
     New-Item -ItemType Directory -Force -Path $proj | Out-Null

@@ -1083,8 +1083,12 @@ namespace CalcFlow
                 if (name.Length == 0 || found.Contains(name)) continue;
                 found.Add(name);
                 templates.Add(Strip(was));
-                var cols = oldCells.Where(x => Same(V(x, "Template"), name)).Select(Strip).ToList();
-                cells.AddRange(cols);
+                // (Template Cells also holds the cells left out of the template's inputs, with no column name, for a
+                // refresh to compare: they are carried with the rest and are no column of the tab. 2026-12-09: Setup
+                // made a column of each, and the writer stopped on a table heading that was blank)
+                var kept = oldCells.Where(x => Same(V(x, "Template"), name)).Select(Strip).ToList();
+                cells.AddRange(kept);
+                var cols = kept.Where(x => V(x, "Kind") != LeftKind).ToList();
                 outputs.AddRange(oldOuts.Where(x => Same(V(x, "Template"), name)).Select(Strip));
                 schedules.Add(Schedule(name, V(was, "File"), V(was, "Sheet"), cols, schedules.Count + 1, V(was, "Load table at").Length > 0, CarryOf(oldTabOf(name), V(was, "File"), V(was, "Sheet")), notes,
                     old == null ? null : oldLib.Where(x => Same(V(x, "Template"), name)).Select(x => V(x, "Connection"))));
