@@ -112,7 +112,7 @@ Test 'the columns a job rarely needs sit together behind a +, closed: on 2 Beam 
     # (two groups: the model's columns, and the second and third connection of a beam end, closed while none is used)
     Assert-Equal (Get-Folds $wb '2 Beam ends') 'cols 5h,6h,7h,10h,11h,12h,13h rows'
     Assert-True ((Get-SheetXml $wb '2 Beam ends') -like '*<col min="8"*collapsed="1"*') 'the column after the closed ones carries the +'
-    Assert-Equal (@(0..21 | ForEach-Object { $b.Sheet('Setup Templates').Text(1, $_) }) -join ' | ') 'Template | Short name | Loads | Basis | Sign map | Forces | Makes a model | Model macro | Force unit | Moment unit | Load table at | Load table columns | Max rows | Input cells | Left out cells | Result cells | Notes | ID | File | Sheet | Sha256 | Beam ends tab'
+    Assert-Equal (@(0..21 | ForEach-Object { $b.Sheet('Setup Templates').Text(1, $_) }) -join ' | ') 'Template | Short name | Loads | Load sets | Sign map | Forces | Makes a model | Model macro | Force unit | Moment unit | Load table at | Load table columns | Max rows | Input cells | Left out cells | Result cells | Notes | ID | File | Sheet | Sha256 | Beam ends tab'
     Assert-Equal (Get-Folds $wb 'Setup Templates') 'cols 11h,12h,13h,14h,15h,16h,18h,19h,20h,21h,22h rows'
     Assert-Equal (Get-Folds $wb 'Setup Results') 'cols 8h,9h,10h,11h,12h rows'
     # a folded column is a column like any other: its values are read

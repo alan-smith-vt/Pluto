@@ -109,7 +109,7 @@ for ($r = 2; $r -lt $out.Rows.Count; $r++) {
 }
 $cells.Add(@('2 Beam ends', 'H4', 'WELD-A')); $cells.Add(@('2 Beam ends', 'I4', 'WELD-B')); $cells.Add(@('2 Beam ends', 'H3', 'BP-A')); $cells.Add(@('2 Beam ends', 'N4', 'check the weld access'))
 $trow = @(2..40 | Where-Object { $b.Sheet('Setup Templates').Text($_, 0) -eq $weld })[0] + 1
-$cells.Add(@('Setup Templates', ((Get-Col $b 'Setup Templates' 'Basis' 2) + $trow), 'LRFD'))
+$cells.Add(@('Setup Templates', ((Get-Col $b 'Setup Templates' 'Load sets' 2) + $trow), 'LRFD'))
 $lrow = @(2..40 | Where-Object { $b.Sheet('3 Load cases').Text($_, 0) -eq '3' })[0] + 1
 $cells.Add(@('3 Load cases', "D$lrow", 'N'))
 $st = $b.Sheet('Start')
@@ -171,7 +171,7 @@ Test 'refresh: the new template gets its tab, the model its beams, and everythin
     $t = @($b.TableRows('tblConfigTemplates'))
     $nt = @($t | Where-Object { $_['Template'] -eq 'T008 Beam-Shear-Batch' })[0]
     Assert-Equal "$($nt['Load table at'])|$($nt['Max rows'])|$($nt['Force unit'])" 'A2|10|kip'
-    Assert-Equal @($t | Where-Object { $_['Template'] -eq $weld })[0]['Basis'] 'LRFD' 'a Templates setting'
+    Assert-Equal @($t | Where-Object { $_['Template'] -eq $weld })[0]['Load sets'] 'LRFD' 'a Templates setting'
     Assert-Equal (@($b.TableRows('tblConnectionLib') | ForEach-Object { "$($_['Connection'])=$($_['Template'])" }) -join ' ') "WELD-A=$weld WELD-B=$weld BP-A=$plate"
     Assert-Equal @($b.TableRows('tblConnectionLib'))[0]['Description'] 'beam end weld'
     # the weld tab: its marks, their values, the units and the Source that were typed

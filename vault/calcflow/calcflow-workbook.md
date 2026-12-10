@@ -128,7 +128,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 >
 >   | Comes from the master | Stays the project's |
 >   |---|---|
->   | each template's row on `Setup Templates` (Loads, Basis, Sign map, Forces, the load table, the units, the cells given by hand) | the connections the project has, their templates and their values |
+>   | each template's row on `Setup Templates` (Loads, Load sets, Sign map, Forces, the load table, the units, the cells given by hand) | the connections the project has, their templates and their values |
 >   | the Source and Unit rows of each template's tab | `2 Beam ends`, the values typed per beam end |
 >   | Use, Check, Kind, Expect and Per row on `Setup Results`; the sign maps | `3 Load cases`, the Start settings |
 >   | a template the project does not have | |
@@ -177,7 +177,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > `new -Out <folder> -Anl <file> -Templates <folder>` reads the model and learns the templates (harvest), then writes the workbook once:
 > - **2 Beam ends:** one row per beam of the model: Beam ID, Node I, Node J, Section, Shape, **Connection I, Connection J** (drop-downs of the marks), Frames into I / J (the member that end connects to, guessed first), Comment. **Since 2026-12-09 an end takes up to three connections**: `Connection I (2)`, `Connection J (2)`, `Connection I (3)`, `Connection J (3)` behind a `+` after `Connection J`, each a calc of its own ([[vault/decisions/2026-12-09-calcflow-end-connections|2026-12-09-calcflow-end-connections]]).
 > - **1 Connections:** one row per **mark**: Connection (a name of the engineer's own), Template, Description. A mark is one template plus one row of values; several marks may share a template.
-> - **Setup Templates:** one row per calc tab of a template workbook: File, Sheet, SHA-256, Loads (Envelope / All cases), Basis, Sign map, **Forces** (below); the load table of a template that has one (below); **Input cells** and **Result cells** (below). Which sheets become a tab: "Template sheets as calcs", below.
+> - **Setup Templates:** one row per calc tab of a template workbook: File, Sheet, SHA-256, Loads (Envelope / All cases), **Load sets** (the sets of load cases the template takes, by name; blank = every case in use; it was `Basis`, LRFD or ASD, until 2026-12-10: [[vault/decisions/2026-12-10-calcflow-load-sets|2026-12-10-calcflow-load-sets]]), Sign map, **Forces** (below); the load table of a template that has one (below); **Input cells** and **Result cells** (below). Which sheets become a tab: "Template sheets as calcs", below.
 > - **Template Sheets:** every sheet of every template workbook, with the inputs and results found on it, the tab that holds its inputs, and what to do when it was not picked up. Written by the tool at every refresh; nothing on it is read back.
 > - **A schedule tab per template,** named like it. From the top:
 >   1. **Source:** where each column's value comes from, a drop-down: Typed here; Template's own value; Fx to Mz (the beam end's force); Load case; Load case title; Beam number; Node; Beam section; Framed-into member; Framed-into section. A column whose label is one of the six force names starts as that force, unless its unit says otherwise (`Fy (ksi)` is a yield strength).
@@ -188,7 +188,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **Template Cells:** where each column goes in its template (reference; the tool reads it).
 > - **Setup Results:** harvest's results per template, with Use (Y on the ones read back), Check (the summary column), Kind, Expect. One result starts as Y only when exactly one reads as the governing DCR; otherwise the engineer chooses, and check asks for one.
 > - **Cells kept as text:** the Fx to Mz cells of Setup Sign maps, Input cells and Result cells, and table columns are formatted as text, so `-Fz` or a table that starts with a minus sign is not read as a formula.
-> - **Setup Sign maps** and **3 Load cases** (Use, Basis).
+> - **Setup Sign maps** and **3 Load cases** (Use, and Load sets: the sets a case is in, by name, separated by commas; a template that names sets takes the cases in one of them, and a case that names none is taken by every template).
 
 > [!info]- Inputs from the cells coloured as inputs (2026-11-25)
 > Harvest used to guess every template's inputs from its formulas and labels. That fits a form with a label beside each value. It does not fit a template laid out as a table under merged headings: each cell of the table becomes a column of its own, a neighbouring value is taken for a label, and every constant a formula reads becomes an input. The engineer confirmed on a library of 133 template tabs that reading the coloured cells matches what is filled in.
@@ -474,7 +474,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 new -Out 
 > - **What it does:** the workbook is written again around the model (the last post-process) and the templates folder as they are now, and everything filled in is carried over:
 >   - a template is known again by its file and sheet, and keeps its name, its Setup Templates settings and its schedule tab;
 >   - a schedule column is known by its heading: its Source, its Unit and every mark's value follow it, also when the template's cell moved;
->   - a beam by its number (its connections, Frames into, comment), a load case by its number (Use, Basis), a result by its template, sheet and cell;
+>   - a beam by its number (its connections, Frames into, comment), a load case by its number (Use, Load sets), a result by its template, sheet and cell;
 >   - 1 Connections, Setup Sign maps and the settings as they are; a column of the engineer's own on a tab stays.
 > - **What it says:** each new template, beam and load case; a beam that is no longer in the model (with the connections it had); a schedule column the template no longer has (kept at the end of the tab with its values, to be moved by hand); a template whose file is gone (its tab is kept as it was); a tab that is not one of CalcFlow's (not carried over).
 > - **Nothing is lost:** the workbook as it was is kept beside it, `CalcFlow (before refresh <date>).xlsx`.

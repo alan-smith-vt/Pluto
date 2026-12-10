@@ -99,6 +99,44 @@ Test 'the plan resolves every input of the three types: four calcs ready, no err
     Assert-Equal ((Get-Codes $res 'Warning' | Sort-Object -Unique) -join ',') 'LIBRARY,UNSIGNED_CASES'
 }
 
+# ---- load sets (2026-12-10): any named sets of load cases, where there was one Basis (LRFD or ASD) a case and a
+# template. The library and the register still call the column Basis.
+Test 'load sets: a template takes the load cases in one of its sets; a case can be in several, a template can take several; one that names none takes every case' {
+    # every case in use gives a row (per_combo), so the rows of a calc are the cases its template took
+    $steps = @('BC-WELD,1,WG-I,concurrent_envelope', 'BC-WELD,1,WG-I,per_combo', 'BP-1,1,BP,concurrent_envelope', 'BP-1,1,BP,per_combo', 'BRC-GUSSET,1,WG-RECT,concurrent_envelope', 'BRC-GUSSET,1,WG-RECT,per_combo')
+    # the I-shape weld tab takes two sets, the base plate tool one, the rectangular weld tab names none
+    $lib = New-LibraryVariant 'lib-sets' @{ 'steps.csv' = $steps; 'templates.csv' = @(
+        'single_case,,LRFD,normal,,,the I-shape', 'single_case,,"Gravity, wind",normal,,,the I-shape',
+        'single_case,,LRFD,normal,,,generic base plate', 'single_case,,Omega,normal,,,generic base plate',
+        'single_case,,LRFD,normal,,,the rectangular', 'single_case,,,normal,,,the rectangular') }
+    Assert-Equal ([CalcFlow.Library]::Load($lib).Problems | Where-Object { $_.Severity -eq 'Error' } | Measure-Object).Count 0 'any names are taken for a template''s sets'
+    $sets = { param($a, $b, $c) { param($conns, $ov, $combos) foreach ($k in $combos) { switch ($k['LC']) { '3' { $k['Basis'] = $a } '101' { $k['Basis'] = $b } '102' { $k['Basis'] = $c } } } }.GetNewClosure() }
+    $lcs = { param($p, $calc) (@($p.Demands | Where-Object { $_.Calc -eq $calc -and $_.Step -eq 1 } | ForEach-Object { $_.LC } | Sort-Object -Unique) -join ',') }
+    # a case in one set, a case in two (a semicolon separates as a comma does), names in any case
+    $p = Invoke-Plan $lib (New-Register 'reg-sets' $assign (& $sets 'gravity' 'Wind; Omega' ' OMEGA ') $null)
+    Assert-Equal $p.ErrorCount 0 (($p.Problems | Where-Object { $_.Severity -eq 'Error' } | ForEach-Object { $_.ToString() }) -join '; ')
+    Assert-Equal (& $lcs $p 'J2-M2A') '3,101' 'Gravity or Wind'
+    Assert-Equal (& $lcs $p 'G-BP') '101,102' 'Omega'
+    Assert-Equal (& $lcs $p 'J1-M4A') '3,101,102' 'a template that names no set takes every case in use'
+    Assert-True ((Get-Codes $p 'Warning') -notcontains 'NO_LOAD_SET') 'every case names a set: nothing to say'
+    # a case that names no set is taken by every template, and that is said once
+    $p = Invoke-Plan $lib (New-Register 'reg-sets-blank' $assign (& $sets 'Gravity' 'Omega' '') $null)
+    Assert-Equal (& $lcs $p 'J2-M2A') '3,102'
+    Assert-Equal (& $lcs $p 'G-BP') '101,102'
+    $w = @($p.Problems | Where-Object { $_.Code -eq 'NO_LOAD_SET' })
+    Assert-Equal $w.Count 1
+    Assert-Equal $w[0].Severity 'Warning'
+    Assert-Match $w[0].Message 'some load cases in use name no load set: every template takes those'
+    # a template whose sets no case is in has no case to take
+    $p = Invoke-Plan $lib (New-Register 'reg-sets-none' $assign (& $sets 'Gravity' 'Wind' 'Wind') $null)
+    Assert-Equal (& $lcs $p 'J2-M2A') '3,101,102'
+    Assert-Equal @($p.Problems | Where-Object { $_.Code -eq 'NO_DEMAND' -and $_.Calc -eq 'G-BP' }).Count 1 'the base plate tool takes Omega, and no case is in it'
+    # LRFD and ASD are set names like any other: the example library's templates take LRFD
+    $p = Invoke-Plan (New-LibraryVariant 'lib-lrfd' @{ 'steps.csv' = $steps }) (New-Register 'reg-sets-asd' $assign (& $sets 'LRFD' 'ASD' 'asd, lrfd') $null)
+    Assert-Equal $p.ErrorCount 0
+    Assert-Equal ((& $lcs $p 'J2-M2A'), (& $lcs $p 'G-BP'), (& $lcs $p 'J1-M4A') -join ' | ') '3,102 | 3,102 | 3,102'
+}
+
 Test 'each cell says where its value came from: package, section table, the support slot, a type default, a step override' {
     $cell = { param($calc, $step, $c) @($res.Cells | Where-Object { $_.Calc -eq $calc -and $_.Step -eq $step -and $_.Cell -eq $c })[0] }
     $v = & $cell 'J2-M2A' 1 'B7'; Assert-Equal "$($v.Value)|$($v.Source)" '23.6|section W24X55 d'

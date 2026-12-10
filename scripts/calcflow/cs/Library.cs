@@ -386,7 +386,7 @@ namespace CalcFlow
                 t.ModelMacro = Get(r, "ModelMacro");
                 string mc = Get(r, "MaxCases");
                 if (mc.Length > 0 && !int.TryParse(mc, NumberStyles.Integer, CultureInfo.InvariantCulture, out t.MaxCases)) Problem("Error", "tblTemplates", RowNo(i), t.Id + ": MaxCases is not a whole number");
-                if (t.Basis.Length > 0 && t.Basis != "LRFD" && t.Basis != "ASD") Problem("Error", "tblTemplates", RowNo(i), t.Id + ": Basis must be LRFD or ASD");
+                // (Basis: the load sets the template takes, any names separated by commas; blank = every case in use)
                 if (t.File.Length == 0) Problem("Error", "tblTemplates", RowNo(i), t.Id + ": no File");
                 if (t.Sha256.Length == 0) Problem("Warning", "tblTemplates", RowNo(i), t.Id + ": no Sha256 pinned (harvest fills it; plan pins nothing without it)");
                 Templates[t.Id] = t;

@@ -509,7 +509,7 @@ Test 'a master made from a project''s workbook has everything set up in it and n
     # the project of the test above, with a connection chosen at a beam end and a choice on 3 Load cases
     $from = Join-Path $tmp 'proj-b/CalcFlow.xlsx'
     $b = [CalcFlow.Xlsx]::Read($from)
-    Set-Cells $from @(@('2 Beam ends', 'H3', 'TC-1'), @('2 Beam ends', 'H4', 'TC-1'), @('3 Load cases', ((Get-Col $b '3 Load cases' 'Basis' 2) + '3'), 'LRFD'))
+    Set-Cells $from @(@('2 Beam ends', 'H3', 'TC-1'), @('2 Beam ends', 'H4', 'TC-1'), @('3 Load cases', ((Get-Col $b '3 Load cases' 'Load sets' 2) + '3'), 'LRFD'))
     Assert-Equal ([CalcFlow.ProjectBook]::MarkedEnds($from)) 2
     $was = [CalcFlow.SharedFile]::Sha256($from)
     $central2 = Join-Path $tmp 'central-2'

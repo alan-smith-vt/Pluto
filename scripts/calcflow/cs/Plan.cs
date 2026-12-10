@@ -357,21 +357,23 @@ namespace CalcFlow
 
 
 
-            // the cases a template takes: those in scope, and of its basis when it has one
+            // The cases a template takes: those in scope that are in one of its load sets; every case in scope when
+            // it names none. A case that names no set is taken by every template, and that is said once.
             List<int> CasesFor(LibTemplate tpl)
             {
-                if (tpl.Basis.Length == 0) return _cases;
+                List<string> want = LoadSets.Of(tpl.Basis);
+                if (want.Count == 0) return _cases;
                 var list = new List<int>();
                 foreach (int lc in _cases)
                 {
                     RegCombo c;
-                    string basis = _reg.Combos.TryGetValue(lc, out c) ? c.Basis : "";
-                    if (basis.Length == 0)
+                    List<string> has = LoadSets.Of(_reg.Combos.TryGetValue(lc, out c) ? c.Basis : "");
+                    if (has.Count == 0)
                     {
-                        if (!_basisWarned) { P("Warning", "", "BASIS_NOT_SET", "template " + tpl.Id + " is " + tpl.Basis + " but some cases in scope have no Basis in tblCombos: they are used"); _basisWarned = true; }
+                        if (!_basisWarned) { P("Warning", "", "NO_LOAD_SET", "template " + tpl.Id + " takes the load set" + (want.Count == 1 ? " " : "s ") + LoadSets.Text(want) + ", and some load cases in use name no load set: every template takes those"); _basisWarned = true; }
                         list.Add(lc);
                     }
-                    else if (basis == tpl.Basis) list.Add(lc);
+                    else if (LoadSets.Shares(want, has)) list.Add(lc);
                 }
                 return list;
             }

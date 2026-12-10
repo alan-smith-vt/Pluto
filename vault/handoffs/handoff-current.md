@@ -302,6 +302,12 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   place ([[vault/decisions/2026-12-10-calcflow-refresh-speed|2026-12-10-calcflow-refresh-speed]]). Ten large
   made-up templates, nothing changed: 22 s to 1.6 s. **Not measured on the production machine;** the refresh's log
   has a `time` line for that.
+  **Load sets (2026-12-10):** the `Basis` column (LRFD or ASD) of `Setup Templates` and `3 Load cases` is
+  `Load sets` now, any names. A load case lists the sets it is in, a template the sets it takes, and gets the cases
+  in use that are in one of them; a case that names none goes to every template. A workbook saved with `Basis` is
+  read as it is and renamed at its next refresh
+  ([[vault/decisions/2026-12-10-calcflow-load-sets|2026-12-10-calcflow-load-sets]]). **Not seen in Excel:** the
+  cell's list, which must take several names typed with commas.
   Round 6 is built: dead code out, `New-Master.cmd`, `CalcFlow.ps1` divided into three files (`Console.ps1`,
   `Steps.ps1`), `ProjectBook.Sheets` shorter with a `SheetsOptions`. The user refreshed their real master with
   it the same day: a `#VALUE!` on Start (a `TRANSPOSE` only LibreOffice works out) is fixed, and an input that

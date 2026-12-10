@@ -147,14 +147,17 @@ namespace CalcFlow
         // (Node I and Node J are shown since 2026-12-09: the test users looked for a beam's nodes to tell its ends apart)
         static readonly string[] ModelFolded = { "Shape", "Frames into I", "Frames into J" };
         static readonly string[] LibCols = { "Connection", "Template", "Description" };
-        static readonly string[] TemplateCols = { "Template", "Short name", "Loads", "Basis", "Sign map", "Forces", "Makes a model", "Model macro", "Force unit", "Moment unit",
+        // The load sets of a template (Setup Templates) and of a load case (3 Load cases): a column of each. Until
+        // 2026-12-10 it was headed Basis and took LRFD or ASD; a workbook saved so is read as it is (HeadNow).
+        public const string LoadSetsCol = "Load sets", LoadSetsWas = "Basis";
+        static readonly string[] TemplateCols = { "Template", "Short name", "Loads", LoadSetsCol, "Sign map", "Forces", "Makes a model", "Model macro", "Force unit", "Moment unit",
             "Load table at", "Load table columns", "Max rows", "Input cells", "Left out cells", "Result cells", "Notes", "ID", "File", "Sheet", "Sha256", "Beam ends tab" };
         static readonly string[] TemplateAdvanced = { "Load table at", "Load table columns", "Max rows", "Input cells", "Left out cells", "Result cells" };
         static readonly string[] TemplateWhere = { "ID", "File", "Sheet", "Sha256", "Beam ends tab" };
         static readonly string[] OutputFolded = { "Sheet", "Cell", "Label cell", "Label", "File" };
         static readonly string[] ModelsFolded = { "Save the model as", "Full path to paste", "Folder" };
         // what a refresh keeps of a Templates row, of a 2 Beam ends row and of a 3 Load cases row is everything but these
-        static readonly string[] TemplateKept = { "Loads", "Basis", "Sign map", "Forces", "Makes a model", "Model macro", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit", "Input cells", "Left out cells", "Result cells", "Notes" };
+        static readonly string[] TemplateKept = { "Loads", LoadSetsCol, "Sign map", "Forces", "Makes a model", "Model macro", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit", "Input cells", "Left out cells", "Result cells", "Notes" };
         // what a saved Templates row does not carry to a calc now set up on another of its sheets: these were of that sheet
         static readonly string[] MovedFresh = { "Loads", "Load table at", "Load table columns", "Max rows", "Force unit", "Moment unit" };
         static readonly string[] ModelFixed = { "Beam ID", "Node I", "Node J", "Section", "Shape" };
@@ -185,7 +188,7 @@ namespace CalcFlow
         };
         static readonly string[] CellCols = { "Template", "Column", "Sheet", "Cell", "Label cell", "Label", "Unit", "Kind", "List", "Template value", "File", "Formula" };
         static readonly string[] OutputCols = { "Template", "Use", "Check", "Kind", "Expect", "Per row", "Result", "Sheet", "Cell", "Label cell", "Label", "File" };
-        static readonly string[] CaseCols = { "LC", "Title", "Kind", "Use", "Basis" };
+        static readonly string[] CaseCols = { "LC", "Title", "Kind", "Use", LoadSetsCol };
         static readonly string[] SheetCols = { "File", "Sheet", "Inputs", "Results", "On tab", "Fills found", "Says" };
         // The names the tabs had until 2026-12-08, each with today's. A workbook saved under the old names is read as if
         // it had the new ones (Open), so everything in it is found; the next refresh writes it under the new names.
@@ -399,7 +402,7 @@ namespace CalcFlow
         // ================================================================= the set-up taken from the master again
         // (2026-12-09, the engineer's choice: the set-up, and the connections the project does not have.) While a
         // master is given, a refresh of a project's workbook takes from it:
-        //   - how each template is set up: its row on Setup Templates (Loads, Basis, Sign map, Forces, the load table,
+        //   - how each template is set up: its row on Setup Templates (Loads, Load sets, Sign map, Forces, the load table,
         //     the units, the cells given by hand), the Source and Unit rows of its tab, and what its rows on Setup
         //     Results say (Use, Check, Kind, Expect, Per row); the sign maps; a template the project does not have;
         //   - each connection the master names and the project does not, with its row of values.
@@ -692,7 +695,7 @@ namespace CalcFlow
                             found.Add(name);
                             if (old != null) notes.Add("new template: " + name + " (" + V(h, "File") + ", sheet " + sheet + "): its tab is added");
                         }
-                        var t = Row("Template", name, "ID", tid, "Short name", shortName, "File", V(h, "File"), "Sheet", sheet, "Sha256", V(h, "Sha256"), "Loads", table == null ? "Envelope" : "All cases", "Basis", "", "Sign map", "IDENTITY", "Forces", EndForces);
+                        var t = Row("Template", name, "ID", tid, "Short name", shortName, "File", V(h, "File"), "Sheet", sheet, "Sha256", V(h, "Sha256"), "Loads", table == null ? "Envelope" : "All cases", LoadSetsCol, "", "Sign map", "IDENTITY", "Forces", EndForces);
                         // a macro workbook with a sheet named for STAAD is taken to write a STAAD model from its filled-in copy
                         t["Makes a model"] = Regex.IsMatch(V(h, "File"), @"\.xl[st]m$", RegexOptions.IgnoreCase) && order.Any(x => x.IndexOf("STAAD", StringComparison.OrdinalIgnoreCase) >= 0) ? "Y" : "";
                         if (table != null)
@@ -1095,9 +1098,11 @@ namespace CalcFlow
             WorkbookTables.Numbers(tt, Array.IndexOf(TemplateCols, "Max rows"), "0");
             WorkbookTables.Text(tt, Array.IndexOf(TemplateCols, "Input cells")); WorkbookTables.Text(tt, Array.IndexOf(TemplateCols, "Result cells")); WorkbookTables.Text(tt, Array.IndexOf(TemplateCols, "Left out cells"));
             int tn = 2 + Math.Max(templates.Count, 1);
-            string lcol = Xlsx.ColName(Array.IndexOf(TemplateCols, "Loads")), bcol = Xlsx.ColName(Array.IndexOf(TemplateCols, "Basis"));
+            string lcol = Xlsx.ColName(Array.IndexOf(TemplateCols, "Loads")), bcol = Xlsx.ColName(Array.IndexOf(TemplateCols, LoadSetsCol));
             Validate(tt, lcol + "3:" + lcol + tn, "\"Envelope,All cases," + LargestRow + "," + ExtremeRows + "\"", true);
-            Validate(tt, bcol + "3:" + bcol + tn, "\"LRFD,ASD\"", true);
+            // (the set names in the workbook, to pick one from; a cell takes any names, several with commas)
+            string setList = SetList(templates, oldCases);
+            Validate(tt, bcol + "3:" + bcol + tn, setList, false);
             string mcol = Xlsx.ColName(Array.IndexOf(TemplateCols, "Makes a model"));
             Validate(tt, mcol + "3:" + mcol + tn, "\"Y\"", false);
             string fc = Xlsx.ColName(Array.IndexOf(TemplateCols, "Forces"));
@@ -1243,7 +1248,7 @@ namespace CalcFlow
             Hints.Table(sm, "tblSignMaps", LibrarySchema.FrameColumns);
             sheets.Add(sm);
             var cases = new List<Dictionary<string, string>>();
-            sheets.Add(CasesSheet(pkg, old, oldCases, cases, notes));
+            sheets.Add(CasesSheet(pkg, old, oldCases, cases, notes, setList));
             if (_lists.Count > 0) sheets.Add(ListsSheet());
             // ---- a template's tab: its set-up rows (Source, Unit, Template value) and the columns of its table that the
             // tool fills are folded where the template is set up elsewhere (a project made from a master)
@@ -1385,8 +1390,27 @@ namespace CalcFlow
             return cl;
         }
 
-        // ---- 3 Load cases: the cases of the model, each with the Use and Basis it had. cases: the rows, for the caller.
-        static XOutSheet CasesSheet(AnalysisPackage pkg, XWorkbook old, List<Dictionary<string, string>> oldCases, List<Dictionary<string, string>> cases, List<string> notes)
+        // The names of the load sets in the workbook as a list to pick from: those the templates take, then those the
+        // load cases are in; LRFD and ASD while there is none. (Excel takes 255 characters for such a list.)
+        static string SetList(List<Dictionary<string, string>> templates, List<Dictionary<string, string>> cases)
+        {
+            var names = new List<string>();
+            foreach (var r in templates.Concat(cases))
+                foreach (string n in LoadSets.Of(V(r, LoadSetsCol)))
+                    if (!names.Contains(n, StringComparer.OrdinalIgnoreCase) && n.IndexOf('"') < 0) names.Add(n);
+            if (names.Count == 0) { names.Add("LRFD"); names.Add("ASD"); }
+            var sb = new System.Text.StringBuilder();
+            foreach (string n in names)
+            {
+                if (sb.Length + n.Length + 1 > 250) break;
+                if (sb.Length > 0) sb.Append(',');
+                sb.Append(n);
+            }
+            return "\"" + sb.ToString() + "\"";
+        }
+
+        // ---- 3 Load cases: the cases of the model, each with the Use and Load sets it had. cases: the rows, for the caller.
+        static XOutSheet CasesSheet(AnalysisPackage pkg, XWorkbook old, List<Dictionary<string, string>> oldCases, List<Dictionary<string, string>> cases, List<string> notes, string setList)
         {
             if (pkg != null)
             {
@@ -1395,7 +1419,7 @@ namespace CalcFlow
                 foreach (PkgCase c in pkg.Cases.Values)
                 {
                     var row = Row("LC", I(c.Id), "Title", c.Title, "Kind", c.Kind + (c.Method.Length > 0 ? " " + c.Method : ""),
-                        "Use", c.HasForces && (!combos || c.Kind == "COMBINATION" || c.Kind == "REPEAT") ? "Y" : "N", "Basis", "");
+                        "Use", c.HasForces && (!combos || c.Kind == "COMBINATION" || c.Kind == "REPEAT") ? "Y" : "N", LoadSetsCol, "");
                     Dictionary<string, string> was = oldCases.FirstOrDefault(x => V(x, "LC") == I(c.Id));
                     if (was != null) { foreach (var kv in was) if (kv.Key != "__row" && !CaseFixed.Any(k => Same(k, kv.Key))) row[kv.Key] = (kv.Value ?? "").Trim(); }
                     else if (old != null && old.Sheet(LoadCases) != null) newCases.Add(I(c.Id));
@@ -1405,12 +1429,12 @@ namespace CalcFlow
             }
             else cases.AddRange(oldCases.Select(Strip));
             XOutSheet lc = WorkbookTables.Sheet(LoadCases, "tblConfigCases", CaseCols, cases,
-                "The load cases the calcs take: Use = Y. Basis: LRFD or ASD, so a template of one basis takes only its cases. SRSS and ABS combinations carry no real signs: think before using them where uplift or tension matters.",
-                c => c == "LC" ? ColumnKind.Key : (c == "Use" || c == "Basis") ? ColumnKind.Input : ColumnKind.Reference);
+                "The load cases the calcs take: Use = Y. Load sets: the sets a case is in, by name (LRFD, Seismic); a template that names sets takes only the cases in one of them. SRSS and ABS combinations carry no real signs: think before using them where uplift or tension matters.",
+                c => c == "LC" ? ColumnKind.Key : (c == "Use" || c == LoadSetsCol) ? ColumnKind.Input : ColumnKind.Reference);
             int cn = 2 + Math.Max(cases.Count, 1);
             WorkbookTables.Numbers(lc, 0, "0");
             Validate(lc, "D3:D" + cn, "\"Y,N\"", true);
-            Validate(lc, "E3:E" + cn, "\"LRFD,ASD\"", true);
+            Validate(lc, "E3:E" + cn, setList, false);
             lc.FreezeCols = 2;      // the case and its title
             Hints.Table(lc, "tblConfigCases", CaseCols);
             Needs.LoadCases(lc, Array.IndexOf(CaseCols, "Use"));
@@ -1456,8 +1480,8 @@ namespace CalcFlow
         {
             if (Same(name, ModelConfig)) return "Choose a connection at each beam end that needs a calc (Connection I, Connection J). Blank = no calc there. More than one at an end: the columns behind the +.";
             if (Same(name, ConnectionLib)) return "One row per connection: a name of your own, and the template it uses. Then give it a row on that template's tab.";
-            if (Same(name, LoadCases)) return "The load cases of the model. Use = Y for the ones that count.";
-            if (Same(name, TemplatesTab)) return "One row per calc template, set up once: how it takes its loads, its units, whether it makes a STAAD model.";
+            if (Same(name, LoadCases)) return "The load cases of the model. Use = Y for the ones that count. Load sets: the sets a case is in, for templates that take only some.";
+            if (Same(name, TemplatesTab)) return "One row per calc template, set up once: how it takes its loads, which load sets, its units, whether it makes a STAAD model.";
             if (Same(name, OutputsTab)) return "What is read back from each template. Use = Y on the results to report.";
             if (Same(name, SignMaps)) return "How a template's force directions follow from the beam end's. IDENTITY leaves them as they are.";
             if (Same(name, ModelsTab)) return "The STAAD models written from these calcs: one per connection whose template makes a model.";
@@ -2641,7 +2665,7 @@ namespace CalcFlow
                 List<string> perEnd = TypedFields(tabFields != null ? string.Join(", ", tabFields) : V(t, "Load table columns"));
                 if (perEnd.Count > 0) typedOf[name] = new KeyValuePair<string, List<string>>(V(t, "Beam ends tab"), perEnd);
                 bool makesModel = V(t, "Makes a model").StartsWith("Y", StringComparison.OrdinalIgnoreCase);
-                var trow = Row("Template", name, "File", V(t, "File"), "Sha256", V(t, "Sha256"), "Shape", "single_case", "Basis", V(t, "Basis"), "Model", makesModel ? "Y" : "", "ModelMacro", makesModel ? V(t, "Model macro") : "");
+                var trow = Row("Template", name, "File", V(t, "File"), "Sha256", V(t, "Sha256"), "Shape", "single_case", "Basis", LoadSets.Text(LoadSets.Of(V(t, LoadSetsCol))), "Model", makesModel ? "Y" : "", "ModelMacro", makesModel ? V(t, "Model macro") : "");
                 rows["tblTemplates"].Add(trow);
                 res.Templates++;
                 if (V(t, "Load table at").Length > 0)
@@ -2899,8 +2923,9 @@ namespace CalcFlow
             Directory.CreateDirectory(text);
             foreach (TableDef t in LibrarySchema.Tables) Library.WriteCsv(Path.Combine(text, t.File), t, rows[t.Name]);
             var combos = cases.Where(c => V(c, "LC").Length > 0)
-                .Select(c => Row("LC", V(c, "LC"), "Title", V(c, "Title"), "Kind", V(c, "Kind"), "Use", V(c, "Use").StartsWith("Y", StringComparison.OrdinalIgnoreCase) ? "Y" : "N", "Basis", V(c, "Basis"))).ToList();
+                .Select(c => Row("LC", V(c, "LC"), "Title", V(c, "Title"), "Kind", V(c, "Kind"), "Use", V(c, "Use").StartsWith("Y", StringComparison.OrdinalIgnoreCase) ? "Y" : "N", "Basis", LoadSets.Text(LoadSets.Of(V(c, LoadSetsCol))))).ToList();
             if (!combos.Any(c => c["Use"] == "Y")) res.Error(LoadCases, "no load case has Use = Y");
+            LoadSetProblems(templates, rows["tblTemplates"], combos.Where(c => c["Use"] == "Y").ToList(), res);
             var settings = new List<Dictionary<string, string>>
             {
                 Row("Setting", "DcrLimit", "Value", string.IsNullOrEmpty(dcrLimit) ? "1.0" : dcrLimit),
@@ -3048,7 +3073,50 @@ namespace CalcFlow
             if (!any) res.Error(onTab ? name : TemplatesTab, onTab ? "no column of the template's table is filled by the tool: choose what fills them in the Source row (Beam number, Fx ...)" : "template " + name + ": its load table has no column the tool fills");
         }
 
+        // The load sets, held against one another (2026-12-10). A set name typed two ways would leave a case out of a
+        // calc without a word, so:
+        //   - a template in use whose sets no case in use is in: an error when every case names a set (it would get
+        //     no case), a warning when some name none (it gets those, as every template does);
+        //   - a case all of whose sets no template takes, while templates do take sets: a warning (the templates that
+        //     name sets leave it out).
+        // templates: every row of Setup Templates; inUse: the templates that are calculated, as the library has them;
+        // used: the load cases with Use = Y, as the register has them.
+        static void LoadSetProblems(List<Dictionary<string, string>> templates, List<Dictionary<string, string>> inUse, List<Dictionary<string, string>> used, ExpandResult res)
+        {
+            if (used.Count == 0) return;
+            int blank = used.Count(c => LoadSets.Of(c["Basis"]).Count == 0);
+            foreach (var t in inUse)
+            {
+                List<string> want = LoadSets.Of(V(t, "Basis"));
+                if (want.Count == 0 || used.Any(c => LoadSets.Shares(want, LoadSets.Of(c["Basis"])))) continue;
+                string sets = "'" + string.Join("', '", want.ToArray()) + "'";
+                if (blank == 0) res.Error(LoadCases, "template " + V(t, "Template") + ": no load case in use is in its load set" + (want.Count == 1 ? " " : "s ") + sets);
+                else res.Warn(LoadCases, "template " + V(t, "Template") + ": no load case in use is in its load set" + (want.Count == 1 ? " " : "s ") + sets + "; it gets only the " + I(blank) + " load case(s) that name no set");
+            }
+            var taken = new List<string>();
+            foreach (var t in templates) foreach (string n in LoadSets.Of(V(t, LoadSetsCol))) if (!taken.Contains(n, StringComparer.OrdinalIgnoreCase)) taken.Add(n);
+            if (taken.Count == 0) return;
+            var stray = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);     // the sets of such a case -> the cases
+            foreach (var c in used)
+            {
+                List<string> has = LoadSets.Of(c["Basis"]);
+                if (has.Count == 0 || LoadSets.Shares(taken, has)) continue;
+                string key = LoadSets.Text(has);
+                if (!stray.ContainsKey(key)) stray[key] = new List<string>();
+                stray[key].Add(c["LC"]);
+            }
+            foreach (var kv in stray)
+                res.Warn(LoadCases, "load case" + (kv.Value.Count == 1 ? " " : "s ") + string.Join(", ", kv.Value.Take(20).ToArray()) + (kv.Value.Count > 20 ? " ..." : "") + (kv.Value.Count == 1 ? " is" : " are") + " in the load set '" + kv.Key
+                    + "', which no template takes (the templates take " + LoadSets.Text(taken) + "); the templates that name sets leave " + (kv.Value.Count == 1 ? "it" : "them") + " out");
+        }
+
         // ---- small helpers
+
+        // a heading as it is called now: one of before reads as today's (Basis became Load sets on 2026-12-10)
+        static string HeadNow(string tab, string head)
+        {
+            return (tab == TemplatesTab || tab == LoadCases) && string.Equals(head, LoadSetsWas, StringComparison.OrdinalIgnoreCase) ? LoadSetsCol : head;
+        }
 
         // a tab's rows by its cells: the header is its second row, the rows run until 50 blank ones. Read this way, a
         // row typed or pasted below the table counts even where Excel did not grow the table over it.
@@ -3058,7 +3126,7 @@ namespace CalcFlow
             XSheet s = wb.Sheet(tab);
             if (s == null) { res.Error(tab, "the " + tab + " tab is missing from the workbook"); return list; }
             var head = new List<string>();
-            for (int c = 0; s.Text(1, c).Trim().Length > 0; c++) head.Add(s.Text(1, c).Trim());
+            for (int c = 0; s.Text(1, c).Trim().Length > 0; c++) head.Add(HeadNow(tab, s.Text(1, c).Trim()));
             int blank = 0;
             for (int r = 2; r < s.Rows.Count && blank < 50; r++)
             {
