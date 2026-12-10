@@ -129,7 +129,9 @@ Test 'nested folders: a file name used twice takes its folder path as its id; an
 }
 
 Test 'a layout longer than a sheet holds is split into parts; a layout left from an earlier harvest is removed' {
-    $h = [CalcFlow.Harvest]::Run([string[]]@($mini), $dir)
+    # (the cells are listed when the layouts are asked for, as the harvest step asks)
+    try { [CalcFlow.Harvest]::Layouts = $true; $h = [CalcFlow.Harvest]::Run([string[]]@($mini), $dir) }
+    finally { [CalcFlow.Harvest]::Layouts = $false }
     $out = Join-Path $dir 'split/harvest.xlsx'
     $keep = [CalcFlow.Harvest]::LayoutRowsPerSheet
     try {
@@ -188,7 +190,8 @@ Copy-Item -LiteralPath $weld, $plate, $mini -Destination $klib
 $kfiles = [string[]]@(Get-ChildItem -LiteralPath $klib -Filter '*.xlsx' | Sort-Object Name | ForEach-Object { $_.FullName })
 
 Test 'what is kept of a harvest is every field it has: a field added to the class without being kept fails here' {
-    $fields = @([CalcFlow.HarvestResult].GetFields([Reflection.BindingFlags]'Public,Instance') | ForEach-Object { $_.Name } | Where-Object { $_ -ne 'Opened' -and $_ -ne 'FromKept' } | Sort-Object)
+    # (but for Layout, the row for every cell: a reading that holds it is not kept, and a refresh never asks for it)
+    $fields = @([CalcFlow.HarvestResult].GetFields([Reflection.BindingFlags]'Public,Instance') | ForEach-Object { $_.Name } | Where-Object { $_ -ne 'Opened' -and $_ -ne 'FromKept' -and $_ -ne 'Layout' } | Sort-Object)
     Assert-Equal ($fields -join ',') (@([CalcFlow.Harvest]::KeptFields | Sort-Object) -join ',')
     $lt = @([CalcFlow.LoadTable].GetFields([Reflection.BindingFlags]'Public,Instance') | ForEach-Object { $_.Name } | Sort-Object) -join ','
     Assert-Equal $lt 'At,Columns,Fields,ForceUnit,MaxRows,MomentUnit,Sheet,Template' 'a load table as it is kept'
@@ -217,6 +220,71 @@ Test 'a workbook that has not changed is not opened again, and what is taken fro
         $third = [CalcFlow.Harvest]::Run([string[]]@(Get-ChildItem -LiteralPath $moved -Filter '*.xlsx' | Sort-Object Name | ForEach-Object { $_.FullName }), $moved)
         Assert-Equal "$($third.Opened)/$($third.FromKept)" '0/3'
         Assert-True ((Get-HarvestText $third) -ceq $a) 'the same from a copy of the folder'
+    }
+    finally { [CalcFlow.Harvest]::KeepDir = $keepWas }
+}
+
+# ---- a refresh holds no row per cell (2026-12-10): a library of large templates was millions of them, most of a
+# refresh's time and memory whether a workbook had changed or not
+Test 'a reading lists no cell unless the layouts are asked for; one that lists them is not kept, and takes none that was' {
+    $keep2 = Join-Path $dir 'kept-no-cells'
+    try {
+        [CalcFlow.Harvest]::KeepDir = $keep2
+        $h = [CalcFlow.Harvest]::Run($kfiles, $klib)
+        Assert-Equal "$($h.Opened)/$($h.FromKept)" '3/0'
+        Assert-Equal $h.Layout.Count 0 'no row per cell'
+        Assert-Equal ($h.SheetsWithCells('mini') -join '|') 'Calc' 'the sheets that hold anything are known without them'
+        Assert-True ($h.SheetsWithCells('Weld-Group-Design-Tool').Count -ge 2) 'of every workbook'
+        $bins = @(Get-ChildItem -LiteralPath $keep2 -Filter '*.bin' | ForEach-Object { '{0} {1}' -f $_.Name, $_.Length } | Sort-Object) -join ';'
+        Assert-Equal @(Get-ChildItem -LiteralPath $keep2 -Filter '*.bin').Count 3
+        try {
+            [CalcFlow.Harvest]::Layouts = $true
+            $l = [CalcFlow.Harvest]::Run($kfiles, $klib)
+        }
+        finally { [CalcFlow.Harvest]::Layouts = $false }
+        Assert-Equal "$($l.Opened)/$($l.FromKept)" '3/0' 'asked for the cells, every workbook is opened'
+        Assert-True ($l.Layout.Count -gt 500) "the cells are listed: $($l.Layout.Count)"
+        Assert-Equal (@($l.Layout | Where-Object { $_['Template'] -eq 'mini' } | ForEach-Object { $_['Sheet'] } | Select-Object -Unique) -join '|') ($h.SheetsWithCells('mini') -join '|')
+        Assert-Equal (@(Get-ChildItem -LiteralPath $keep2 -Filter '*.bin' | ForEach-Object { '{0} {1}' -f $_.Name, $_.Length } | Sort-Object) -join ';') $bins 'and nothing of it is kept'
+        # but for the cells, the two readings are one
+        Assert-True ((Get-HarvestText $l) -ceq (Get-HarvestText $h)) 'the rest of a reading is the same either way'
+        $again = [CalcFlow.Harvest]::Run($kfiles, $klib)
+        Assert-Equal "$($again.Opened)/$($again.FromKept)" '0/3'
+        Assert-Equal $again.Layout.Count 0
+    }
+    finally { [CalcFlow.Harvest]::KeepDir = $keepWas }
+}
+
+Test 'the load table a sheet''s headings give is found as the sheet is read, and comes back from a kept reading' {
+    $lt = Join-Path $dir 'loads'
+    New-Item -ItemType Directory -Force -Path $lt | Out-Null
+    $rows = '<sheetData>' +
+        '<row r="1">' + (T 'A1' 'Bracket check') + '</row>' +
+        '<row r="3">' + (T 'A3' 'Beam') + (T 'B3' 'LC') + (T 'C3' 'Fx (kip)') + (T 'D3' 'Fy (kip)') + (T 'E3' 'Mz (kip-ft)') + (T 'F3' 'Ratio') + '</row>' +
+        '<row r="4"><c r="A4"><v>1</v></c><c r="B4"><v>101</v></c><c r="C4"><v>2.5</v></c><c r="D4"><v>1</v></c><c r="E4"><v>4</v></c><c r="F4"><f>C4/10</f><v>0.25</v></c></row>' +
+        '<row r="5"><c r="A5"><v>2</v></c><c r="B5"><v>101</v></c><c r="C5"><v>3</v></c><c r="D5"><v>1</v></c><c r="E5"><v>4</v></c><c r="F5"><f>C5/10</f><v>0.3</v></c></row>' +
+        '<row r="7">' + (T 'A7' 'Fx') + (T 'B7' 'Fy') + (T 'C7' 'Fz') + '</row>' +
+        '<row r="8"><c r="A8"><f>C4*2</f><v>5</v></c><c r="B8"><f>D4*2</f><v>2</v></c><c r="C8"><f>E4*2</f><v>8</v></c></row>' +
+        '</sheetData>'
+    New-MiniXlsx (Join-Path $lt 'bracket.xlsx') $rows ''
+    $files = [string[]]@((Join-Path $lt 'bracket.xlsx'))
+    $keep3 = Join-Path $dir 'kept-loads'
+    try {
+        [CalcFlow.Harvest]::KeepDir = $keep3
+        $h = [CalcFlow.Harvest]::Run($files, $lt)
+        Assert-Equal "$($h.Opened)/$($h.FromKept)" '1/0'
+        Assert-Equal $h.Coloured.Count 0 'read the old way: it has no coloured inputs'
+        Assert-Equal $h.Found.Count 1
+        $t = [CalcFlow.LoadTable]::Find($h, 'bracket', 'Calc')
+        Assert-True ($null -ne $t) 'the table of forces is found'
+        # the first row of three forces over typed cells: the one on row 7 stands over formulas and is the template's own
+        Assert-Equal "$($t.Template)|$($t.Sheet)|$($t.At)|$($t.Fields -join ',')|$($t.ForceUnit)|$($t.MomentUnit)|$($t.MaxRows)" 'bracket|Calc|A4|Beam,LC,Fx,Fy,Mz|kip|kip-ft|2'
+        Assert-Equal (@($t.Columns | ForEach-Object { "$($_.Heading)=$($_.Example)@$($_.LabelCell)" }) -join ';') 'Beam=1@A3;LC=101@B3;Fx (kip)=2.5@C3;Fy (kip)=1@D3;Mz (kip-ft)=4@E3'
+        Assert-True ($null -eq [CalcFlow.LoadTable]::Find($h, 'bracket', 'Other')) 'a sheet with none has none'
+        $k = [CalcFlow.Harvest]::Run($files, $lt)
+        Assert-Equal "$($k.Opened)/$($k.FromKept)" '0/1'
+        Assert-True ((Get-HarvestText $k) -ceq (Get-HarvestText $h)) 'the kept reading holds the table as it was found'
+        Assert-Equal ([CalcFlow.LoadTable]::Find($k, 'bracket', 'Calc').At) 'A4'
     }
     finally { [CalcFlow.Harvest]::KeepDir = $keepWas }
 }

@@ -24,6 +24,8 @@ namespace CalcFlow
         public readonly List<Dictionary<string, string>> Templates = new List<Dictionary<string, string>>();
         public readonly List<Dictionary<string, string>> Inputs = new List<Dictionary<string, string>>();
         public readonly List<Dictionary<string, string>> Outputs = new List<Dictionary<string, string>>();
+        // every cell of every sheet, a row each: only when it is asked for (Harvest.Layouts), for the harvest step's
+        // layout workbooks. A refresh never holds it: a library of large templates is millions of rows.
         public readonly List<Dictionary<string, string>> Layout = new List<Dictionary<string, string>>();
         public readonly List<string> Problems = new List<string>();
         public readonly List<string[]> Skipped = new List<string[]>();     // file, why (an .xls / .xlsb harvest cannot read)
@@ -31,11 +33,14 @@ namespace CalcFlow
         // such a template that the tool writes a row at a time
         public readonly HashSet<string> Coloured = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public readonly List<LoadTable> Tables = new List<LoadTable>();
+        // the load table found on a sheet of a template that is read the old way (no coloured inputs): the first row
+        // with three or more force headings side by side (LoadTable.On); a sheet with none has no entry
+        public readonly List<LoadTable> Found = new List<LoadTable>();
         // the fill colours found on each sheet: template, sheet, fill (six hex digits), cells with a typed value,
         // cells with a formula, Y where the fill is taken as the inputs'
         public readonly List<string[]> Fills = new List<string[]>();
         // every sheet of every template workbook, in the workbook's order: template, sheet, the sheets its formulas
-        // read however far (joined by "|"). Sheets that read one another are parts of one calc.
+        // read however far (joined by "|"), the number of its cells. Sheets that read one another are parts of one calc.
         public readonly List<string[]> Sheets = new List<string[]>();
 
         // how many workbooks this harvest opened, and how many it took as they were last read (Harvest.Kept)
@@ -47,7 +52,13 @@ namespace CalcFlow
             Templates.AddRange(one.Templates); Inputs.AddRange(one.Inputs); Outputs.AddRange(one.Outputs); Layout.AddRange(one.Layout);
             Problems.AddRange(one.Problems); Skipped.AddRange(one.Skipped);
             foreach (string c in one.Coloured) Coloured.Add(c);
-            Tables.AddRange(one.Tables); Fills.AddRange(one.Fills); Sheets.AddRange(one.Sheets);
+            Tables.AddRange(one.Tables); Found.AddRange(one.Found); Fills.AddRange(one.Fills); Sheets.AddRange(one.Sheets);
+        }
+
+        // the sheets of a template that hold anything, in the workbook's order
+        public List<string> SheetsWithCells(string template)
+        {
+            return Sheets.Where(x => x[0] == template && x.Length > 3 && x[3] != "0").Select(x => x[1]).ToList();
         }
 
         public List<string> SheetsOf(string template)
@@ -62,7 +73,7 @@ namespace CalcFlow
         }
     }
 
-    public static class Harvest
+    public static partial class Harvest
     {
         public static readonly string[] LayoutColumns = { "Template", "Sheet", "Cell", "Role", "Value", "Formula", "Name", "Label", "Locked", "Validation", "Read" };
 
@@ -82,6 +93,12 @@ namespace CalcFlow
         // such cells takes its inputs from them and nothing is guessed from its formulas; one that has none is read
         // the old way.
         public static List<string> InputFills = new List<string>();
+
+        // true: every cell of every sheet is listed as well (HarvestResult.Layout), for the harvest step's layout
+        // workbooks. Such a reading is not kept, and none that was kept is taken for it. Until 2026-12-10 every
+        // reading held these rows: 1.7 million for ten large workbooks, 2 GB of memory, and most of a refresh's time
+        // whether a workbook had changed or not.
+        public static bool Layouts = false;
 
         public static HarvestResult Run(IEnumerable<string> paths, string templatesDir)
         {
@@ -129,12 +146,13 @@ namespace CalcFlow
         public static string KeepDir = "";          // "" = nothing is kept
         public static string KeepVersion = "";      // changes with the reader (CalcFlow.ps1 gives the key of the compiled engine)
         // the fields of HarvestResult that are kept, in the order written (the tests hold this against the class)
-        public static readonly string[] KeptFields = { "Templates", "Inputs", "Outputs", "Layout", "Problems", "Skipped", "Coloured", "Tables", "Fills", "Sheets" };
-        const string KeptMark = "CalcFlow harvest 2";
+        // (Layout is not one of them: a reading that holds it is not kept)
+        public static readonly string[] KeptFields = { "Templates", "Inputs", "Outputs", "Problems", "Skipped", "Coloured", "Tables", "Found", "Fills", "Sheets" };
+        const string KeptMark = "CalcFlow harvest 3";
 
         static string KeyOf(string path, string id, string rel)
         {
-            if (string.IsNullOrEmpty(KeepDir)) return null;
+            if (string.IsNullOrEmpty(KeepDir) || Layouts) return null;
             try
             {
                 string what = SharedFile.Sha256(path) + "|" + id + "|" + rel.Replace('\\', '/') + "|" + string.Join(",", InputFills.Select(x => x.ToUpperInvariant()).OrderBy(x => x, StringComparer.Ordinal).ToArray()) + "|" + KeepVersion + "|" + KeptMark;
@@ -158,28 +176,13 @@ namespace CalcFlow
                 {
                     if (r.ReadString() != KeptMark || r.ReadString() != string.Join(",", KeptFields)) return null;
                     var one = new HarvestResult();
-                    ReadRows(r, one.Templates); ReadRows(r, one.Inputs); ReadRows(r, one.Outputs); ReadRows(r, one.Layout);
+                    ReadRows(r, one.Templates); ReadRows(r, one.Inputs); ReadRows(r, one.Outputs);
                     int n = r.ReadInt32();
                     for (int i = 0; i < n; i++) one.Problems.Add(r.ReadString());
                     ReadArrays(r, one.Skipped);
                     n = r.ReadInt32();
                     for (int i = 0; i < n; i++) one.Coloured.Add(r.ReadString());
-                    n = r.ReadInt32();
-                    for (int i = 0; i < n; i++)
-                    {
-                        var t = new LoadTable();
-                        t.Template = r.ReadString(); t.Sheet = r.ReadString(); t.At = r.ReadString(); t.ForceUnit = r.ReadString(); t.MomentUnit = r.ReadString(); t.MaxRows = r.ReadInt32();
-                        int f = r.ReadInt32();
-                        for (int k = 0; k < f; k++) t.Fields.Add(r.ReadString());
-                        int c = r.ReadInt32();
-                        for (int k = 0; k < c; k++)
-                        {
-                            var lc = new LoadColumn();
-                            lc.Offset = r.ReadInt32(); lc.Field = r.ReadString(); lc.Heading = r.ReadString(); lc.Unit = r.ReadString(); lc.Example = r.ReadString(); lc.LabelCell = r.ReadString(); lc.List = r.ReadString();
-                            t.Columns.Add(lc);
-                        }
-                        one.Tables.Add(t);
-                    }
+                    ReadTables(r, one.Tables); ReadTables(r, one.Found);
                     ReadArrays(r, one.Fills); ReadArrays(r, one.Sheets);
                     if (r.ReadString() != "end" || gz.ReadByte() != -1) return null;
                     kept = one;
@@ -210,21 +213,13 @@ namespace CalcFlow
                 using (var w = new BinaryWriter(gz, Encoding.UTF8))
                 {
                     w.Write(KeptMark); w.Write(string.Join(",", KeptFields));
-                    WriteRows(w, one.Templates); WriteRows(w, one.Inputs); WriteRows(w, one.Outputs); WriteRows(w, one.Layout);
+                    WriteRows(w, one.Templates); WriteRows(w, one.Inputs); WriteRows(w, one.Outputs);
                     w.Write(one.Problems.Count);
                     foreach (string x in one.Problems) w.Write(x ?? "");
                     WriteArrays(w, one.Skipped);
                     w.Write(one.Coloured.Count);
                     foreach (string x in one.Coloured) w.Write(x ?? "");
-                    w.Write(one.Tables.Count);
-                    foreach (LoadTable t in one.Tables)
-                    {
-                        w.Write(t.Template ?? ""); w.Write(t.Sheet ?? ""); w.Write(t.At ?? ""); w.Write(t.ForceUnit ?? ""); w.Write(t.MomentUnit ?? ""); w.Write(t.MaxRows);
-                        w.Write(t.Fields.Count);
-                        foreach (string x in t.Fields) w.Write(x ?? "");
-                        w.Write(t.Columns.Count);
-                        foreach (LoadColumn lc in t.Columns) { w.Write(lc.Offset); w.Write(lc.Field ?? ""); w.Write(lc.Heading ?? ""); w.Write(lc.Unit ?? ""); w.Write(lc.Example ?? ""); w.Write(lc.LabelCell ?? ""); w.Write(lc.List ?? ""); }
-                    }
+                    WriteTables(w, one.Tables); WriteTables(w, one.Found);
                     WriteArrays(w, one.Fills); WriteArrays(w, one.Sheets);
                     w.Write("end");
                 }
@@ -234,6 +229,39 @@ namespace CalcFlow
             }
             catch (IOException) { }                     // (nothing is kept: the next refresh reads the workbook again)
             catch (UnauthorizedAccessException) { }
+        }
+
+        static void WriteTables(BinaryWriter w, List<LoadTable> tables)
+        {
+            w.Write(tables.Count);
+            foreach (LoadTable t in tables)
+            {
+                w.Write(t.Template ?? ""); w.Write(t.Sheet ?? ""); w.Write(t.At ?? ""); w.Write(t.ForceUnit ?? ""); w.Write(t.MomentUnit ?? ""); w.Write(t.MaxRows);
+                w.Write(t.Fields.Count);
+                foreach (string x in t.Fields) w.Write(x ?? "");
+                w.Write(t.Columns.Count);
+                foreach (LoadColumn lc in t.Columns) { w.Write(lc.Offset); w.Write(lc.Field ?? ""); w.Write(lc.Heading ?? ""); w.Write(lc.Unit ?? ""); w.Write(lc.Example ?? ""); w.Write(lc.LabelCell ?? ""); w.Write(lc.List ?? ""); }
+            }
+        }
+
+        static void ReadTables(BinaryReader r, List<LoadTable> tables)
+        {
+            int n = r.ReadInt32();
+            for (int i = 0; i < n; i++)
+            {
+                var t = new LoadTable();
+                t.Template = r.ReadString(); t.Sheet = r.ReadString(); t.At = r.ReadString(); t.ForceUnit = r.ReadString(); t.MomentUnit = r.ReadString(); t.MaxRows = r.ReadInt32();
+                int f = r.ReadInt32();
+                for (int k = 0; k < f; k++) t.Fields.Add(r.ReadString());
+                int c = r.ReadInt32();
+                for (int k = 0; k < c; k++)
+                {
+                    var lc = new LoadColumn();
+                    lc.Offset = r.ReadInt32(); lc.Field = r.ReadString(); lc.Heading = r.ReadString(); lc.Unit = r.ReadString(); lc.Example = r.ReadString(); lc.LabelCell = r.ReadString(); lc.List = r.ReadString();
+                    t.Columns.Add(lc);
+                }
+                tables.Add(t);
+            }
         }
 
         static void WriteRows(BinaryWriter w, List<Dictionary<string, string>> rows)
@@ -393,6 +421,13 @@ namespace CalcFlow
                         res.Inputs.Add(d);
                         nIn++;
                     }
+                // a sheet read the old way: its load table, found from its headings
+                if (!coloured)
+                {
+                    LoadTable found = LoadTable.On(s);
+                    if (found != null) { found.Template = id; res.Found.Add(found); }
+                }
+                if (!Layouts) continue;
                 foreach (TCell c in s.Cells.Values.OrderBy(x => x.Row).ThenBy(x => x.Col))
                 {
                     string role;
@@ -418,11 +453,12 @@ namespace CalcFlow
             // Sheet names are held without the spaces a tab's name may end or start with: a cell of the engineer's
             // workbook would not keep them, and a name that differs by a space is taken for another sheet (a load table
             // on such a sheet used to be lost). A sheet is found again by either name (TemplateBook.Sheet).
-            foreach (TSheet s in b.Sheets) res.Sheets.Add(new[] { id, s.Name.Trim(), string.Join("|", b.SheetsRead(s.Name).Select(x => x.Trim()).ToArray()) });
+            foreach (TSheet s in b.Sheets) res.Sheets.Add(new[] { id, s.Name.Trim(), string.Join("|", b.SheetsRead(s.Name).Select(x => x.Trim()).ToArray()), s.Cells.Count.ToString(CultureInfo.InvariantCulture) });
             foreach (var list in new[] { res.Inputs, res.Outputs, res.Layout })
                 for (int k = list.Count - 1; k >= 0 && list[k]["Template"] == id; k--)
                     if (list[k]["Sheet"] != list[k]["Sheet"].Trim()) list[k]["Sheet"] = list[k]["Sheet"].Trim();
             foreach (LoadTable lt in res.Tables.Where(x => x.Template == id)) lt.Sheet = lt.Sheet.Trim();
+            foreach (LoadTable lt in res.Found.Where(x => x.Template == id)) lt.Sheet = lt.Sheet.Trim();
             var tr = Row(LibrarySchema.TemplateColumns);
             tr["Template"] = id; tr["File"] = file; tr["Sha256"] = b.Sha256;
             tr["Shape"] = b.Tables.Count > 0 ? "case_table" : "single_case";
@@ -451,7 +487,7 @@ namespace CalcFlow
                     {
                         // what the heading reads as, in the words of a load table; anything else is typed per beam end
                         string named1 = c.Heading.Length > 0 ? c.Heading : c.Cells;
-                        string f = ProjectBook.TableField(c.FilledBy, named1);
+                        string f = SourceWords.TableField(c.FilledBy, named1);
                         if (f == null || f == "-" || f.Length == 0) f = LoadTable.Typed(named1);
                         var lc = new LoadColumn();
                         lc.Offset = t.Fields.Count; lc.Field = f; lc.Heading = c.Heading; lc.Unit = c.Unit; lc.Example = c.Example; lc.LabelCell = c.LabelCell;
@@ -728,91 +764,5 @@ namespace CalcFlow
             }
             return null;
         }
-
-        // a sheet of a layout workbook holds at most this many cells (Excel holds 1,048,576 rows; the rest are split off)
-        public static int LayoutRowsPerSheet = 1000000;
-
-        // harvest.xlsx: the drafts as tables with the calc library's columns (paste them into the library, or start a
-        // library from them) and an index of the layouts; every template's layout in harvest-layout\<Template>.xlsx beside
-        // it, one sheet per template sheet (split when longer than a sheet holds). Returns the files written.
-        public static string[] WriteWorkbook(HarvestResult r, string path)
-        {
-            var written = new List<string>();
-            string layoutDir = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)), "harvest-layout");
-            var index = new List<Dictionary<string, string>>();
-            foreach (var t in r.Templates)
-            {
-                string id = t["Template"];
-                var rows = r.Layout.Where(x => x["Template"] == id).ToList();
-                var sheets = new List<XOutSheet>();
-                var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                int k = 0;
-                foreach (var g in rows.GroupBy(x => x["Sheet"]))
-                {
-                    var all = g.ToList();
-                    for (int part = 0; part * LayoutRowsPerSheet < all.Count || (part == 0 && all.Count == 0); part++)
-                    {
-                        var chunk = all.Skip(part * LayoutRowsPerSheet).Take(LayoutRowsPerSheet).ToList();
-                        string suffix = part == 0 ? "" : " (" + (part + 1).ToString(CultureInfo.InvariantCulture) + ")";
-                        string name = SheetName(g.Key, suffix, names);
-                        k++;
-                        XOutSheet s = WorkbookTables.Sheet(name, "tblLayout" + k.ToString(CultureInfo.InvariantCulture), LayoutColumns, chunk,
-                            "template " + id + ", sheet " + g.Key + (part > 0 ? " (part " + (part + 1) + ")" : "") + ": every cell as harvest read it",
-                            c => Palette.KindOf("tblLayout", c));
-                        Library.Highlights(s, "tblLayout", LayoutColumns, chunk.Count);
-                        sheets.Add(s);
-                    }
-                }
-                string file = Path.Combine(layoutDir, SafeFile(id) + ".xlsx");
-                var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                d["Template"] = id; d["File"] = "harvest-layout/" + SafeFile(id) + ".xlsx";
-                d["Sheets"] = string.Join(", ", rows.Select(x => x["Sheet"]).Distinct().ToArray());
-                d["Cells"] = rows.Count.ToString(CultureInfo.InvariantCulture);
-                d["Inputs"] = r.Inputs.Count(x => x["Template"] == id).ToString(CultureInfo.InvariantCulture);
-                d["Outputs"] = r.Outputs.Count(x => x["Template"] == id).ToString(CultureInfo.InvariantCulture);
-                index.Add(d);
-                if (sheets.Count == 0) continue;
-                Directory.CreateDirectory(layoutDir);
-                XlsxWriter.Write(file, sheets, null);
-                written.Add(file);
-            }
-            var book = new List<XOutSheet>();
-            book.Add(WorkbookTables.Sheet("Templates", "tblHarvestTemplates", LibrarySchema.TemplateColumns, r.Templates, "templates found"));
-            XOutSheet ins = WorkbookTables.Sheet("Inputs", "tblHarvestInputs", LibrarySchema.InputColumns, r.Inputs, "fill in Binding for every input the calc needs; delete the rest");
-            book.Add(ins);
-            XOutSheet outs = WorkbookTables.Sheet("Outputs", "tblHarvestOutputs", LibrarySchema.OutputColumns, r.Outputs, "keep the DCRs and checks to read back; set Check and, for solver checks, Kind health and Expect");
-            Library.Highlights(outs, "tblOutputs", LibrarySchema.OutputColumns, r.Outputs.Count);
-            book.Add(outs);
-            book.Add(WorkbookTables.Sheet("Layouts", "tblHarvestLayouts", new[] { "Template", "File", "Sheets", "Cells", "Inputs", "Outputs" }, index,
-                "each template's cells, one workbook per template beside this one (harvest-layout)"));
-            if (r.Skipped.Count > 0)
-            {
-                var sk = r.Skipped.Select(x => { var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); d["File"] = x[0]; d["Why"] = x[1]; return d; }).ToList();
-                book.Add(WorkbookTables.Sheet("Skipped", "tblHarvestSkipped", new[] { "File", "Why" }, sk, "files harvest could not read", c => c == "File" ? ColumnKind.Key : ColumnKind.Reference));
-            }
-            XlsxWriter.Write(path, book, null);
-            // a layout left from an earlier harvest of a template no longer there would read as current: it goes
-            if (Directory.Exists(layoutDir))
-                foreach (string old in Directory.GetFiles(layoutDir, "*.xlsx"))
-                    if (!written.Contains(old, StringComparer.OrdinalIgnoreCase)) File.Delete(old);
-            written.Insert(0, Path.GetFullPath(path));
-            return written.ToArray();
-        }
-
-        // a sheet name Excel takes (31 characters, none of : \ / ? * [ ]), unique in the workbook
-        static string SheetName(string name, string suffix, HashSet<string> used)
-        {
-            string b = Regex.Replace(name ?? "", @"[:\\/?*\[\]]", "_").Trim();
-            if (b.Length == 0) b = "Sheet";
-            string n = (b.Length + suffix.Length > 31 ? b.Substring(0, 31 - suffix.Length) : b) + suffix;
-            for (int i = 2; !used.Add(n); i++)
-            {
-                string x = " " + i.ToString(CultureInfo.InvariantCulture);
-                n = (b.Length + suffix.Length + x.Length > 31 ? b.Substring(0, 31 - suffix.Length - x.Length) : b) + suffix + x;
-            }
-            return n;
-        }
-
-        static string SafeFile(string id) { return Regex.Replace(id, @"[^A-Za-z0-9_\-]+", "-"); }
     }
 }

@@ -296,6 +296,12 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   `<LocalApplicationData>\CalcFlow\templates`, so a refresh opens only the ones that changed; Run calcs runs in
   the process that checked; one Excel for 200 workbooks (**never run with Excel**). Left: Run all still starts a
   process a step.
+  **A refresh holds no row per cell (2026-12-10):** the user's master of 40 templates took 7 minutes at every
+  refresh. A reading no longer lists every cell (only the harvest step asks for that), and it is kept under the
+  reader's own nine sources, which compile on their own, so an update of the tool elsewhere leaves the readings in
+  place ([[vault/decisions/2026-12-10-calcflow-refresh-speed|2026-12-10-calcflow-refresh-speed]]). Ten large
+  made-up templates, nothing changed: 22 s to 1.6 s. **Not measured on the production machine;** the refresh's log
+  has a `time` line for that.
   Round 6 is built: dead code out, `New-Master.cmd`, `CalcFlow.ps1` divided into three files (`Console.ps1`,
   `Steps.ps1`), `ProjectBook.Sheets` shorter with a `SheetsOptions`. The user refreshed their real master with
   it the same day: a `#VALUE!` on Start (a `TRANSPOSE` only LibreOffice works out) is fixed, and an input that
@@ -365,4 +371,4 @@ CAESAR's restraints, re-seeding that keeps SAP-side additions, and writing a see
   what the second Setup on the user's model shows; what the first try of `Write models` shows. On hold at the user's word: a way to link a related calc
   sheet by hand. Not planned: section dimensions looked up from the shape.
 
-Last sessions: [[vault/handoffs/handoff-2026-12-09|handoff-2026-12-09]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-08|handoff-2026-12-08]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-07|handoff-2026-12-07]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-03|handoff-2026-12-03]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-03b|handoff-2026-12-03b]] (`pipestress`), [[vault/handoffs/handoff-2026-12-02|handoff-2026-12-02]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-01|handoff-2026-12-01]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-30|handoff-2026-11-30]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-25|handoff-2026-11-25]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-24b|handoff-2026-11-24b]] (STAAD results in the viewer), [[vault/handoffs/handoff-2026-11-24|handoff-2026-11-24]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-23|handoff-2026-11-23]] (`pipestress`).
+Last sessions: [[vault/handoffs/handoff-2026-12-10|handoff-2026-12-10]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-09|handoff-2026-12-09]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-08|handoff-2026-12-08]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-07|handoff-2026-12-07]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-03|handoff-2026-12-03]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-03b|handoff-2026-12-03b]] (`pipestress`), [[vault/handoffs/handoff-2026-12-02|handoff-2026-12-02]] (`CalcFlow`), [[vault/handoffs/handoff-2026-12-01|handoff-2026-12-01]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-30|handoff-2026-11-30]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-25|handoff-2026-11-25]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-24b|handoff-2026-11-24b]] (STAAD results in the viewer), [[vault/handoffs/handoff-2026-11-24|handoff-2026-11-24]] (`CalcFlow`), [[vault/handoffs/handoff-2026-11-23|handoff-2026-11-23]] (`pipestress`).

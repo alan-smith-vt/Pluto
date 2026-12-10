@@ -96,8 +96,26 @@ function Import-CalcFlowEngine {
 
 # What is read of each template workbook is kept beside the compiled engine (2026-12-09), in ...\CalcFlow\templates:
 # a refresh then opens only the workbooks that changed. Each is kept under the workbook's own SHA-256 and the version
-# of these sources, so a workbook that changes, or a reader that changes, is read again. Turned off with the engine's
+# of the reader, so a workbook that changes, or a reader that changes, is read again. Turned off with the engine's
 # own switch (CALCFLOW_NO_CACHE = 1). Files not used for 60 days are cleared away.
+#
+# The version of the reader is the sources the reader is made of, and no other (2026-12-10). Until then it was every
+# source of the engine, so each update of the tool read every template again, whatever the update had changed. The
+# names below are the reader: these files compile on their own (Compiled.Tests.ps1 holds that), so nothing outside
+# them can change what a reading holds. A source the reader comes to need is added here, or that test fails.
+function Get-CfReaderNames {
+    return @('Harvest.cs', 'LibrarySchema.cs', 'LoadTable.cs', 'Progress.cs', 'Template.cs', 'TemplateMap.cs', 'Units.cs', 'Xlsx.cs', 'XlsxCheck.cs')
+}
+
+# the reader's sources among these files; all of them when one of the names is not there (the list is then out of
+# step with the folder, and every source counts as it did before)
+function Get-CfReaderFiles([string[]]$Files) {
+    $names = Get-CfReaderNames
+    $found = @($Files | Where-Object { $names -contains [IO.Path]::GetFileName($_) })
+    if ($found.Count -ne $names.Count) { return $Files }
+    return $found
+}
+
 function Set-CfTemplatesKept([string[]]$Files) {
     try {
         $engine = Get-CfEngineCache
@@ -105,7 +123,7 @@ function Set-CfTemplatesKept([string[]]$Files) {
         # (beside the engine's folder, whichever that is; made when the first reading is kept)
         $dir = Join-Path (Split-Path -Parent $engine.TrimEnd('\', '/')) 'templates'
         [CalcFlow.Harvest]::KeepDir = $dir
-        [CalcFlow.Harvest]::KeepVersion = Get-CfSourcesKey $Files
+        [CalcFlow.Harvest]::KeepVersion = Get-CfSourcesKey (Get-CfReaderFiles $Files)
         if (-not (Test-Path -LiteralPath $dir -PathType Container)) { return }
         # (once a day at most: a file in the folder says when it was last looked through)
         $mark = Join-Path $dir 'cleared.txt'

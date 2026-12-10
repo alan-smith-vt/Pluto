@@ -56,6 +56,65 @@ Test 'the name follows the sources: the same files give the same name, a changed
     Assert-True ((Get-CfSourcesKey @($one)) -ne $k1) 'a file fewer'
 }
 
+# ---- what is kept of a template reading follows the reader's own sources (2026-12-10): an update of the tool that
+# does not touch the reader leaves every reading in place
+$csDir = Join-Path $script:CalcFlow 'cs'
+$allCs = @(Get-ChildItem -LiteralPath $csDir -Filter '*.cs' | Sort-Object Name | ForEach-Object { $_.FullName })
+
+Test 'the reader''s sources compile on their own: nothing outside them can change what a reading holds' {
+    . $import
+    $names = @(Get-CfReaderNames)
+    $reader = @(Get-CfReaderFiles $allCs)
+    Assert-Equal $reader.Count $names.Count 'every source of the list is in the folder'
+    Assert-True ($reader.Count -lt $allCs.Count) 'and the reader is a part of the engine, not all of it'
+    $out = Join-Path $dir 'reader-alone.dll'
+    $list = (@($reader | ForEach-Object { "'" + $_.Replace("'", "''") + "'" }) -join ', ')
+    $refs = ''
+    if ($PSVersionTable.PSEdition -ne 'Core') { $refs = " -ReferencedAssemblies 'System.IO.Compression', 'System.IO.Compression.FileSystem', 'System.Xml', 'System.Xml.Linq', 'System.Core'" }
+    # (a PowerShell of its own: the engine's types are loaded in this one)
+    $exe = (Get-Process -Id $PID).Path
+    $said = @(& $exe -NoProfile -Command "try { Add-Type -Path @($list)$refs -OutputAssembly '$out' -OutputType Library -ErrorAction Stop; 'compiled' } catch { 'FAILED: ' + `$_.Exception.Message }") -join "`n"
+    Assert-Equal $said 'compiled' 'a source of the reader needs something outside the list: add that source to Get-CfReaderNames (Import-CalcFlow.ps1)'
+    Assert-True ((Get-Item -LiteralPath $out).Length -gt 50000) 'the reader as an assembly of its own'
+}
+
+Test 'a reading is kept under the reader''s sources: a change elsewhere in the engine keeps it, a change in the reader does not' {
+    . $import
+    $copy = Join-Path $dir 'cs-copy'
+    New-Item -ItemType Directory -Force -Path $copy | Out-Null
+    Copy-Item -Path (Join-Path $csDir '*.cs') -Destination $copy
+    $files = @(Get-ChildItem -LiteralPath $copy -Filter '*.cs' | Sort-Object Name | ForEach-Object { $_.FullName })
+    $key = Get-CfSourcesKey (Get-CfReaderFiles $files)
+    Assert-True ($key -ne (Get-CfSourcesKey $files)) 'not the name of the whole engine'
+    # the workbook's code changes, as most updates of the tool do
+    foreach ($other in 'ProjectBook.cs', 'Workbook.cs', 'Run.cs', 'Plan.cs', 'HarvestBook.cs') { Add-Content -LiteralPath (Join-Path $copy $other) -Value '// changed' }
+    Assert-Equal (Get-CfSourcesKey (Get-CfReaderFiles $files)) $key 'the readings stay'
+    # the reader changes
+    foreach ($one in Get-CfReaderNames) {
+        $f = Join-Path $copy $one
+        $was = [IO.File]::ReadAllBytes($f)
+        Add-Content -LiteralPath $f -Value '// changed'
+        Assert-True ((Get-CfSourcesKey (Get-CfReaderFiles $files)) -ne $key) "$one is a source of the reader"
+        [IO.File]::WriteAllBytes($f, $was)
+        Assert-Equal (Get-CfSourcesKey (Get-CfReaderFiles $files)) $key
+    }
+    # a source of the list that is not in the folder: every source counts again
+    Remove-Item -LiteralPath (Join-Path $copy 'XlsxCheck.cs')
+    $fewer = @(Get-ChildItem -LiteralPath $copy -Filter '*.cs' | Sort-Object Name | ForEach-Object { $_.FullName })
+    Assert-Equal @(Get-CfReaderFiles $fewer).Count $fewer.Count
+}
+
+Test 'a start gives the template reader the version made from its own sources' {
+    . $import
+    $exe = (Get-Process -Id $PID).Path
+    $was = [Environment]::GetEnvironmentVariable('CALCFLOW_CACHE'); $off = [Environment]::GetEnvironmentVariable('CALCFLOW_NO_CACHE')
+    [Environment]::SetEnvironmentVariable('CALCFLOW_CACHE', $cache); [Environment]::SetEnvironmentVariable('CALCFLOW_NO_CACHE', $null)
+    try { $said = @(& $exe -NoProfile -Command ". '$import'; Import-CalcFlowEngine; [CalcFlow.Harvest]::KeepVersion; [CalcFlow.Harvest]::KeepDir") }
+    finally { [Environment]::SetEnvironmentVariable('CALCFLOW_CACHE', $was); [Environment]::SetEnvironmentVariable('CALCFLOW_NO_CACHE', $off) }
+    Assert-Equal "$($said[0])" (Get-CfSourcesKey (Get-CfReaderFiles $allCs))
+    Assert-Equal "$($said[1])" (Join-Path (Split-Path -Parent $cache) 'templates') 'kept beside the engine''s folder'
+}
+
 Test 'a folder that cannot be used leaves the engine as it always was' {
     $file = Join-Path $dir 'not-a-folder'
     [IO.File]::WriteAllText($file, 'x')
