@@ -54,125 +54,6 @@ namespace CalcFlow
         public bool ManualModels = true;
     }
 
-    public sealed class LoadColumn
-    {
-        public int Offset;
-        public string Field = "", Heading = "", Unit = "", Example = "", LabelCell = "";
-        public string List = "";        // the choices of its cells' drop-down in the template, a line each ("" none)
-    }
-
-    public sealed class LoadTable
-    {
-        public string Template = "", Sheet = "", At = "", ForceUnit = "", MomentUnit = "";
-        public readonly List<string> Fields = new List<string>();
-        public readonly List<LoadColumn> Columns = new List<LoadColumn>();      // the columns that have a heading, for the template's tab
-        public int MaxRows;
-
-        // a column of a load table that is typed per beam end, as "Load table columns" writes it: [Stiffened?]
-        public static string Typed(string heading) { return "[" + Regex.Replace(heading ?? "", @"[\[\],]+", " ").Trim() + "]"; }
-        public static bool IsTyped(string field) { return field != null && field.Length > 2 && field[0] == '[' && field[field.Length - 1] == ']'; }
-        // a column typed once per mark, the same on every row of the mark's table: {Grade}
-        public static string MarkTyped(string heading) { return "{" + Regex.Replace(heading ?? "", @"[\[\]{},]+", " ").Trim() + "}"; }
-        public static bool IsMarkTyped(string field) { return field != null && field.Length > 2 && field[0] == '{' && field[field.Length - 1] == '}'; }
-
-        // the field a heading names ("" when none): Fx (kip) -> Fx, MEMBER -> Beam, Joint -> Node, Load Case -> LC
-        public static string FieldOf(string heading, out string unit)
-        {
-            unit = "";
-            string h = heading ?? "";
-            Match m = Regex.Match(h, @"[\(\[]\s*([^\)\]]+?)\s*[\)\]]");
-            if (m.Success) { unit = m.Groups[1].Value; h = h.Substring(0, m.Index); }
-            h = Regex.Replace(h, @"[\s._#:]+", " ").Trim().ToUpperInvariant();
-            switch (h)
-            {
-                case "FX": return "Fx"; case "FY": return "Fy"; case "FZ": return "Fz";
-                case "MX": return "Mx"; case "MY": return "My"; case "MZ": return "Mz";
-                case "BEAM": case "BEAM NO": case "BEAM ID": case "MEMBER": case "MEMBER NO": case "MEMB": case "LINE": return "Beam";
-                case "NODE": case "JOINT": case "JT": return "Node";
-                case "LC": case "LOAD": case "LOAD CASE": case "CASE": case "COMB": case "LOAD COMB": case "COMBINATION": return "LC";
-                case "SECTION": case "SIZE": case "PROFILE": return "Section";
-                default: return "";
-            }
-        }
-
-        // the load table of a template sheet: an Excel table harvest listed, else the first row with three or more force
-        // headings side by side; null when there is none
-        public static LoadTable Find(HarvestResult h, string template, string sheet)
-        {
-            // a template read from its coloured cells has the tables found there, and no other
-            if (h.Coloured.Contains(template)) return h.Tables.FirstOrDefault(x => x.Template == template && x.Sheet == sheet);
-            var cells = h.Layout.Where(x => Val(x, "Template") == template && Val(x, "Sheet") == sheet).ToList();
-            var at = new Dictionary<long, string>();            // (row, col) -> the cell's text
-            var rowsUsed = new HashSet<int>();
-            var calculated = new HashSet<long>();               // the cells that hold a formula
-            foreach (var c in cells)
-            {
-                int col, row;
-                if (!Xlsx.ParseRef(Val(c, "Cell"), out col, out row) || row < 0) continue;
-                rowsUsed.Add(row);
-                string v = Val(c, "Value");
-                if (Val(c, "Formula").Length > 0) calculated.Add(((long)row << 20) | (uint)col);
-                else if (v.Length > 0) at[((long)row << 20) | (uint)col] = v;
-            }
-            foreach (int row in rowsUsed.OrderBy(x => x))
-            {
-                var heads = at.Where(kv => (int)(kv.Key >> 20) == row).ToDictionary(kv => (int)(kv.Key & 0xFFFFF), kv => kv.Value);
-                string u;
-                // a run of named headings in adjacent columns that holds three or more forces (Fx | value | Fy | value is
-                // a column of inputs with their labels, not a table) over cells that are typed, not calculated (forces
-                // the template works out per bolt or per weld segment are its own table)
-                int first = -1, last = -1;
-                foreach (int c0 in heads.Keys.OrderBy(x => x))
-                {
-                    if (FieldOf(heads[c0], out u).Length == 0 || (heads.ContainsKey(c0 - 1) && FieldOf(heads[c0 - 1], out u).Length > 0)) continue;
-                    int c1 = c0, forces = 0;
-                    while (heads.ContainsKey(c1) && FieldOf(heads[c1], out u).Length > 0)
-                    {
-                        string f0 = FieldOf(heads[c1], out u);
-                        if (f0.Length == 2 && (f0[0] == 'F' || f0[0] == 'M'))
-                        {
-                            if (calculated.Contains(((long)(row + 1) << 20) | (uint)c1)) { forces = -1000; }
-                            forces++;
-                        }
-                        c1++;
-                    }
-                    if (forces >= 3) { first = c0; last = c1 - 1; break; }
-                }
-                if (first < 0) continue;
-                var t = new LoadTable();
-                t.Sheet = sheet; t.At = Xlsx.Ref(row + 1, first);
-                for (int c = first; c <= last; c++)
-                {
-                    string f = heads.ContainsKey(c) ? FieldOf(heads[c], out u) : "";
-                    u = ""; if (heads.ContainsKey(c)) FieldOf(heads[c], out u);
-                    t.Fields.Add(f.Length == 0 ? "-" : f);
-                    if (heads.ContainsKey(c))
-                    {
-                        var lc = new LoadColumn();
-                        string below;
-                        lc.Offset = c - first; lc.Field = f.Length == 0 ? "-" : f; lc.Heading = Regex.Replace(heads[c], @"\s+", " ").Trim(); lc.Unit = u; lc.LabelCell = Xlsx.Ref(row, c);
-                        lc.Example = at.TryGetValue(((long)(row + 1) << 20) | (uint)c, out below) ? below : "";
-                        t.Columns.Add(lc);
-                    }
-                    Unit parsed;
-                    if (f.Length == 2 && u.Length > 0 && Units.TryParse(u, out parsed))
-                    {
-                        if (f[0] == 'F' && t.ForceUnit.Length == 0) t.ForceUnit = u;
-                        if (f[0] == 'M' && t.MomentUnit.Length == 0) t.MomentUnit = u;
-                    }
-                }
-                // its rows: the consecutive rows below the heading that hold anything (sample data, or formulas beside)
-                int n = 0;
-                while (rowsUsed.Contains(row + 1 + n)) n++;
-                t.MaxRows = n;
-                return t;
-            }
-            return null;
-        }
-
-        static string Val(Dictionary<string, string> r, string k) { string v; return r.TryGetValue(k, out v) ? (v ?? "").Trim() : ""; }
-    }
-
     public static class ProjectBook
     {
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -180,7 +61,7 @@ namespace CalcFlow
             OutputsTab = "Setup Results", SignMaps = "Setup Sign maps", LoadCases = "3 Load cases", SheetsTab = "Template Sheets", ModelsTab = "Models", ListsTab = "Lists", HelpTab = "Help";
         public const int SourceRow = 1, UnitRow = 2, ValueRow = 3, HeaderRow = 4, FirstMarkRow = 5;     // of a schedule tab, 0-based
 
-        public const string Typed = "Typed here", Own = "Template's own value";
+        public const string Typed = SourceWords.Typed, Own = SourceWords.Own;
         // A note of a refresh that starts with this says something the engineer typed is not in the workbook it wrote:
         // the refresh lists those apart, and Run all stops on them (2026-12-09)
         public const string NotCarried = "NOT CARRIED: ";
@@ -190,26 +71,21 @@ namespace CalcFlow
         public static string ModeOutput(string sheet, string cell) { return ModePrefix + (sheet ?? "").Trim() + "!" + (cell ?? "").Trim(); }
         // a column of a table the tool writes (a template's load table), on the template's tab: its Kind on Template
         // Cells, and what its Source can be -> the field "Load table columns" calls it
-        public const string LoadKind = "load column", PerEnd = "Typed per beam end";
+        public const string LoadKind = "load column", PerEnd = SourceWords.PerEnd;
         // a row of Template Cells that is no column: a cell the engineer left out, kept with the label beside it so
         // that a refresh can tell when the template's rows have moved under it
         public const string LeftKind = "left out";
         // before an entry of Input cells or Left out cells: the template's layout changed under it and the tool could
         // not tell where its cell went. The entry is not used until the engineer has looked and taken the mark away.
         public const string ParkMark = "?";
-        public static readonly string[][] TableSources =
-        {
-            new[] { PerEnd, "" }, new[] { Typed, "" }, new[] { Own, "-" },
-            new[] { "Beam number", "Beam" }, new[] { "Node", "Node" }, new[] { "Load case", "LC" }, new[] { "Load case title", "LC title" },
-            new[] { "Fx", "Fx" }, new[] { "Fy", "Fy" }, new[] { "Fz", "Fz" }, new[] { "Mx", "Mx" }, new[] { "My", "My" }, new[] { "Mz", "Mz" },
-            new[] { "Beam section", "Section" }, new[] { "Connection id", "Connection" }, new[] { ConnectionName, "Mark" }
-        };
+        // (the choices themselves are with the reader, which names a table's columns by them: SourceWords)
+        public static readonly string[][] TableSources = SourceWords.TableSources;
         // the connection's name written into a column of a template's table. Until 2026-12-09 the choice read
         // "Connection mark" (the word is "connection" throughout now); a workbook saved with it is read as before.
-        public const string ConnectionName = "Connection name", ConnectionNameWas = "Connection mark";
+        public const string ConnectionName = SourceWords.ConnectionName, ConnectionNameWas = SourceWords.ConnectionNameWas;
 
         // a Source as it reads now (a choice whose wording changed)
-        public static string SourceNow(string source) { return Same((source ?? "").Trim(), ConnectionNameWas) ? ConnectionName : source ?? ""; }
+        public static string SourceNow(string source) { return SourceWords.Now(source); }
 
         // a load table field as a Source choice (Beam -> Beam number, [Stiffened?] -> Typed per beam end, - -> the template's own)
         public static string TableSource(string field)
@@ -221,14 +97,7 @@ namespace CalcFlow
         }
 
         // the field a Source choice stands for in a table column headed heading (null: not a choice)
-        public static string TableField(string source, string heading)
-        {
-            source = SourceNow(source);
-            if (Same(source, PerEnd)) return LoadTable.Typed(heading);
-            if (Same(source, Typed)) return LoadTable.MarkTyped(heading);
-            string[] k = TableSources.FirstOrDefault(x => Same(x[0], source));
-            return k == null ? null : k[1];
-        }
+        public static string TableField(string source, string heading) { return SourceWords.TableField(source, heading); }
         public static int MinInputs = 5;     // inputs a sheet needs to get a schedule tab of its own
         // A library of up to this many calc sheets gets a tab for each when the workbook is made. A larger one gets a
         // template's tab when a mark on 1 Connections uses the template (a workbook of 130 tabs helps no one).
@@ -729,7 +598,8 @@ namespace CalcFlow
                     var all = ins.GroupBy(x => V(x, "Sheet")).ToList();
                     // a sheet with a load table (a header row of beam / node / case / force names over rows to fill)
                     var tables = new List<LoadTable>();
-                    foreach (string sh in harvest.Layout.Where(x => V(x, "Template") == hid).Select(x => V(x, "Sheet")).Distinct())
+                    List<string> withCells = harvest.SheetsWithCells(hid);
+                    foreach (string sh in withCells)
                     {
                         LoadTable lt = LoadTable.Find(harvest, hid, sh);
                         if (lt != null) tables.Add(lt);
@@ -772,7 +642,7 @@ namespace CalcFlow
                     foreach (var was in oldTemplates.Where(x => Same(V(x, "File"), V(h, "File")) && V(x, "Template").Length > 0))
                     {
                         string ws = V(was, "Sheet"), wname = V(was, "Template");
-                        if (plans.Any(p => Same(p.Key, ws)) || !harvest.Layout.Any(x => V(x, "Template") == hid && Same(V(x, "Sheet"), ws))) continue;
+                        if (plans.Any(p => Same(p.Key, ws)) || !withCells.Any(x => Same(x, ws))) continue;
                         string host = parts.Where(kv => kv.Value.Any(o => Same(o, ws))).Select(kv => kv.Key).FirstOrDefault();
                         if (host != null && !movedTo.ContainsKey(host) && !oldTemplates.Any(x => Same(V(x, "File"), V(h, "File")) && Same(V(x, "Sheet"), host) && V(x, "Template").Length > 0))
                         {
@@ -787,7 +657,7 @@ namespace CalcFlow
                             notes.Add("template " + wname + " (" + V(h, "File") + ", sheet " + ws + ") is taken off " + TemplatesTab + ": that sheet is filled in as a part of the calc of sheet " + host);
                             continue;
                         }
-                        plans.Add(new KeyValuePair<string, LoadTable>(harvest.Layout.First(x => V(x, "Template") == hid && Same(V(x, "Sheet"), ws))["Sheet"], null));
+                        plans.Add(new KeyValuePair<string, LoadTable>(withCells.First(x => Same(x, ws)), null));
                     }
                     // A workbook on which nothing was found (its inputs have another colour, and no formula reads a
                     // typed cell) still gets its row and its tab: the tab says that no input was found and what to do.
@@ -1075,7 +945,7 @@ namespace CalcFlow
                     }
 
                     // every sheet of the workbook, and what became of it: the Template Sheets tab
-                    foreach (string sh in (order.Count > 0 ? order : harvest.Layout.Where(x => V(x, "Template") == hid).Select(x => V(x, "Sheet")).Distinct().ToList()))
+                    foreach (string sh in (order.Count > 0 ? order : withCells))
                     {
                         int nIn = harvest.Inputs.Count(x => V(x, "Template") == hid && Same(V(x, "Sheet"), sh)), nOut = harvest.Outputs.Count(x => V(x, "Template") == hid && Same(V(x, "Sheet"), sh));
                         LoadTable its = tables.FirstOrDefault(x => Same(x.Sheet, sh));
@@ -2614,20 +2484,7 @@ namespace CalcFlow
 
         // a column whose label or name is one of the six force names takes that force, unless its unit says it is
         // something else (Fy (ksi) is a yield strength); the rest are typed
-        public static string GuessSource(string label, string cell, string unit)
-        {
-            Unit u = null;
-            bool known = !string.IsNullOrEmpty(unit) && Units.TryParse(unit, out u);
-            foreach (string t in new[] { (label ?? "").Trim(), (cell ?? "").Trim() })
-            {
-                Match m = Regex.Match(t, @"^([FM][xyz])(?:[_\s(,].*)?$", RegexOptions.IgnoreCase);
-                if (!m.Success) continue;
-                bool force = char.ToUpperInvariant(m.Groups[1].Value[0]) == 'F';
-                if (known && u.Dim != (force ? Dimension.Force : Dimension.Moment)) return Typed;
-                return (force ? "F" : "M") + m.Groups[1].Value.Substring(1).ToLowerInvariant();
-            }
-            return Typed;
-        }
+        public static string GuessSource(string label, string cell, string unit) { return SourceWords.Guess(label, cell, unit); }
 
         // ---- a Source read out of a column's label, for the engineer to confirm (2026-12-09, from the test users: an
         // input named "Axial force" in kip was left as typed, and its calc ran on the template's own value).

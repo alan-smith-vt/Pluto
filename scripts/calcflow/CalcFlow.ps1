@@ -946,6 +946,8 @@ switch ($Verb) {
         }
         $tdir = Get-CfTemplatesDir $wb
         $h = $null
+        # how long the two halves of a refresh take, for the log (2026-12-10: a slow refresh is then read off it)
+        $tookRead = 0.0; $tookBook = 0.0
         if ($tdir) {
             if (-not (Test-Path -LiteralPath $tdir -PathType Container)) { Stop-CfArgs "The templates folder is not there: $tdir (Start tab, `"Templates folder`")." }
             $tfiles = Get-CfTemplateFiles @($tdir)
@@ -956,7 +958,9 @@ switch ($Verb) {
                     if ($set.ContainsKey([CalcFlow.EngineerWorkbook]::FillSetting)) { $fills = @($set[[CalcFlow.EngineerWorkbook]::FillSetting]) }
                 }
                 Set-CfInputFills $fills
+                $clock = [Diagnostics.Stopwatch]::StartNew()
                 $h = [CalcFlow.Harvest]::Run([string[]]$tfiles, $tdir)
+                $tookRead = $clock.Elapsed.TotalSeconds
                 foreach ($k in $h.Skipped) { Write-Host ("[skip ] {0}: {1}" -f $k[0], $k[1]) -ForegroundColor Yellow }
                 foreach ($p in $h.Problems) { Write-Host "[error] $p" -ForegroundColor Red }
                 Write-Host ("learned  {0} template workbook(s): {1} inputs, {2} results" -f $h.Templates.Count, $h.Inputs.Count, $h.Outputs.Count)
@@ -970,6 +974,7 @@ switch ($Verb) {
         else { Write-Host 'No model has been read yet (Run all reads it): 2 Beam ends and 3 Load cases stay as they are.' -ForegroundColor Yellow }
         # -Master: the set-up is taken from the master again (how each template is set up, and the connections this
         # project does not have); what the project has of its own stays
+        $clock = [Diagnostics.Stopwatch]::StartNew()
         if ($Master) {
             $masterPath = [IO.Path]::GetFullPath((Get-CfFull $Master))
             if (-not (Test-Path -LiteralPath $masterPath -PathType Leaf)) { Stop-CfArgs "No such master workbook: $masterPath (Start tab, `"Master workbook`")." }
@@ -978,6 +983,7 @@ switch ($Verb) {
             catch { $m = $_.Exception.Message; if ($_.Exception.InnerException) { $m = $_.Exception.InnerException.Message }; Stop-CfArgs $m }
         }
         else { $res = [CalcFlow.EngineerWorkbook]::Refresh($wb, (Join-Path $PSScriptRoot 'CalcFlow.ps1'), $pkg, $h, $tdir) }
+        $tookBook = $clock.Elapsed.TotalSeconds
         $said = @($res.Said); $lost = @($res.Lost)
         foreach ($n in $said) { Write-Host "[note ] $n" -ForegroundColor Yellow }
         foreach ($n in $lost) { Write-Host "[lost ] $n" -ForegroundColor Red }
@@ -997,6 +1003,9 @@ switch ($Verb) {
             Write-Host ("written  {0}: {1} thing(s) you had typed are NOT in it: the line(s) marked [lost ] above say which{2}." -f $res.Workbook, $lost.Count, $counted) -ForegroundColor Red
             Write-Host ("         They are in the workbook as it was: {0}, in {1}." -f [IO.Path]::GetFileName($res.Backup), (Split-Path -Parent $res.Backup)) -ForegroundColor Red
         }
+        $readOf = ''
+        if ($h) { $readOf = ' ({0} opened and read, {1} as they were last read)' -f $h.Opened, $h.FromKept }
+        Write-Host ("time     the templates {0} s{1}, the workbook {2} s" -f $tookRead.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture), $readOf, $tookBook.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture))
         # the layout: what the refresh says of its work, each note a line under its step
         $subs = @($unread) + @($said)
         $shown = @($subs | Select-Object -First 8)
@@ -1265,6 +1274,8 @@ switch ($Verb) {
         if ($files.Count -eq 0) { Stop-CfArgs 'No .xlsx templates found.' }
         $outPath = if ($Out) { Get-CfFull $Out } else { Get-CfFull 'harvest.xlsx' }
         Assert-CfOutsideRepo $outPath
+        # (this step lists every cell of every template, in harvest-layout: the reading is asked for them)
+        [CalcFlow.Harvest]::Layouts = $true
         $r = [CalcFlow.Harvest]::Run([string[]]$files.ToArray(), $root)
         foreach ($t in $r.Templates) { Write-Host ("template {0}  ({1})" -f $t['Template'], $t['File']); Write-Host ("         {0}" -f $t['Notes']) -ForegroundColor DarkGray }
         foreach ($k in $r.Skipped) { Write-Host ("[skip ] {0}: {1}" -f $k[0], $k[1]) -ForegroundColor Yellow }
