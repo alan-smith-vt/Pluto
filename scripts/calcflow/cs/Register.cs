@@ -5,7 +5,7 @@
 //                   Group (connections that share one calc, on their envelope), Disposition, Comment. Teal: found in
 //                   the model (role, section). Charcoal: what the tool writes (status, DCRs).
 //   tblOverrides    Connection (or a Group), Step (blank = every step), Param, Value: a parameter for one connection
-//   tblCombos       the load cases in scope: Use Y / N, Basis LRFD / ASD (seeded from the package)
+//   tblCombos       the load cases in scope: Use Y / N, Basis: the load sets the case is in (seeded from the package)
 //   tblSettings     DcrLimit, GoverningK ...
 // New writes a fresh register from a package (no Excel; an existing file is never overwritten: once the engineer has
 // saved it, only Excel writes it). Load reads it without Excel. C# 5 (Windows PowerShell 5.1 Add-Type, warnings are
@@ -19,6 +19,34 @@ using System.Linq;
 
 namespace CalcFlow
 {
+    // The load sets of a load case and of a template (2026-12-10; until then one Basis each, LRFD or ASD, which are
+    // set names like any other now). A cell holds names separated by commas or semicolons, compared without regard to
+    // case. A template that names sets takes the cases in use that are in one of them; one that names none takes
+    // every case in use. A case that names no set is taken by every template. The columns of the library and the
+    // register that hold them are still called Basis; the engineer's workbook calls them Load sets.
+    public static class LoadSets
+    {
+        public static List<string> Of(string cell)
+        {
+            var list = new List<string>();
+            foreach (string part in (cell ?? "").Split(',', ';'))
+            {
+                string n = string.Join(" ", part.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries));
+                if (n.Length > 0 && !list.Contains(n, StringComparer.OrdinalIgnoreCase)) list.Add(n);
+            }
+            return list;
+        }
+
+        // is a case with these sets one of a template's that takes those: a case in one of the template's sets
+        public static bool Shares(List<string> template, List<string> ofCase)
+        {
+            return ofCase.Any(x => template.Contains(x, StringComparer.OrdinalIgnoreCase));
+        }
+
+        // the names as one cell holds them
+        public static string Text(IEnumerable<string> names) { return string.Join(", ", names.ToArray()); }
+    }
+
     public static class RegisterSchema
     {
         public static readonly string[] ConnectionColumns = { "Connection", "Node", "Member", "End", "Type", "Support", "Other", "Group", "Disposition", "Comment",
@@ -134,8 +162,8 @@ namespace CalcFlow
                 c.LC = Int(V(r, "LC"));
                 if (c.LC <= 0) continue;
                 c.Use = V(r, "Use").StartsWith("Y", StringComparison.OrdinalIgnoreCase);
-                c.Basis = V(r, "Basis").ToUpperInvariant();
-                if (c.Basis.Length > 0 && c.Basis != "LRFD" && c.Basis != "ASD") reg.Errors.Add("tblCombos LC " + c.LC + ": Basis must be LRFD, ASD or blank");
+                // (the load sets the case is in, as typed: any names, LRFD and ASD among them)
+                c.Basis = LoadSets.Text(LoadSets.Of(V(r, "Basis")));
                 reg.Combos[c.LC] = c;
             }
             foreach (var r in wb.TableRows("tblSettings") ?? new List<Dictionary<string, string>>())
@@ -236,7 +264,7 @@ namespace CalcFlow
             sheets.Add(WorkbookTables.Sheet("Overrides", "tblOverrides", RegisterSchema.OverrideColumns, overrides,
                 "a parameter for one connection or a Group (Step blank = every step); it wins over the type's default in the calc library", c => ColumnKind.Input));
             XOutSheet cb = WorkbookTables.Sheet("Combos", "tblCombos", RegisterSchema.ComboColumns, combos,
-                "the load cases the calcs take: Use Y / N; Basis LRFD / ASD (a template with a Basis takes only its own)", c => Palette.KindOf("tblCombos", c));
+                "the load cases the calcs take: Use Y / N; Basis: the load sets a case is in, separated by commas (a template with a Basis takes only the cases in one of its sets)", c => Palette.KindOf("tblCombos", c));
             list(cb, RegisterSchema.ComboColumns, "Use", "\"Y,N\""); list(cb, RegisterSchema.ComboColumns, "Basis", "\"LRFD,ASD\"");
             sheets.Add(cb);
             sheets.Add(WorkbookTables.Sheet("Settings", "tblSettings", RegisterSchema.SettingColumns, settings, "project settings", c => Palette.KindOf("tblSettings", c)));

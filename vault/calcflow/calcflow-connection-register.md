@@ -39,7 +39,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 plan -Pac
 > | Table | What it holds |
 > |---|---|
 > | `tblOverrides` | Connection or Group, Step (blank = all), Param, Value, Note: a parameter for one connection. It wins over the type's default. |
-> | `tblCombos` | LC, Title, Kind, Use, Basis: the cases in scope. Seeded with the combinations and repeat loads as Y (every case when there are none). A template with a Basis takes only cases of its basis. |
+> | `tblCombos` | LC, Title, Kind, Use, Basis: the cases in scope. Seeded with the combinations and repeat loads as Y (every case when there are none). Basis holds the load sets a case is in, any names separated by commas (2026-12-10; LRFD or ASD until then): a template with a Basis takes the cases in one of its sets, and a case with none is taken by every template. |
 > | `tblSettings` | DcrLimit, GoverningK, Package (information) |
 >
 > **`register-new`:**

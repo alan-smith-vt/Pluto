@@ -122,7 +122,7 @@ namespace CalcFlow
                 "Sheet", "The sheet of that workbook this calc is named for. The tab may hold inputs of its other sheets too: see the Template Sheets tab." + Tool,
                 "Sha256", "The file's fingerprint when it was learned. Check says when the file has changed since." + Tool,
                 "Loads", "Envelope: the case of each force's largest and smallest, with what acts with it. All cases: every case in use. Largest of each force: one row, each at its largest size with its sign. Largest and smallest of each force: two rows. Neither is at one time.",
-                "Basis", "LRFD or ASD when the template takes only one: it then gets only the load cases of that Basis on the 3 Load cases tab. Blank = every case in use.",
+                "Load sets", "The load sets this template takes, by name, separated by commas (LRFD, Seismic): it gets the load cases in use that are in one of them on 3 Load cases. Blank = every case in use.",
                 "Sign map", "Which member-end force each force of the template is: the name of a row of the Setup Sign maps tab. IDENTITY = the member end's forces as they are.",
                 "Forces", "Member end forces: of the beam end the connection sits at. Support reaction: the reaction at that beam end's joint, for an anchorage where more than the column lands on the base.",
                 "Makes a model", "Y for a template whose macro writes a model (a STAAD plate model) from its filled-in copy: all its load rows are then kept in one copy, and it needs no result to read back. Blank for an ordinary calc.",
@@ -178,7 +178,7 @@ namespace CalcFlow
                 "Title", "The case's title in the model." + Tool,
                 "Kind", "What the case is in the model: a primary case, a REPEAT LOAD, or a combination and how it combines." + Tool,
                 "Use", "Y = the calcs take this load case. N = left out.",
-                "Basis", "LRFD or ASD: a template whose Basis is set takes only the cases of its basis. Blank = taken by every template.") }
+                "Load sets", "The sets this case is in, by name, separated by commas (LRFD, Seismic). A template that names sets on Setup Templates takes only the cases in one of them. Blank = taken by every template.") }
         };
     }
 }

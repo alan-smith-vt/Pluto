@@ -226,6 +226,106 @@ Test 'check says what to fix, by tab: a connection with no row, a force with no 
     Assert-Match $all '4 thing\(s\) to fix in the workbook'
 }
 
+# ---- load sets (2026-12-10): any named sets of load cases. A case lists the sets it is in on 3 Load cases, a template
+# the sets it takes on Setup Templates; the column was headed Basis and took LRFD or ASD.
+$bs = [CalcFlow.Xlsx]::Read($filled)
+$tset = Get-Col $bs 'Setup Templates' 'Load sets' 2
+$cset = Get-Col $bs '3 Load cases' 'Load sets' 2
+function Get-RowOf([string]$Tab, [string]$First) {
+    $s = $bs.Sheet($Tab)
+    for ($r = 2; $r -lt $s.Rows.Count; $r++) { if ($s.Text($r, 0) -eq $First) { return ($r + 1) } }
+    throw "no row '$First' on $Tab"
+}
+# the weld template takes two sets, the base plate tool one; the cases in use (3, 101, 102) as given
+function New-SetsBook([string]$Name, [string]$Lc3, [string]$Lc101, [string]$Lc102, [string]$PlateSets = 'omega', [string]$WeldSets = 'Gravity, Wind') {
+    $p = Join-Path $proj $Name
+    Save-Cells $filled $p @(
+        @('Setup Templates', ($tset + (Get-RowOf 'Setup Templates' $weld)), $WeldSets),
+        @('Setup Templates', ($tset + (Get-RowOf 'Setup Templates' $plate)), $PlateSets),
+        @('3 Load cases', ($cset + (Get-RowOf '3 Load cases' '3')), $Lc3),
+        @('3 Load cases', ($cset + (Get-RowOf '3 Load cases' '101')), $Lc101),
+        @('3 Load cases', ($cset + (Get-RowOf '3 Load cases' '102')), $Lc102))
+    return $p
+}
+
+Test 'the two columns are headed Load sets, take any names, and offer the names in the workbook to pick from' {
+    Assert-Equal $bs.Sheet('Setup Templates').Text(1, 3) 'Load sets'
+    Assert-Equal $bs.Sheet('3 Load cases').Text(1, 4) 'Load sets'
+    $v = @([CalcFlow.TemplateBook]::Open($filled).Sheet('3 Load cases').Validations | Where-Object { $_.Sqref -like "${cset}3:*" })
+    Assert-Equal $v.Count 1
+    Assert-Equal $v[0].Formula1 '"LRFD,ASD"' 'the two usual names while none is typed'
+    # typed names come up in the list at the next refresh, on both tabs: the templates' first
+    $r = Join-Path $proj 'CalcFlow-sets-refresh.xlsx'
+    Copy-Item -LiteralPath (New-SetsBook 'CalcFlow-sets-typed.xlsx' 'Gravity' 'Wind; Omega' 'Omega, Fatigue') -Destination $r
+    $o = Invoke-CfCli refresh -Workbook $r -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $rb = [CalcFlow.TemplateBook]::Open($r)
+    foreach ($pair in @(@('3 Load cases', $cset), @('Setup Templates', $tset))) {
+        $v = @($rb.Sheet($pair[0]).Validations | Where-Object { $_.Sqref -like "$($pair[1])3:*" })
+        Assert-Equal $v.Count 1 $pair[0]
+        Assert-Equal $v[0].Formula1 '"omega,Gravity,Wind,Fatigue"' $pair[0]
+    }
+    # and what was typed is carried, several names in a cell too
+    $x = [CalcFlow.Xlsx]::Read($r)
+    Assert-Equal $x.Sheet('Setup Templates').Text((Get-RowOf 'Setup Templates' $weld) - 1, 3) 'Gravity, Wind'
+    Assert-Equal $x.Sheet('3 Load cases').Text((Get-RowOf '3 Load cases' '101') - 1, 4) 'Wind; Omega'
+}
+
+Test 'load sets: each template gets the load cases in one of its sets; the names reach the library and the register' {
+    $p = New-SetsBook 'CalcFlow-sets.xlsx' 'gravity' 'Wind; Omega' ' OMEGA '
+    $o = Invoke-CfCli check -Workbook $p
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-True (($o -join "`n") -notmatch 'load set') ("nothing to say of the sets:`n" + ($o -join "`n"))
+    $text = Join-Path $proj 'calcflow/generated/library/text'
+    $t = [CalcFlow.Csv]::ReadTable((Join-Path $text 'templates.csv'))
+    Assert-Equal (@($t | ForEach-Object { "$($_['Template'])=$($_['Basis'])" } | Sort-Object) -join ' | ') "$plate=omega | $weld=Gravity, Wind"
+    $reg = [CalcFlow.Register]::Load((Join-Path $proj 'calcflow/generated/Connection_Register.xlsx'))
+    Assert-Equal (@($reg.Combos.Values | Where-Object { $_.Use } | ForEach-Object { "$($_.LC)=$($_.Basis)" }) -join ' | ') '3=gravity | 101=Wind, Omega | 102=OMEGA'
+    # the cases each calc is given: the welds Gravity or Wind, the base plate Omega (an envelope picks among them)
+    $d = [CalcFlow.Csv]::ReadTable((Join-Path $proj 'calcflow/plan/demands.csv'))
+    $lcs = { param($calc) (@($d | Where-Object { $_['Calc'] -eq $calc } | ForEach-Object { $_['LC'] } | Sort-Object -Unique) -join ',') }
+    Assert-True (@((& $lcs 'J2-M2A') -split ',' | Where-Object { $_ -notin '3', '101' }).Count -eq 0) "the weld: $(& $lcs 'J2-M2A')"
+    Assert-True (@((& $lcs 'J1-M1A') -split ',' | Where-Object { $_ -notin '101', '102' }).Count -eq 0) "the base plate: $(& $lcs 'J1-M1A')"
+}
+
+Test 'Check holds the set names against one another: a template whose sets no case is in, a case in a set no template takes' {
+    # the base plate tool takes Seismic, and no case is in it: every case names a set, so it would get none
+    $o = Invoke-CfCli check -Workbook (New-SetsBook 'CalcFlow-sets-none.xlsx' 'Gravity' 'Wind' 'Wind' 'Seismic')
+    Assert-Equal $LASTEXITCODE 1 ($o -join "`n")
+    $all = $o -join "`n"
+    Assert-Match $all "3 Load cases: template $([regex]::Escape($plate)): no load case in use is in its load set 'Seismic'"
+    Assert-Match $all 'type the set''s name under Load sets for each case the template takes'
+    # the same with a case that names no set: the template gets that case, as every template does, and it is said
+    $o = Invoke-CfCli check -Workbook (New-SetsBook 'CalcFlow-sets-blank.xlsx' 'Gravity' 'Wind' '' 'Seismic')
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $all = $o -join "`n"
+    Assert-Match $all "no load case in use is in its load set 'Seismic'; it gets only the 1 load case\(s\) that name no set"
+    Assert-Match $all 'some load cases in use name no load set: every template takes those'
+    # a name typed another way on 3 Load cases: the templates that name sets leave the case out, and it is said
+    $o = Invoke-CfCli check -Workbook (New-SetsBook 'CalcFlow-sets-stray.xlsx' 'Gravity' 'Omega' 'Omgea')
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-Match ($o -join "`n") "load case 102 is in the load set 'Omgea', which no template takes \(the templates take omega, Gravity, Wind\)"
+}
+
+Test 'a workbook saved with the heading Basis is read as it is, and a refresh heads the column Load sets with what was under it' {
+    # named patched-*: the heading is put back in its cell only, as in the test of a renamed heading above
+    $old = Join-Path $proj 'patched-basis.xlsx'
+    Save-Cells (New-SetsBook 'CalcFlow-sets-old.xlsx' 'LRFD' 'ASD' 'LRFD' 'ASD' 'LRFD') $old @(@('Setup Templates', ($tset + '2'), 'Basis'), @('3 Load cases', ($cset + '2'), 'Basis'))
+    Assert-Equal ([CalcFlow.Xlsx]::Read($old).Sheet('3 Load cases').Text(1, 4)) 'Basis'
+    $o = Invoke-CfCli check -Workbook $old
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $t = [CalcFlow.Csv]::ReadTable((Join-Path $proj 'calcflow/generated/library/text/templates.csv'))
+    Assert-Equal (@($t | ForEach-Object { "$($_['Template'])=$($_['Basis'])" } | Sort-Object) -join ' | ') "$plate=ASD | $weld=LRFD"
+    $reg = [CalcFlow.Register]::Load((Join-Path $proj 'calcflow/generated/Connection_Register.xlsx'))
+    Assert-Equal (@($reg.Combos.Values | Where-Object { $_.Use } | ForEach-Object { "$($_.LC)=$($_.Basis)" }) -join ' | ') '3=LRFD | 101=ASD | 102=LRFD'
+    $o = Invoke-CfCli refresh -Workbook $old -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $x = [CalcFlow.Xlsx]::Read($old)
+    Assert-Equal "$($x.Sheet('Setup Templates').Text(1, 3))|$($x.Sheet('3 Load cases').Text(1, 4))" 'Load sets|Load sets'
+    Assert-Equal "$($x.Sheet('Setup Templates').Text((Get-RowOf 'Setup Templates' $plate) - 1, 3))|$($x.Sheet('Setup Templates').Text((Get-RowOf 'Setup Templates' $weld) - 1, 3))" 'ASD|LRFD'
+    Assert-Equal (@('3', '101', '102' | ForEach-Object { $x.Sheet('3 Load cases').Text((Get-RowOf '3 Load cases' $_) - 1, 4) }) -join '|') 'LRFD|ASD|LRFD'
+}
+
 Test 'calcs: check, then LibreOffice fills and calculates each connection; two connections on one template give their own DCRs' {
     if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
     $o = Invoke-CfCli calcs -Workbook $filled -Engine libreoffice

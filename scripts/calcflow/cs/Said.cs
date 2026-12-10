@@ -31,6 +31,8 @@ namespace CalcFlow
             new[] { @"is listed twice|has two rows", "Keep one of the two rows." },
             new[] { @"has no result with Use = Y", "On Setup Results, put Y in Use for each result to report." },
             new[] { @"no load case has Use = Y", "On 3 Load cases, put Y in Use for the cases that count." },
+            new[] { @"no load case in use is in (the|its) load set", "On 3 Load cases, type the set's name under Load sets for each case the template takes; or clear the template's Load sets on Setup Templates, and it takes every case in use." },
+            new[] { @"which no template takes", "Correct the name under Load sets, or give it to a template on Setup Templates." },
             new[] { @"has a template but no connection name", "Type the connection's name in column A, or clear the row." },
             new[] { @"no template '.*' on the Setup Templates tab", "Choose the template from the list in the Template column." },
             new[] { @"has a connection but no Beam ID", "Give the connection to a beam of the model, then clear this row." },
@@ -109,6 +111,10 @@ namespace CalcFlow
                     break;
                 case "FORCES_MISSING":
                     fix = "Print the member forces in the STAAD model (PRINT MEMBER FORCES), run it again, then Run all.";
+                    break;
+                case "NO_LOAD_SET":
+                    where = "Tab " + ProjectBook.LoadCases;
+                    fix = "To keep a load case out of a template it is not for, type its set's name under " + ProjectBook.LoadSetsCol + ".";
                     break;
                 case "NO_CASES":
                 case "NO_COMBOS":

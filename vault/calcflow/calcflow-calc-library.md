@@ -70,7 +70,7 @@ powershell -ExecutionPolicy Bypass -File scripts\calcflow\CalcFlow.ps1 library-e
 > [!info]- The tables (`CalcFlow_Library.xlsx` ↔ `text\*.csv`)
 > | Table | Columns | Notes |
 > |---|---|---|
-> | `tblTemplates` | Template, File, Sha256, Shape, MaxCases, Basis, Calculation, Notes | Shape: `single_case` (one case in fixed cells, looped) / `case_table` (a block of case rows; MaxCases per run) / `multi_connection` (not planned yet). Basis LRFD / ASD: the template takes only cases of its basis. |
+> | `tblTemplates` | Template, File, Sha256, Shape, MaxCases, Basis, Calculation, Notes | Shape: `single_case` (one case in fixed cells, looped) / `case_table` (a block of case rows; MaxCases per run) / `multi_connection` (not planned yet). Basis: the load sets the template takes, any names separated by commas (2026-12-10; LRFD or ASD until then): it takes the cases in one of its sets, every case in scope when it names none. |
 > | `tblInputs` | Template, Sheet, Cell, GuardCell, GuardText, Unit, PerCase, Binding, Required, Overwrites, Notes (+ harvest's Example, Kind, List, Description, Found) | Cell is an address or a defined name. Overwrites = Y: the cell holds a formula in the template and the value given takes its place (a warning where it would be an error). Required = N: a blank Binding leaves the template's own value. |
 > | `tblOutputs` | Template, Sheet, Cell, GuardCell, GuardText, Output, Kind, Check, Expect, PerCase, Notes | Kind: `dcr` (summarised under Check) / `status` / `health` (must equal Expect, e.g. `TRUE`) / `value`. |
 > | `tblFrames` | Frame, Fx … Mz, Mirror, Action, Confirmed, Notes | Sign maps from the end axes (below) to the template's axes. IDENTITY is built in. |
