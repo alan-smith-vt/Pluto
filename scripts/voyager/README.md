@@ -7,6 +7,7 @@ Verified code copied from the Voyager repo (`D:\Repos\Voyager\code\`), which nev
 - `Export-ClassCensus.ps1` — find the classes behind a kind of object by table name (`-Like Wall,Slab`), bbox shape split per classid, sample oids for `Invoke-Atlas`; `-Series` lists a classid block. Read-only. Run on a synthetic database only.
 - `Export-Walls.ps1` — walls (classids.json role `wall`, with a bbox) as axis-aligned boxes: `walls.csv` (extents in m, shape wall / slab / skew wall / skew slab / small, thickness, axis), thickness histogram, levels; `-Attrs` = string attribute census of the class. Read-only. Run on a synthetic database only.
 - `RecipeSql.cs`, `Export-Recipe.ps1` — one read-only SELECT built from a recipe (`recipes\<name>.json`, box only) → CSV; `-ShowSql`, `-Count`, `-Top`. Usage: `vault/arms/sql-recipes.md`. Test: `tests\Test-RecipeSql.ps1` (LocalDB, made-up plant).
+- `Compare-Csv.ps1` — two CSVs of one extraction row by row on an id column (numeric tolerance, counts only): proves a recipe reproduces a hand-written query. Test: `tests\Test-CompareCsv.ps1`.
 - `Export-CalcRuns.ps1`, `Join-CalcRooms.ps1`, `PdfText.cs` — calc PDFs → room map. Usage: `vault/arms/calc-room-map.md`.
 
 All PowerShell 5.1 / C# 5, no packages. CRLF.

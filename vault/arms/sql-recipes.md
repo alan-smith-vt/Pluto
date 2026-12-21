@@ -63,6 +63,27 @@ The CSV has the recipe's columns in order, the id column first, with invariant n
 
 Without LocalDB only the guards run.
 
+`tests\Test-CompareCsv.ps1` checks `Compare-Csv.ps1` on small made-up CSVs (9 checks).
+
+## Proving a recipe matches a hand-written query (production box)
+
+Before a recipe replaces a query that was run by hand, run both and compare the outputs:
+
+```powershell
+. <repo>\scripts\voyager\Import-SqlExplorer.ps1
+$sql = @'
+<paste the hand-written query here, aliases substituted as before>
+'@
+Invoke-Sql $sql | Select-Object * -ExcludeProperty RowError, RowState, Table, ItemArray, HasErrors | Export-Csv C:\Temp\ref.csv -NoTypeInformation
+.\Export-Recipe.ps1 -Recipe <name> -Out C:\Temp\recipe.csv
+.\Compare-Csv.ps1 -Reference C:\Temp\ref.csv -Candidate C:\Temp\recipe.csv -Key <id column>
+```
+
+- `Compare-Csv.ps1` matches rows on the id column (case and GUID braces ignored) and compares every column the two files share. Numbers are equal within `-Tol` (1e-9 absolute) or `-RelTol` (1e-12 relative), which covers `Export-Csv`'s shorter digits. Text is compared exactly.
+- Output: row and distinct-id counts, ids only on one side, repeated ids (fan-out), columns only on one side, then one line per shared column: `same`, or how many rows differ and how many of those are empty on one side. Up to `-Samples` ids per difference are printed for lookup on the box; relay the counts, not the ids.
+- `IDENTICAL within tolerance` (exit 0) = the recipe can replace the query. Otherwise, each line says where to look: missing rows = a filter or an inner join; repeated ids = a fan-out; a whole column empty = a wrong hop, table or iid; a few rows differ = a duplicate attribute row or a join choice.
+- Column names must agree for a column to be compared. Rename in the recipe (`"name"`) to the hand-written query's aliases, or note the pairs.
+
 ## Related
 
 - [[vault/arms/steel-csv-to-viewer|steel-csv-to-viewer]] — the steel CSV schema a recipe can produce
