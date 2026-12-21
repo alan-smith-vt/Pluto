@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-  SP3D walls as axis-aligned boxes: one CSV row per wall object (classid <classid> with a bounding box).
+  SP3D walls as axis-aligned boxes: one CSV row per wall object (the classids.json role "wall",
+  or -Class, with a bounding box).
   Draft v1 (2026-11-12), run on a synthetic database only.
 
 .DESCRIPTION
@@ -31,7 +32,7 @@
 #>
 [CmdletBinding()]
 param(
-    [int]    $Class = <classid>,
+    [int]    $Class = -1,    # -1 = classids.json role "wall"
     [double] $ThinM = 1.5,
     [int]    $Top = 0,
     [switch] $Attrs,
@@ -43,6 +44,7 @@ if (-not (Get-Command Invoke-Sql -ErrorAction SilentlyContinue)) { throw "Dot-so
 $plant = [Voyager.Atlas]::Plant
 if (-not $plant -or $plant -eq '<plant>') { throw "Atlas plant not set (config.json `"plant`")." }
 $m = $plant + '_MDB.dbo.'
+if ($Class -lt 0) { $Class = Get-VoyagerRole wall }
 $thin = $ThinM.ToString([Globalization.CultureInfo]::InvariantCulture)
 if (-not $Out) { $Out = $(if ($Top -gt 0) { 'C:\Temp\walls_top.csv' } else { 'C:\Temp\walls.csv' }) }
 

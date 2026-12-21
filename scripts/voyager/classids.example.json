@@ -1,0 +1,15 @@
+{
+  "_comment": "Copy to classids.json on the production box and fill in. classes: label, HTML colour, noExpand (shown, never expanded). roles: the classid each script asks for by name. All numbers here are placeholders.",
+  "defaultColor": "#8a8f94",
+  "classes": {
+    "1": { "name": "example part", "color": "#168aad" },
+    "2": { "name": "example noise", "color": "#8a8f94", "noExpand": true }
+  },
+  "roles": {
+    "pipePort": 0,
+    "hub": 0,
+    "ductPort": 0,
+    "ductRun": 0,
+    "wall": 0
+  }
+}

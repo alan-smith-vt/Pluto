@@ -5,7 +5,11 @@
 //
 // What it does: starting from one oid, walks CoreRelationOrigin `Hops` times (both
 // directions by default), classifies every node via CoreBaseClass, attaches bbox
-// (CoreSpatialIndex), JDistribPort place points for any port class, JDPipePort size for <classid>.
+// (CoreSpatialIndex), JDistribPort place points for any port class, JDPipePort size for the
+// class given as role "pipePort" in classids.json.
+//
+// No classids are hard-coded: names, noExpand and roles all come from classids.json on the box
+// (gitignored; classids.example.json shows the shape).
 // Emits: text tree (console), edges CSV, and a self-contained HTML graph.
 //
 // Nothing here reads JNamedItem / strName / ItemName - labels are classid + oid only.
@@ -27,12 +31,12 @@ namespace Voyager
         public int ClassId;
         public int Depth;              // hops from the root (0 = root)
         public bool Expanded;          // did we query edges from/to this node
-        public int Flags;              // CoreBaseClass.persistentFlag (bit 1024 = "deleted?" per the inherited rule; per-class for <classid>/<classid>)
+        public int Flags;              // CoreBaseClass.persistentFlag (bit 1024: a per-class property, not a deletion marker)
         public bool Flag1024 { get { return (Flags & 1024) != 0; } }
         public bool HasBbox;
         public double Cx, Cy, Cz;      // bbox centroid (m)
         public double Ex, Ey, Ez;      // bbox extents (m)
-        public bool HasPort;           // JDistribPort row found (any class; NPD/OD only for <classid>)
+        public bool HasPort;           // JDistribPort row found (any class; NPD/OD only for role pipePort)
         public double Px, Py, Pz;      // PlacePointX/Y/Z (m)
         public double Npd;             // JDPipePort.NPD
         public double Od;              // JDPipePort.PipingOutsideDiameter (m)
@@ -68,23 +72,18 @@ namespace Voyager
         public static int MaxEdgesPerNode = 5;         // per node, per direction
         public static int MaxFrontier = 400;           // safety valve on nodes expanded per hop
 
-        // Shown when reached, never expanded (fan-out sinks / noise).
-        public static HashSet<int> NoExpand = new HashSet<int>(new int[] {
-            <classid>, <classid>, <classid>, <classid>, <classid>, <classid>, <classid>, 8, 12, 16, <classid>, 21, 3
-        });
+        // Shown when reached, never expanded (fan-out sinks / noise). Filled from classids.json (noExpand).
+        public static HashSet<int> NoExpand = new HashSet<int>();
 
         // Optional friendly names. Keys = relationType GUID string (lower-case).
         public static Dictionary<string, string> RelationLabels = new Dictionary<string, string>();
 
-        // Class display names - vault Classid Atlas. Unknown classids print as the number.
-        public static Dictionary<int, string> ClassNames = new Dictionary<int, string>() {
-            {<classid>,"pipe"},{<classid>,"fitting"},{<classid>,"instrument"},{<classid>,"specialty"},
-            {<classid>,"weld"},{<classid>,"port"},{<classid>,"HUB"},{<classid>,"run"},{<classid>,"duct"},{<classid>,"ductrun?"},{<classid>,"ductport?"},{<classid>,"equipment"},{9,"portproxy"},
-            {8,"proxy8"},{<classid>,"gasket"},{<classid>,"boltset"},{<classid>,"tap?"},
-            {<classid>,"pathleg"},{<classid>,"alongleg"},{<classid>,"endfeat"},{<classid>,"turnfeat"},
-            {<classid>,"tapfeat"},{<classid>,"tapocc"},{<classid>,"unk8008"},
-            {<classid>,"correl"},{<classid>,"graphics"}
-        };
+        // Class display names, filled from classids.json. Unknown classids print as the number.
+        public static Dictionary<int, string> ClassNames = new Dictionary<int, string>();
+
+        // Named roles (classids.json "roles"): role name -> classid, e.g. "pipePort". Scripts ask by role.
+        public static Dictionary<string, int> Roles = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        public static int Role(string name) { int c; return Roles.TryGetValue(name, out c) && c > 0 ? c : -1; }   // 0 = unfilled placeholder
 
         // Class colors for the HTML graph (hex). Loaded from code/classids.json by Import-SqlExplorer.ps1.
         public static Dictionary<int, string> ClassColors = new Dictionary<int, string>();
@@ -243,8 +242,8 @@ namespace Voyager
         private static void Classify(AtlasResult r, List<Guid> ids)
         {
             if (ids.Count == 0) { return; }
-            // No persistentFlag filter: bit 1024 is a per-class property (every <classid> / <classid>
-            // carries it, no <classid> does - census 2026-08-28), NOT a deletion marker. Filtering on
+            // No persistentFlag filter: bit 1024 is a per-class property (some classes carry it on
+            // every row, others never - census 2026-08-28), NOT a deletion marker. Filtering on
             // it hid whole classes from the atlas.
             string sql = "SELECT oid, classid, persistentFlag FROM " + T("CoreBaseClass") +
                          " WHERE oid IN (" + InList(ids) + ")";
@@ -265,7 +264,8 @@ namespace Voyager
         {
             List<Guid> all = new List<Guid>(r.Nodes.Keys);
             List<Guid> pipePorts = new List<Guid>();
-            foreach (AtlasNode n in r.Nodes.Values) { if (n.ClassId == <classid>) { pipePorts.Add(n.Oid); } }
+            int pipePortClass = Role("pipePort");   // -1 = not configured: no pipe size lookup
+            foreach (AtlasNode n in r.Nodes.Values) { if (pipePortClass >= 0 && n.ClassId == pipePortClass) { pipePorts.Add(n.Oid); } }
 
             for (int i = 0; i < all.Count; i += 500)
             {
@@ -282,8 +282,8 @@ namespace Voyager
                 }
             }
 
-            // place points for ANY port class (2026-10-08: duct ports <classid>?), looked up on the nodes without a
-            // bbox (ports have none); pipe size only for <classid>
+            // place points for ANY port class, looked up on the nodes without a bbox (ports have none);
+            // pipe size only for role pipePort
             List<Guid> noBbox = new List<Guid>();
             foreach (AtlasNode n in r.Nodes.Values) { if (!n.HasBbox) { noBbox.Add(n.Oid); } }
             try

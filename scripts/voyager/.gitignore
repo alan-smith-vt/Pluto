@@ -1,0 +1,6 @@
+# Secure-side configuration: real server names, GUIDs, ids and recipes live only on the production box.
+# Only the *.example.json placeholders are tracked.
+*.json
+!*.example.json
+recipes/
+!recipes/*.example.json

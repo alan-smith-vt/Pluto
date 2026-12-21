@@ -64,9 +64,22 @@ function Import-AtlasClassMap {
         [Voyager.Atlas]::SetClass([int]$prop.Name, [string]$c.name, [string]$c.color, $noExpand)
         $n++
     }
-    Write-Host "Atlas class map: $n classids loaded from $Path"
+    $r = 0
+    if ($map.PSObject.Properties.Name -contains "roles") {
+        foreach ($prop in $map.roles.PSObject.Properties) { [Voyager.Atlas]::Roles[$prop.Name] = [int]$prop.Value; $r++ }
+    }
+    Write-Host "Atlas class map: $n classids, $r roles loaded from $Path"
 }
 Import-AtlasClassMap
+
+# Classid by role name (classids.json "roles"; no classid is hard-coded in the scripts). Throws when the role is
+# missing so a script never runs a query against a guessed class.
+function Get-VoyagerRole {
+    param([Parameter(Mandatory = $true)][string]$Name)
+    $c = [Voyager.Atlas]::Role($Name)
+    if ($c -lt 0) { throw "classids.json has no role '$Name' - add it under `"roles`" (see classids.example.json), then Import-AtlasClassMap." }
+    return $c
+}
 
 # Relation labels: relations.json next to this script (GITIGNORED - it holds real GUIDs, production box only).
 # Shape: { "G_WBS": "<guid>", "G_MEM_XS": "<guid>", ... }  -> atlas prints --G_WBS--> instead of the GUID.

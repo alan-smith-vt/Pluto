@@ -1,18 +1,19 @@
 <#
 .SYNOPSIS
   Routed SP3D ductwork as a port table: one CSV row per (part, port) with the port's place point,
-  the <classid> hub on that port (joint) and the part's run. Draft v1 (2026-10-08), not yet verified.
+  the hub on that port (joint) and the part's run. Draft v1 (2026-10-08), not yet verified.
 
 .DESCRIPTION
-  Port-anchored, unlike the hub-anchored pipe v4.2: duct ports (<classid>) carry JDistribPort.PlacePoint*
-  (verified 2026-10-08 with the atlas on an <classid>), so each row is an exact endpoint and a tee gives
-  three rows. Parts are whatever points at an <classid> other than a hub, so duct fitting classes need not
+  Port-anchored, unlike the hub-anchored pipe v4.2: duct ports carry JDistribPort.PlacePoint*
+  (verified 2026-10-08 with the atlas on a duct part), so each row is an exact endpoint and a tee gives
+  three rows. Parts are whatever points at a duct port other than a hub, so duct fitting classes need not
   be known up front (PartClass is in the CSV; -Census counts them). Topology: two parts sharing a HubOid
   are joined there; a port with no hub is an open end (or a joint SP3D does not record).
-  Run = the <classid> that points at the part (assumed like the pipe <classid> run -> part edge).
-  Not covered: fabrication ducts modelled as equipment (<classid>) - they have no ports.
+  Run = the duct run that points at the part (assumed like the pipe run -> part edge).
+  Not covered: fabrication ducts modelled as equipment - they have no ports.
   Size is not read here: the join to Navisworks (Custom OID) supplies the stated size.
 
+  Classes come from classids.json roles: hub, ductPort, ductRun.
   Needs Import-SqlExplorer.ps1 dot-sourced first ([Voyager.Atlas]::Plant set from config.json).
   GUIDs stay in C:\Temp; report counts only.
 
@@ -32,19 +33,20 @@ if (-not (Get-Command Invoke-Sql -ErrorAction SilentlyContinue)) { throw "Dot-so
 $plant = [Voyager.Atlas]::Plant
 if (-not $plant -or $plant -eq '<plant>') { throw "Atlas plant not set (config.json `"plant`")." }
 $m = $plant + '_MDB.dbo.'
+$hub = Get-VoyagerRole hub; $ductPort = Get-VoyagerRole ductPort; $ductRun = Get-VoyagerRole ductRun
 
 $body = @"
 FROM ${m}CoreBaseClass pt
 JOIN ${m}JDistribPort d ON d.oid = pt.oid
 JOIN ${m}CoreRelationOrigin po ON po.oidTarget = pt.oid
-JOIN ${m}CoreBaseClass pb ON pb.oid = po.oid AND pb.classid <> <classid> AND pb.persistentFlag & 1024 = 0
+JOIN ${m}CoreBaseClass pb ON pb.oid = po.oid AND pb.classid <> $hub AND pb.persistentFlag & 1024 = 0
 LEFT JOIN (SELECT r.oidTarget AS PortOid, r.oid AS HubOid
-           FROM ${m}CoreRelationOrigin r JOIN ${m}CoreBaseClass c ON c.oid = r.oid AND c.classid = <classid>) hb
+           FROM ${m}CoreRelationOrigin r JOIN ${m}CoreBaseClass c ON c.oid = r.oid AND c.classid = $hub) hb
        ON hb.PortOid = pt.oid
 LEFT JOIN (SELECT r.oidTarget AS P, r.oid AS RunOid
-           FROM ${m}CoreRelationOrigin r JOIN ${m}CoreBaseClass c ON c.oid = r.oid AND c.classid = <classid>) rn
+           FROM ${m}CoreRelationOrigin r JOIN ${m}CoreBaseClass c ON c.oid = r.oid AND c.classid = $ductRun) rn
        ON rn.P = po.oid
-WHERE pt.classid = <classid>
+WHERE pt.classid = $ductPort
 "@
 
 $t0 = Get-Date

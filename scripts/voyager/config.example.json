@@ -1,0 +1,7 @@
+{
+    "server": "SERVER\\INSTANCE",
+    "database": "DB_NAME",
+    "plant": "",
+    "connectTimeoutSeconds": 15,
+    "commandTimeoutSeconds": 300
+}

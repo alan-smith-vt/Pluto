@@ -21,8 +21,8 @@
 .EXAMPLE
   .\Export-ClassCensus.ps1 -Like Wall,Slab,Opening
   .\Export-ClassCensus.ps1 -Like Wall -Views
-  .\Export-ClassCensus.ps1 -Class <classid>,<classid>        # shape split + samples for known classids
-  .\Export-ClassCensus.ps1 -Series <classid>              # classids <classid>..249999 with counts
+  .\Export-ClassCensus.ps1 -Class <id>,<id>            # shape split + samples for known classids
+  .\Export-ClassCensus.ps1 -Series <n>0000             # classids <n>0000..<n>9999 with counts
 #>
 [CmdletBinding()]
 param(
