@@ -1,0 +1,20 @@
+{
+  "_comment": "Made-up example with the same shape as tests/Test-RecipeSql.ps1. Real recipes live only on the production box.",
+  "anchor": { "class": "role:start", "liveMask": 1024, "idColumn": "Oid" },
+  "nodes": [
+    { "name": "n1",  "from": "anchor", "rel": "G_EXAMPLE_A", "dir": "in", "required": true },
+    { "name": "n2",  "from": "n1",     "rel": "G_EXAMPLE_B", "dir": "out" },
+    { "name": "n3", "from": "n1",     "rel": "G_EXAMPLE_C", "dir": "out" },
+    { "name": "n4", "from": "n3",  "dir": "in", "otherClass": 1 },
+    { "name": "n5",   "kind": "byName", "from": "n4", "db": "CDB", "table": "NameTable", "nameColumn": "ObjName", "oidColumn": "ObjOid" },
+    { "name": "n6",   "from": "anchor", "rel": "G_EXAMPLE_D", "dir": "out", "required": true }
+  ],
+  "columns": [
+    { "name": "X0", "node": "n2", "table": "TableA", "column": "sx" },
+    { "name": "Label", "node": "n4", "field": "relationName" },
+    { "name": "V1", "node": "n5", "db": "CDB", "eav": "double", "iid": "IID_EXAMPLE_A", "dispid": 1 },
+    { "name": "Tag", "node": "anchor", "eav": "bstr", "iid": "IID_EXAMPLE_B", "dispid": 3 },
+    { "name": "Code", "node": "n1", "table": "TableB", "column": "c1" }
+  ],
+  "where": [ { "column": "Label", "like": "K[0-9]%" } ]
+}

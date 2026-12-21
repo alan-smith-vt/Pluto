@@ -15,6 +15,7 @@ C# 5; cache in `%TEMP%\pluto-cs\`, in-memory fallback if a dll can't be written 
 - [[vault/arms/steel-csv-to-viewer|steel-csv-to-viewer]] — W-shape members: row-per-member CSV with dims, local-Y vector and SP3D cardinal point → `SteelToPluto` I-sections. Section-name groups.
 - [[vault/arms/revit-duct-model|revit-duct-model]] — **HVAC ducts, current path** (2026-10-12): a Pluto Ducts run (Navisworks) + a Pluto Connectors run (Revit) → part overlay with discrepancy flags, lines / segments / systems, a clean centreline model and the SAP input `frames.csv` (`Run-SapDucts.ps1`). Pipeline stages, flags, decisions, and the compartmentalizing plan for the duct code.
 - Navisworks ducts (2026-10-05) — a `Pluto Ducts` run folder (`scripts/navis`, README there) → `DuctsToPluto` via `scripts/navis/Export-DuctsViewer.ps1`: Revit centrelines as box / pipe beams, fittings without centrelines and accessories as bbox blocks, loose-end node group; inches + plant worldOffset, to load as an overlay over the SP3D plant file.
+- [[vault/arms/sql-recipes|sql-recipes]] — one read-only SP3D Core SELECT from a recipe (start class, hops, columns) → CSV; recipes, GUIDs and ids live only on the production box. Code in `scripts/voyager/`.
 - [[vault/arms/calc-room-map|calc-room-map]] — calc PDFs → run names (Windows PDF IFilter, no packages) → rooms via the v4.2 pipe CSV → room-to-calc CSV. Code in `scripts/voyager/`, the transfer crate for Voyager code (Voyager itself never leaves the D: machine).
 
 ## Solvers

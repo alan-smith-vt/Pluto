@@ -2,5 +2,5 @@
 # Only the *.example.json placeholders are tracked.
 *.json
 !*.example.json
-recipes/
+recipes/*
 !recipes/*.example.json

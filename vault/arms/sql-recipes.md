@@ -1,0 +1,69 @@
+---
+title: SQL recipes (usage)
+status: current
+created: 2026-12-21
+---
+
+# SQL recipes — usage
+
+*↑ [[vault/Pluto Home|Home]] › [[vault/arms/Arms map|Arms map]]*
+
+One read-only SELECT over the SP3D Core tables, described by a recipe instead of written by hand. Code: `scripts/voyager/RecipeSql.cs` (builder) and `Export-Recipe.ps1` (runner). The engine knows only the generic Core layout (`CoreBaseClass`, `CoreRelationOrigin`, `CoreDoubleAttribute`, `CoreBstrAttribute`). Everything specific to an object type lives on the production box, gitignored:
+
+| file (next to the scripts) | holds |
+|---|---|
+| `recipes\<name>.json` | the chain: start class, hops, columns, filters |
+| `relations.json` | relation alias → relationType GUID |
+| `iids.json` | interface alias → interface id (GUID or integer) |
+| `classids.json` | `roles`: role name → classid (`"class": "role:<name>"` in a recipe) |
+
+Placeholders: `recipes/example.example.json`, `iids.example.json`, `relations.example.json`, `classids.example.json`. Never commit a filled-in copy; `scripts/voyager/.gitignore` keeps them out.
+
+## Run (production box, PowerShell 5.1)
+
+```powershell
+. <repo>\scripts\voyager\Import-SqlExplorer.ps1
+.\Export-Recipe.ps1 -Recipe <name> -ShowSql -Top 20   # check the SQL, 20 rows -> C:\Temp\<name>_top.csv
+.\Export-Recipe.ps1 -Recipe <name> -Count             # rows, distinct ids, non-null count per column
+.\Export-Recipe.ps1 -Recipe <name>                    # all rows -> C:\Temp\<name>.csv
+```
+
+The CSV has the recipe's columns in order, the id column first, with invariant numbers (`R` round trip). The runner warns when ids repeat, which means a hop or lookup fans out.
+
+## Recipe format
+
+```json
+{
+  "anchor":  { "class": "role:<name>", "db": "MDB", "liveMask": 1024, "idColumn": "Oid" },
+  "nodes":   [ { "name": "n1", "from": "anchor", "rel": "<alias>", "dir": "in", "required": true },
+               { "name": "n2", "from": "n1", "dir": "in", "otherClass": 1 },
+               { "name": "n3", "kind": "byName", "from": "n2", "db": "CDB", "table": "<T>", "nameColumn": "<C>", "oidColumn": "<C>", "collate": false } ],
+  "columns": [ { "name": "A", "node": "n2", "field": "relationName" },
+               { "name": "B", "node": "n1", "table": "<T>", "column": "<c>", "key": "oid" },
+               { "name": "C", "node": "n3", "db": "CDB", "eav": "double", "iid": "<alias>", "dispid": 1 } ],
+  "where":   [ { "column": "A", "like": "pattern" }, { "column": "B", "notNull": true } ]
+}
+```
+
+- **Hop:** `dir: out` follows edges from the node (the new node is `oidTarget`); `in` follows edges into it (the new node is the edge's `oid`). `rel` filters by relation alias; `otherClass` keeps only edges whose new node has that classid. The filter is applied inside the hop, so a class-filtered LEFT JOIN never fans out. Hops are LEFT JOINs; `required` makes one an inner join (presence as a filter).
+- **byName:** joins a table by the previous hop's `relationName` (a name-matched cross-database link). `collate: true` adds `COLLATE DATABASE_DEFAULT` when the two databases' collations differ (Msg 468, or a silently empty join).
+- **Columns:** `field` = the node's `oid` or its edge's `relationName`; `table` = a physical table keyed on the node (one join per table and node); `eav` = `double` / `bstr` attribute by interface alias and dispid. One grouped pivot is made per table, node and interface, so a node never fans out on attribute rows.
+- **Safety:** every table, column and name must be a plain identifier; GUIDs and ids are format-checked; LIKE patterns are quoted. A missing alias or role stops the build before any SQL runs. No literal SQL is accepted.
+
+## Tests
+
+`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\voyager\tests\Test-RecipeSql.ps1` builds a made-up two-database plant in SQL Server LocalDB. The checks:
+- the recipe's rows equal a hand-written query of the same chain, row for row
+- the required hop, the live flag and the LIKE filter each drop their member
+- a junk edge of another class does not fan out
+- an item whose lookup has no values keeps its row
+- a multi-part attribute value ships raw
+- the CSV writer, `-Count` and `-Top` work
+- every guard fires
+
+Without LocalDB only the guards run.
+
+## Related
+
+- [[vault/arms/steel-csv-to-viewer|steel-csv-to-viewer]] — the steel CSV schema a recipe can produce
+- [[vault/arms/calc-room-map|calc-room-map]] — other code in the same crate

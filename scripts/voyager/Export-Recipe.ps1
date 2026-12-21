@@ -1,0 +1,70 @@
+<#
+.SYNOPSIS
+  Run a SQL recipe (recipes\<name>.json, production box only) and write its rows to a CSV.
+
+.DESCRIPTION
+  The recipe names the start class, the relation hops, and the columns to read (RecipeSql.cs; format in
+  vault/arms/sql-recipes.md). Relation GUIDs come from relations.json and interface ids from iids.json,
+  both next to this script and gitignored, like the recipes. The query is read-only.
+  Report counts and shapes only; never paste values off the box.
+
+  Needs Import-SqlExplorer.ps1 dot-sourced first.
+
+.EXAMPLE
+  .\Export-Recipe.ps1 -Recipe steel -ShowSql -Top 20      # the SQL on screen, 20 rows to C:\Temp\steel_top.csv
+  .\Export-Recipe.ps1 -Recipe steel -Count                # rows, distinct ids, non-null count per column; no CSV
+  .\Export-Recipe.ps1 -Recipe steel                       # all rows -> C:\Temp\steel.csv
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)][string] $Recipe,
+    [int]    $Top = 0,
+    [switch] $Count,
+    [switch] $ShowSql,
+    [string] $Out
+)
+$ErrorActionPreference = 'Stop'
+if (-not ("Voyager.RecipeSql" -as [type])) { throw "Dot-source Import-SqlExplorer.ps1 first (RecipeSql.cs must sit beside it)." }
+
+function Read-AliasMap([string]$Path) {
+    $d = New-Object 'System.Collections.Generic.Dictionary[string,string]'
+    if (Test-Path $Path) {
+        $j = Get-Content $Path -Raw | ConvertFrom-Json
+        foreach ($p in $j.PSObject.Properties) { if ($p.Name -notlike '_*') { $d[$p.Name] = [string]$p.Value } }
+    }
+    return , $d
+}
+$path = $(if (Test-Path $Recipe) { $Recipe } else { Join-Path $PSScriptRoot ("recipes\" + $Recipe + ".json") })
+if (-not (Test-Path $path)) { throw "No recipe $path (recipes live on the production box only; see recipes\*.example.json)." }
+$name = [IO.Path]::GetFileNameWithoutExtension($path)
+$rel = Read-AliasMap (Join-Path $PSScriptRoot "relations.json")
+$iid = Read-AliasMap (Join-Path $PSScriptRoot "iids.json")
+
+$q = [Voyager.RecipeSql]::Build((Get-Content $path -Raw), $rel, $iid, [Voyager.Atlas]::Plant, $Top)
+if ($ShowSql) { Write-Host ($(if ($Count) { $q.CountSql } else { $q.Sql })) }
+
+$t0 = Get-Date
+if ($Count) {
+    Invoke-Sql $q.CountSql | Format-List
+} else {
+    if (-not $Out) { $Out = $(if ($Top -gt 0) { "C:\Temp\${name}_top.csv" } else { "C:\Temp\$name.csv" }) }
+    $rows = @(Invoke-Sql $q.Sql)
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $w = New-Object IO.StreamWriter($Out, $false, (New-Object Text.UTF8Encoding($false)))
+    try {
+        $w.WriteLine((($q.Columns | ForEach-Object { '"' + $_ + '"' }) -join ','))
+        foreach ($r in $rows) {
+            $cells = foreach ($c in $q.Columns) {
+                $v = $r[$c]
+                if ($v -is [DBNull] -or $null -eq $v) { '' }
+                elseif ($v -is [double] -or $v -is [single] -or $v -is [decimal]) { ([double]$v).ToString('R', $inv) }
+                else { '"' + ([Convert]::ToString($v, $inv)).Replace('"', '""') + '"' }
+            }
+            $w.WriteLine(($cells -join ','))
+        }
+    } finally { $w.Close() }
+    $ids = @($rows | ForEach-Object { $_[$q.IdColumn] } | Sort-Object -Unique).Count
+    Write-Host ("{0} rows, {1} distinct {2} -> {3}" -f $rows.Count, $ids, $q.IdColumn, $Out)
+    if ($ids -ne $rows.Count) { Write-Warning "repeated $($q.IdColumn): a hop or lookup fans out; run -Count and check the joins" }
+}
+Write-Host ("[done] {0:0.0}s" -f ((Get-Date) - $t0).TotalSeconds)

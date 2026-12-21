@@ -26,9 +26,11 @@ if ($config.PSObject.Properties.Name -contains "connectTimeoutSeconds") {
 if (-not ("Voyager.SqlExplorer" -as [type])) {
     $csPath = Join-Path $PSScriptRoot "SqlExplorer.cs"
     $atlasPath = Join-Path $PSScriptRoot "Atlas.cs"
+    $recipePath = Join-Path $PSScriptRoot "RecipeSql.cs"
     $paths = @($csPath)
     if (Test-Path $atlasPath) { $paths += $atlasPath }   # Atlas must compile in the SAME Add-Type call
-    Add-Type -Path $paths -ReferencedAssemblies "System.Data", "System.Xml"
+    if ((Test-Path $atlasPath) -and (Test-Path $recipePath)) { $paths += $recipePath }   # uses Atlas roles
+    Add-Type -Path $paths -ReferencedAssemblies "System.Data", "System.Xml", "System.Web.Extensions"
 }
 
 [Voyager.SqlExplorer]::ConnectionString =
@@ -82,7 +84,7 @@ function Get-VoyagerRole {
 }
 
 # Relation labels: relations.json next to this script (GITIGNORED - it holds real GUIDs, production box only).
-# Shape: { "G_WBS": "<guid>", "G_MEM_XS": "<guid>", ... }  -> atlas prints --G_WBS--> instead of the GUID.
+# Shape: { "G_A": "<guid>", "G_B": "<guid>", ... }  -> atlas prints --G_A--> instead of the GUID.
 function Import-AtlasRelationMap {
     param([string]$Path = (Join-Path $PSScriptRoot "relations.json"))
     if (-not (Test-Path $Path)) { Write-Host "No relations.json - atlas prints relation GUIDs bare."; return }
