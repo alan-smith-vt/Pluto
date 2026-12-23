@@ -14,12 +14,15 @@
   .\Export-Recipe.ps1 -Recipe steel -ShowSql -Top 20      # the SQL on screen, 20 rows to C:\Temp\steel_top.csv
   .\Export-Recipe.ps1 -Recipe steel -Count                # rows, distinct ids, non-null count per column; no CSV
   .\Export-Recipe.ps1 -Recipe steel                       # all rows -> C:\Temp\steel.csv
+  .\Export-Recipe.ps1 -Recipe steel -Trace                # count after each step; the first step that loses every row is marked
+  .\Export-Recipe.ps1 -Recipe steel -Trace -ShowSql       # the same, with each step's SQL
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string] $Recipe,
     [int]    $Top = 0,
     [switch] $Count,
+    [switch] $Trace,
     [switch] $ShowSql,
     [string] $Out
 )
@@ -41,10 +44,22 @@ $rel = Read-AliasMap (Join-Path $PSScriptRoot "relations.json")
 $iid = Read-AliasMap (Join-Path $PSScriptRoot "iids.json")
 
 $q = [Voyager.RecipeSql]::Build((Get-Content $path -Raw), $rel, $iid, [Voyager.Atlas]::Plant, $Top)
-if ($ShowSql) { Write-Host ($(if ($Count) { $q.CountSql } else { $q.Sql })) }
+if ($ShowSql -and -not $Trace) { Write-Host ($(if ($Count) { $q.CountSql } else { $q.Sql })) }
 
 $t0 = Get-Date
-if ($Count) {
+if ($Trace) {
+    # rows / ids after each cumulative step; reached = rows where that step's node (or the filtered value) is present.
+    # LEFT JOINs never drop rows, so a node that finds nothing shows as reached 0 while rows stay put.
+    Write-Host ("{0,-4} {1,10} {2,10} {3,10}  {4}" -f "step", "rows", "ids", "reached", "what")
+    $flagged = $false
+    for ($i = 0; $i -lt $q.TraceSql.Count; $i++) {
+        if ($ShowSql) { Write-Host $q.TraceSql[$i] }
+        $r = @(Invoke-Sql $q.TraceSql[$i])[0]
+        $mark = ""
+        if (-not $flagged -and ([long]$r["rows"] -eq 0 -or [long]$r["reached"] -eq 0)) { $mark = "   <-- first step with nothing"; $flagged = $true }
+        Write-Host ("{0,-4} {1,10} {2,10} {3,10}  {4}{5}" -f $i, $r["rows"], $r["ids"], $r["reached"], $q.TraceLabels[$i], $mark)
+    }
+} elseif ($Count) {
     Invoke-Sql $q.CountSql | Format-List
 } else {
     if (-not $Out) { $Out = $(if ($Top -gt 0) { "C:\Temp\${name}_top.csv" } else { "C:\Temp\$name.csv" }) }

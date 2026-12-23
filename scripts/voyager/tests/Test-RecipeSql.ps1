@@ -159,6 +159,19 @@ WHERE b.classid = $($C.start) AND b.persistentFlag & 1024 = 0 AND nm.relationNam
     Check "-Count: rows 3, distinct 3, V1 non-null 2, Code non-null 2" ($cnt["rows"] -eq 3 -and $cnt["distinct Oid"] -eq 3 -and $cnt["V1"] -eq 2 -and $cnt["Code"] -eq 2)
     $qt = [Voyager.RecipeSql]::Build($recipe, $rel, $iid, "TPLANT", 2)
     Check "-Top 2" ([Voyager.SqlExplorer]::QueryReadOnly($qt.Sql).Rows.Count -eq 2)
+
+    # -Trace: start, 6 nodes, all joins, filter value + filter applied = 10 steps
+    function TraceCounts($qq) { for ($i = 0; $i -lt $qq.TraceSql.Count; $i++) { $t = @([Voyager.SqlExplorer]::QueryReadOnly($qq.TraceSql[$i]))[0]; ,@([long]$t["rows"], [long]$t["reached"]) } }
+    $tc = @(TraceCounts $q)
+    Check "trace: 10 steps, labels match" ($q.TraceSql.Count -eq 10 -and $q.TraceLabels.Count -eq 10 -and $q.TraceLabels[4] -like "node n4 (in from n3, class 505)*")
+    Check "trace: live start 5, required n6 drops to 4, filter to 3" ($tc[0][0] -eq 5 -and $tc[1][0] -eq 5 -and $tc[6][0] -eq 4 -and $tc[9][0] -eq 3)
+    Check "trace: every node reached on the healthy recipe" (@($tc | Where-Object { $_[1] -eq 0 }).Count -eq 0)
+    $broken = [Voyager.RecipeSql]::Build($recipe.Replace('"from": "n3",  "dir": "in"', '"from": "n3",  "dir": "out"'), $rel, $iid, "TPLANT", 0)
+    $tb = @(TraceCounts $broken)
+    $first = -1; for ($i = 0; $i -lt $tb.Count; $i++) { if ($first -lt 0 -and ($tb[$i][0] -eq 0 -or $tb[$i][1] -eq 0)) { $first = $i } }
+    Check "trace: a mistyped hop direction is the first step with nothing (step $first = $($broken.TraceLabels[[Math]::Max($first,0)]))" ($first -eq 4 -and $tb[4][0] -eq 5)
+    $log = & (Join-Path $tmp "Export-Recipe.ps1") -Recipe items -Trace 6>&1 | Out-String
+    Check "Export-Recipe -Trace prints 10 steps, nothing flagged" (([regex]::Matches($log, "(?m)^\d+\s+\d+")).Count -eq 10 -and $log -notmatch "first step with nothing")
     foreach ($d in "TPLANT_MDB", "TPLANT_CDB") { Exec "ALTER DATABASE [$d] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [$d]" }
 }
 Remove-Item -Recurse -Force $tmp

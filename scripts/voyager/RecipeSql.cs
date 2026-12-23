@@ -39,6 +39,10 @@ namespace Voyager
         public List<string> Columns = new List<string>();
         public string IdColumn;
         public string CountSql;                  // rows, distinct ids, non-null count per column
+        // -Trace: one count query per step (start class, each node, all columns, each filter), cumulative.
+        // Each returns rows, ids (distinct start oids) and reached (rows where that step's node / value is not null).
+        public List<string> TraceLabels = new List<string>();
+        public List<string> TraceSql = new List<string>();
     }
 
     public static class RecipeSql
@@ -63,6 +67,8 @@ namespace Voyager
             int liveMask = Int(anchor, "liveMask", 0);
             string idColumn = Str(anchor, "idColumn", "Oid"); CheckIdent(idColumn, "anchor.idColumn");
             nodeOid["anchor"] = "a.oid";
+            // trace steps for the nodes: label, length of the join text up to and including that node, node oid
+            var stepLabel = new List<string>(); var stepLen = new List<int>(); var stepExpr = new List<string>();
 
             int h = 0;
             foreach (object o in List(r, "nodes"))
@@ -83,6 +89,8 @@ namespace Voyager
                     string coll = Bool(n, "collate", false) ? " COLLATE DATABASE_DEFAULT" : "";
                     joins.AppendFormat("{0} {1}{2} {3} ON {3}.{4}{5} = {6}{5}\r\n", join, P(plant, db), table, al, nameCol, coll, nodeRel[from]);
                     nodeOid[name] = al + "." + oidCol;
+                    stepLabel.Add(String.Format("node {0} (byName {1}.{2}){3}", name, table, nameCol, join == "JOIN" ? ", required" : ""));
+                    stepLen.Add(joins.Length); stepExpr.Add(nodeOid[name]);
                     continue;
                 }
                 string dir = Str(n, "dir", "out");
@@ -101,6 +109,9 @@ namespace Voyager
                     join, near, far, P(plant, db), cls, conds.Count > 0 ? " WHERE " + String.Join(" AND ", conds.ToArray()) : "", al, nodeOid[from]);
                 nodeOid[name] = al + ".farOid";
                 nodeRel[name] = al + ".relationName";
+                stepLabel.Add(String.Format("node {0} ({1} from {2}{3}{4}){5}", name, dir, from, rel != null ? ", " + rel : "",
+                    oc != null ? ", class " + Convert.ToString(oc, CultureInfo.InvariantCulture) : "", join == "JOIN" ? ", required" : ""));
+                stepLen.Add(joins.Length); stepExpr.Add(nodeOid[name]);
             }
 
             // columns: plain node fields, physical tables (one join per table + node), EAV pivots (one per table + node + iid)
@@ -168,17 +179,43 @@ namespace Voyager
             var where = new List<string>();
             where.Add("a.classid = " + anchorClass);
             if (liveMask > 0) { where.Add(String.Format("a.persistentFlag & {0} = 0", liveMask)); }
+            int anchorConds = where.Count;
+            var filterLabel = new List<string>(); var filterExpr = new List<string>();
             foreach (object o in List(r, "where"))
             {
                 var w = (Dictionary<string, object>)o;
                 string col = Str(w, "column", null);
                 string ex; if (col == null || !colExpr.TryGetValue(col, out ex)) { throw new Exception("where: unknown column '" + col + "'"); }
-                if (w.ContainsKey("like")) { where.Add(ex + " LIKE " + Quote(Str(w, "like", ""))); }
-                else if (Bool(w, "notNull", false)) { where.Add(ex + " IS NOT NULL"); }
+                if (w.ContainsKey("like")) { where.Add(ex + " LIKE " + Quote(Str(w, "like", ""))); filterLabel.Add("filter " + col + " LIKE " + Quote(Str(w, "like", ""))); }
+                else if (Bool(w, "notNull", false)) { where.Add(ex + " IS NOT NULL"); filterLabel.Add("filter " + col + " not null"); }
                 else { throw new Exception("where on '" + col + "': give like or notNull"); }
+                filterExpr.Add(ex);
             }
 
             string body = "FROM " + P(plant, adb) + "CoreBaseClass a\r\n" + joins + "WHERE " + String.Join("\r\n  AND ", where.ToArray());
+
+            // trace: cumulative steps; "reached" = rows where the step's node oid (or the filtered column) is not null
+            string allJoins = joins.ToString();
+            Func<string, int, string, string> traceSql = (jn, nWhere, reached) =>
+                "SELECT COUNT(*) AS [rows], COUNT(DISTINCT a.oid) AS [ids], COUNT(" + reached + ") AS [reached] FROM " + P(plant, adb) + "CoreBaseClass a\r\n" + jn +
+                "WHERE " + String.Join("\r\n  AND ", where.GetRange(0, nWhere).ToArray());
+            q.TraceLabels.Add("start class " + anchorClass + (liveMask > 0 ? ", live (flag " + liveMask + " clear)" : ""));
+            q.TraceSql.Add(traceSql("", anchorConds, "a.oid"));
+            for (int i = 0; i < stepLabel.Count; i++)
+            {
+                q.TraceLabels.Add(stepLabel[i]);
+                q.TraceSql.Add(traceSql(allJoins.Substring(0, stepLen[i]), anchorConds, stepExpr[i]));
+            }
+            q.TraceLabels.Add("all column joins");
+            q.TraceSql.Add(traceSql(allJoins, anchorConds, "a.oid"));
+            for (int i = 0; i < filterLabel.Count; i++)
+            {
+                // reached = rows that have a value in the filtered column before the filter (all empty = the hop behind it)
+                q.TraceLabels.Add(filterLabel[i] + " (reached = value present before it)");
+                q.TraceSql.Add(traceSql(allJoins, anchorConds + i, filterExpr[i]));
+                q.TraceLabels.Add(filterLabel[i] + " applied");
+                q.TraceSql.Add(traceSql(allJoins, anchorConds + i + 1, "a.oid"));
+            }
             q.Sql = "SELECT " + (top > 0 ? "TOP " + top + " " : "") + String.Join(",\r\n       ", select.ToArray()) + "\r\n" + body;
             var counts = new List<string>();
             counts.Add("COUNT(*) AS [rows]"); counts.Add("COUNT(DISTINCT q." + idColumn + ") AS [distinct " + idColumn + "]");

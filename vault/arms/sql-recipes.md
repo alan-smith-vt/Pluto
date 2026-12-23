@@ -28,6 +28,8 @@ Placeholders: `recipes/example.example.json`, `iids.example.json`, `relations.ex
 .\Export-Recipe.ps1 -Recipe <name>                    # all rows -> C:\Temp\<name>.csv
 ```
 
+When a recipe returns fewer rows than expected (or none), `-Trace` runs one count per step, cumulatively: the start class, each node in recipe order, all column joins, then each filter (first the filtered value present before it, then the filter applied). Columns: rows, distinct start ids, and reached = rows where that step's node (or value) is present. A LEFT JOIN never drops rows, so a node that finds nothing shows as reached 0 with rows unchanged; a required node drops rows. The first step with 0 rows or 0 reached is marked. `-Trace -ShowSql` prints each step's SQL.
+
 The CSV has the recipe's columns in order, the id column first, with invariant numbers (`R` round trip). The runner warns when ids repeat, which means a hop or lookup fans out.
 
 ## Recipe format
