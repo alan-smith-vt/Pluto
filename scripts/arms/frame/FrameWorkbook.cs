@@ -47,11 +47,6 @@ public sealed class FrameWorkbookResult
 // link opens the host's file.
 public sealed class FrameWorkbookRun : WbRun
 {
-    public string HostMenu;         // a host project's menu file, as the Start sheet links to it; null = the workbook's own
-
-    public bool OwnMenu { get { return string.IsNullOrEmpty(HostMenu); } }
-    public string MenuCmd { get { return OwnMenu ? Name + ".cmd" : HostMenu; } }
-
     public static FrameWorkbookRun For(string xlsxPath, string repoRoot, string sourcePath) { return For(xlsxPath, repoRoot, sourcePath, null); }
 
     public static FrameWorkbookRun For(string xlsxPath, string repoRoot, string sourcePath, string hostMenu)
@@ -62,40 +57,10 @@ public sealed class FrameWorkbookRun : WbRun
         return r;
     }
 
-    // the menu's launcher: the runner with -Menu, in a window that closes at Quit and stays when the runner ends in
-    // an error before its menu (a repo that moved, a workbook renamed)
-    public string MenuText()
-    {
-        var sb = new StringBuilder();
-        sb.Append("@echo off\n");
-        sb.Append("rem Pluto: the menu of " + Echo(Name) + ".xlsx, the workbook beside this file (STAAD, SAP2000, the 3D viewer).\n");
-        sb.Append("rem Written by Build-Frame.ps1 with the workbook (-Xlsx, -NewWorkbook, -Refresh or -Launchers writes it again).\n");
-        sb.Append("title Pluto - " + Echo(Name) + "\n");
-        sb.Append("\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -ExecutionPolicy Bypass -File \"" + Bat(Script) +
-                  "\" -In \"%~dp0" + Bat(Name) + ".xlsx\" -Out \"%~dp0" + Bat(Out) + "\" -Menu\n");
-        sb.Append("if not %errorlevel%==0 pause\n");
-        return sb.ToString();
-    }
+    // the menu's launcher (the kit's: WbRun.MenuText, ForeignMenu, WriteMenu)
+    public string MenuText() { return MenuText("Build-Frame.ps1", "STAAD, SAP2000, the 3D viewer"); }
 
-    // a file of the menu's name that this runner did not write (no "rem Pluto:" line): never written over
-    public bool ForeignMenu()
-    {
-        if (!OwnMenu) return false;
-        string p = Path.Combine(Folder, MenuCmd);
-        if (!File.Exists(p)) return false;
-        try { return File.ReadAllText(p, Encoding.Default).IndexOf("rem Pluto:", StringComparison.OrdinalIgnoreCase) < 0; }
-        catch (IOException) { return true; }
-        catch (UnauthorizedAccessException) { return true; }
-    }
-
-    // the menu's launcher beside the workbook; returns the files written: none for a host project's menu, or where a
-    // file of that name is not this runner's
-    public List<string> WriteLaunchers()
-    {
-        var done = new List<string>();
-        if (OwnMenu && !ForeignMenu()) done.Add(WriteLauncher(MenuCmd, MenuText()));
-        return done;
-    }
+    public List<string> WriteLaunchers() { return WriteMenu(MenuText()); }
 }
 
 public static class FrameWorkbook

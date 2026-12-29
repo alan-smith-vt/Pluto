@@ -117,12 +117,26 @@ public sealed class XlsxScrollBar
     public bool Horizontal = true;
     public int Min, Max = 100, Value, Step = 1, Page = 10;
     public string Link = "";                  // the cell it writes to, named with its sheet ("'3D View'!$C$17")
+    public bool Flat;                         // drawn without Excel's 3-D shading (Format Control's box, unticked)
+    // a slim bar: Thick pixels across, Gap pixels in from the top of its row (the left of its column, when it stands);
+    // it then lies inside the one row (column) it starts in, and the cells keep their size. 0: it fills its cells
+    public int Thick, Gap;
+
+    // left column, offset, top row, offset, right column, offset, bottom row, offset (offsets in pixels)
+    internal string Anchor()
+    {
+        if (Thick <= 0) return Col + ", 0, " + Row + ", 0, " + ToCol + ", 0, " + ToRow + ", 0";
+        if (Horizontal) return Col + ", 0, " + Row + ", " + Gap + ", " + ToCol + ", 0, " + Row + ", " + (Gap + Thick);
+        return Col + ", " + Gap + ", " + Row + ", 0, " + Col + ", " + (Gap + Thick) + ", " + ToRow + ", 0";
+    }
 }
 
-// an XY scatter chart on a sheet: one oneCellAnchor at (Col, Row), Width x Height (cm)
+// an XY scatter chart on a sheet: at (Col, Row), Width x Height (cm), whatever the cells' sizes (a oneCellAnchor); or,
+// with ToCol and ToRow, filling the cells from (Col, Row) to the top left of (ToCol, ToRow) (a twoCellAnchor), so that
+// what is placed on the cells beside it (a scroll bar) stays along its edge at any zoom of the sheet
 public sealed class XlsxChart
 {
-    public int Col, Row;
+    public int Col, Row, ToCol = -1, ToRow = -1;
     public double WidthCm = 16, HeightCm = 16;
     public string Title;
     public bool Axes;                         // false: axes deleted (no ticks, no labels), scaling kept
@@ -143,11 +157,14 @@ public sealed class XlsxChart
 
     internal string DrawingXml(int chartRel, int id)
     {
-        return "<xdr:oneCellAnchor><xdr:from><xdr:col>" + Col + "</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>" + Row + "</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>" +
-               "<xdr:ext cx=\"" + Cm(WidthCm) + "\" cy=\"" + Cm(HeightCm) + "\"/><xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"" + id + "\" name=\"Chart " + id + "\"/>" +
+        bool cells = ToCol >= 0 && ToRow >= 0;
+        string tag = cells ? "twoCellAnchor" : "oneCellAnchor";
+        return "<xdr:" + tag + (cells ? " editAs=\"twoCell\"" : "") + "><xdr:from><xdr:col>" + Col + "</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>" + Row + "</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>" +
+               (cells ? "<xdr:to><xdr:col>" + ToCol + "</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>" + ToRow + "</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>"
+                      : "<xdr:ext cx=\"" + Cm(WidthCm) + "\" cy=\"" + Cm(HeightCm) + "\"/>") + "<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"" + id + "\" name=\"Chart " + id + "\"/>" +
                "<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic>" +
                "<a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:chart xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" r:id=\"rId" + chartRel + "\"/>" +
-               "</a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:oneCellAnchor>";
+               "</a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:" + tag + ">";
     }
 
     internal string Xml()
@@ -502,9 +519,9 @@ public sealed class XlsxBookSheet
             // (48 pt a column and 15 pt a row: the defaults)
             sb.Append("<v:shape id=\"_x0000_s" + (sheetNo * 1024 + 1 + k++) + "\" type=\"#_x0000_t201\" style=\"position:absolute;margin-left:" + (c.Col * 48) + "pt;margin-top:" + (c.Row * 15) +
                       "pt;width:" + (Math.Max(1, c.ToCol - c.Col) * 48) + "pt;height:" + (Math.Max(1, c.ToRow - c.Row) * 15) + "pt;z-index:" + k + ";mso-wrap-style:tight\" stroked=\"f\" strokecolor=\"windowText [64]\" o:insetmode=\"auto\">" +
-                      "<o:lock v:ext=\"edit\" rotation=\"t\"/><x:ClientData ObjectType=\"Scroll\"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>" + c.Col + ", 0, " + c.Row + ", 0, " + c.ToCol + ", 0, " + c.ToRow + ", 0</x:Anchor>" +
+                      "<o:lock v:ext=\"edit\" rotation=\"t\"/><x:ClientData ObjectType=\"Scroll\"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>" + c.Anchor() + "</x:Anchor>" +
                       "<x:PrintObject>False</x:PrintObject><x:AutoLine>False</x:AutoLine><x:FmlaLink>" + XlsxBook.Escape(c.Link) + "</x:FmlaLink><x:Val>" + c.Value + "</x:Val><x:Min>" + c.Min + "</x:Min><x:Max>" + c.Max +
-                      "</x:Max><x:Inc>" + c.Step + "</x:Inc><x:Page>" + c.Page + "</x:Page><x:Dx>15</x:Dx>" + (c.Horizontal ? "<x:Horiz/>" : "") + "</x:ClientData></v:shape>");
+                      "</x:Max><x:Inc>" + c.Step + "</x:Inc><x:Page>" + c.Page + "</x:Page><x:Dx>15</x:Dx>" + (c.Horizontal ? "<x:Horiz/>" : "") + (c.Flat ? "<x:NoThreeD/><x:NoThreeD2/>" : "") + "</x:ClientData></v:shape>");
         }
         sb.Append("</xml>");
         return sb.ToString();

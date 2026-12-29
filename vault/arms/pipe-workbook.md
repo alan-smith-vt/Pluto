@@ -44,8 +44,9 @@ Code:
 # a CAESAR job -> a workbook (or: -In line.toml -Xlsx, or -NewWorkbook -Out <project dir>\new_line)
 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\caesar\Build-Pipe.ps1 -In "<project dir>\job.cii" -Xlsx
 
-# edit job.xlsx in Excel; keep a preview current while you do (Ctrl+C stops)
-powershell.exe ... -File scripts\caesar\Build-Pipe.ps1 -In "<project dir>\job.xlsx" -Out "<project dir>\job_v2" -Preview -Watch
+# edit job.xlsx in Excel with Pluto's viewer open on it: every save shows there (Enter in the runner's window stops).
+# The workbook's menu does the same: double-click job.cmd beside it, and choose 3
+powershell.exe ... -File scripts\caesar\Build-Pipe.ps1 -In "<project dir>\job.xlsx" -Out "<project dir>\job_v2" -View
 
 # when the view looks right
 powershell.exe ... -File scripts\caesar\Build-Pipe.ps1 -In "<project dir>\job.xlsx" -Out "<project dir>\job_v2" -Cii
@@ -237,7 +238,12 @@ powershell.exe ... -File scripts\caesar\Build-Pipe.ps1 -In "<project dir>\job.xl
 >   - nothing in it would change.
 >
 >   Otherwise it was changed outside (CAESAR, a person): the run stops, shows the differences, and needs `-Force`.
-> - **Launchers beside the workbook** (2026-10-23, `PipeWorkbookRun`): `-Xlsx` and `-NewWorkbook` also write `<name> - preview.cmd` (`-Preview -Watch`) and `<name> - cii.cmd` (`-Cii -Preview`, then waits so the report can be read). They find the workbook beside themselves (`%~dp0`); the runner's path is the one at write time.
+> - **One launcher beside the workbook, a menu** (2026-12-29, `PipeWorkbookRun`; the frame workbook's way): `-Xlsx`, `-NewWorkbook`, `-Refresh` and `-Launchers` write `<name>.cmd`, which runs `Build-Pipe.ps1 -In <name>.xlsx -Menu`. It finds the workbook beside itself (`%~dp0`); the runner's path is the one at write time.
+>   - **The menu** asks for a number until Q: **1** write the `.cii` for CAESAR II (`-Cii -Preview`), **2** write the viewer files (`-Preview`), **3** write them and open the 3D viewer (`-View`). Each choice is the runner again in a process of its own: its report shows in the window, the menu says how it ended and comes back.
+>   - **`-View`** writes the viewer's two files and opens Pluto's viewer on them in the default browser. The runner serves the viewer and those two files to this machine only (`http://localhost:<port>/`) until Enter is pressed in its window. Meanwhile it follows the workbook: every save writes the two files again, and the viewer (opened with Auto-reload on) shows the model a few seconds later, the camera kept. A save that does not build is said in the window; the viewer keeps the model of the last save that did. Not with `-Watch`. Where the listener cannot start, the viewer is opened as a file and the two files to choose are named.
+>   - It is the frame workbook's code ([[vault/arms/frame-workbook|frame-workbook]]): `scripts\lib\WorkbookRun.ps1`, loaded by both runners.
+>   - **Until 2026-12-29** there were two launchers, `<name> - preview.cmd` (`-Preview -Watch`, which rebuilt the files and opened no viewer) and `<name> - cii.cmd` (`-Cii -Preview`). They are no longer written and never deleted. `-Refresh` gives a workbook of before the menu and its link; `-Launchers` writes the menu again and leaves the workbook as it is.
+>   - A `<name>.cmd` that is not Pluto's (no `rem Pluto:` line) is left as it is, with a warning.
 >   - Outputs go beside the workbook under its name. A workbook made from a `.cii` of the same name in the same folder writes to `<name>_edit` instead, so the CAESAR job it came from is never written over.
 >   - Why not buttons in Excel: they need macros (an `.xlsm`), which production machines block, and the workbook would stop being plain data.
 > - **`<base>.build.json`** records what was written from what: the `.cii`'s bytes, the model and the input fingerprints, and the preview's model. It is how the runner knows its own `.cii` and the previewed model.
@@ -279,7 +285,7 @@ powershell.exe ... -File scripts\caesar\Build-Pipe.ps1 -In "<project dir>\job.xl
 >   - **Not flagged:** a bend not followed by the row leaving it. The `.cii` is written with that row moved up (8E), and the workbook stays as it is.
 >   - **Long rules** are worked out per row on the hidden PlotCalc sheet, so every conditional-format formula stays short; the Start checks that look a node up do so per row on the hidden CheckCalc sheet.
 >   - **A rule finds its PlotCalc row by `ROW()`** (`INDEX(PlotCalc!$I:$I,ROW())`), never by naming the cell (2026-11-01): Excel keeps a named cell when a row is inserted above the rule's first row, and every highlight then fell one row low (a rigid's missing weight shown on the row below it).
-> - **Build it from here** (Start sheet, under the steps): links to the two launchers (relative, so they follow the folder), to Pluto's viewer page and to the folder, and the PowerShell command each launcher runs, built from `CELL("filename")` so it names the workbook where it is now (the path at write time where `CELL` gives none, e.g. in LibreOffice). Excel asks before it follows a link to a `.cmd` file; where policy stops it, double-click the file in the folder.
+> - **Build it from here** (Start sheet, under the steps): one link to the workbook's menu ("Open the menu"; relative, so it follows the folder), links to Pluto's viewer page and to the folder, and the PowerShell command of each of the menu's steps and of Refresh, built from `CELL("filename")` so it names the workbook where it is now (the path at write time where `CELL` gives none, e.g. in LibreOffice). Excel asks before it follows a link to a `.cmd` file; where policy stops it, double-click the file in the folder.
 > - **Start's checks** count those cells live: error values; text where a number belongs (per sheet); rows without From / To; unknown names and types; unknown element Ids; vectors outside 1–9; nodes on no element; bend node numbers used twice; Ids used twice; and each CAESAR rule above. Each shows OK, check (amber) or fix (red).
 > - **Kept as before:** the input sheets keep their columns, values and order (node numbers are formulas carrying their values, see Node numbers), so the reader is unchanged. Start, 3D View, Nodes, Carried and the hidden sheets are never read. Only the input sheets' cells are read, so the plot's formulas never trip the "formula with no saved value" check. The workbook asks Excel to calculate everything when it opens.
 
@@ -289,14 +295,19 @@ powershell.exe ... -File scripts\caesar\Build-Pipe.ps1 -In "<project dir>\job.xl
 >   - **Highlight element:** an Id, drawn thick and orange with a marker; Figures names its nodes, length and type.
 >   - **Node numbers:** yes / no. Labels taken from cells need Excel 2013 or later; LibreOffice does not show them.
 >   - **Restraints:** yes / no.
-> - **Zoom (2026-12-29, draft: not yet opened in Excel):** dragged, not typed.
+> - **Zoom (2026-12-29):** dragged, not typed. The sliders opened and worked in Excel; the sheet's layout since
+>   (below) is checked through LibreOffice only.
 >   - **Zoom** has a slider under it (1 to 50; the cell takes a typed number too).
->   - **Two sliders** lie along the picture's bottom and right edges and move it left / right and up / down.
 >   - **The whole model** is drawn small under the Zoom block, with an orange box on it: what the picture shows.
+>   - **Two sliders** lie along that small picture's right side and under it, and move the box: up / down and left /
+>     right.
 >   - **Centre on node** puts a node at the picture's middle; the sliders then move from there.
->   - An element that leaves the picture is cut at its edge. At zoom 1 the picture is the whole model.
->   - The sliders are Excel's scroll bars, each linked to a cell: no macro
->     ([[vault/arms/workbook-kit|workbook-kit]]).
+>   - An element that leaves the picture is cut at its edge. A node number or restraint marker outside it is not drawn. At zoom 1 the
+>     picture is the whole model, whatever the sliders say.
+>   - The sliders are Excel's scroll bars, each linked to a cell: no macro. How it is built:
+>     [[vault/arms/workbook-kit|workbook-kit]].
+> - **The sheet:** the controls and Zoom in a panel on the left, the picture beside it with nothing on its edges, the
+>   figures, the key and the note in a panel on its right.
 > - **Drawn:**
 >   - the pipe;
 >   - rigids, valves and flanges as thick dark lines;

@@ -18,9 +18,11 @@
 #                   otherwise (CAESAR or someone changed it) -Force is needed. The report says whether the model is
 #                   the one you previewed ("[review ]"). The model's checks follow ("[checks ]": the errors CAESAR's
 #                   error checker stops on and the warnings, as the viewer's Checks panel lists them).
-#         -Xlsx     <base>.xlsx, the model as a workbook to edit (never written over the input), with two launchers beside
-#                   it that the Start sheet links to: "<base> - preview.cmd" (-Preview -Watch) and "<base> - cii.cmd"
-#                   (-Cii -Preview); -NewWorkbook writes them too (PipeWorkbookRun).
+#         -Xlsx     <base>.xlsx, the model as a workbook to edit (never written over the input), with its launcher beside
+#                   it that the Start sheet links to: "<base>.cmd", this runner's menu (-Menu); -NewWorkbook and
+#                   -Refresh write it too (PipeWorkbookRun). One launcher is written, where there were two until
+#                   2026-12-29 ("<base> - preview.cmd" and "<base> - cii.cmd"): those are neither written nor deleted.
+#                   A file of the menu's name that this runner did not write is left as it is, and said.
 #                   An existing <base>.xlsx this runner wrote and nobody has saved since (the stamp says so) is
 #                   replaced; one with edits asks first ("Overwrite the workbook?", Keep by default), the old one kept
 #                   as <base>.xlsx.bak. With no one to ask (-NonInteractive), the run stops: -Force replaces it (with
@@ -29,8 +31,37 @@
 #         -Preview  <base>.bin + <base>.features.json for the viewer, built from the model in memory (what
 #                   Run-Caesar.ps1 makes of the .cii): look before CAESAR does. Written to temporary names and moved
 #                   into place, so a viewer reloading them never sees half a file.
+#         -View     -Preview's two files, then Pluto's viewer with that model loaded. A page opened as a file may not
+#                   read the files beside it, so this runner serves them, to this machine only: the repo's viewer\
+#                   folder and the model's two files at http://localhost:<a free port>/ (System.Net.HttpListener), the
+#                   default browser opened at index.html?bin=model/<base>.bin&features=model/<base>.features.json.
+#                   It serves until Enter is pressed in its window, then stops; the viewer's Reload and Auto-reload
+#                   work while it serves. With a pipe workbook (-In <name>.xlsx) it follows the workbook meanwhile:
+#                   every save writes the viewer's two files again (those two only: no .cii or workbook), and the
+#                   viewer, opened with Auto-reload on (&auto=1 in its address), reads them again by itself. A save
+#                   that does not build is said in this window; the viewer keeps the model of the last save that did.
+#                   Where the listener cannot start (access denied, the port taken) it says so in one line, opens
+#                   viewer\index.html as a file and the model's folder, and says which two files to choose there.
+#                   Not with -Watch (it follows the workbook itself). The frame workbook's -View, the same code
+#                   (scripts\lib\WorkbookRun.ps1).
+#                   -NoOpen: nothing is opened (no browser, no folder); the address is said, and served all the same.
+#                   For a test: -ViewSeconds <n> stops serving after n seconds (with no window to press Enter in, 60
+#                   by default) and -ViewPort <n> takes that port, not a free one.
+#                     ... -File scripts\caesar\Build-Pipe.ps1 -In "<project dir>\line.xlsx" -View
 #         -Compare <file>  the model against another (.cii, .toml, .xlsx or .pipe.json) by meaning: elements, node
 #                   positions (CAESAR's rules), restraints, SIFs, loads, carried data -- e.g. CAESAR's own re-export
+#   -Menu           -In <x>.xlsx: the workbook's menu, what its launcher "<x>.cmd" runs. It asks for a number until Q:
+#                     1  Write the CAESAR II file (.cii)      -Cii -Preview
+#                     2  Write the viewer files               -Preview
+#                     3  Write them and open the 3D viewer    -View
+#                     Q  Quit
+#                   Each choice is this runner again in a process of its own, with that step's switches and the menu's
+#                   -In and -Out (and -ModelId, -Force, -NoOpen, -ViewSeconds, -ViewPort when given): its report shows
+#                   in the window, and the menu says how it ended (its exit code) and comes back. Q, or the end of a
+#                   piped input, ends the menu with exit code 0. With the output piped, RESULT {"kind":"menu" ...}
+#                   lists the steps run and their exit codes.
+#   -Launchers      -In <x>.xlsx: the workbook's launcher (its menu) written again, the workbook itself left as it is
+#                   (a folder that moved, a launcher deleted).
 #   -Watch          keep running: rebuild the chosen outputs (default -Preview) every time the input is saved; an
 #                   input that does not build is reported and the last good outputs stay. Ctrl+C stops.
 #   -NewWorkbook    start a model: -Out <base> gets <base>.xlsx, a small template (two legs, a bend, two anchors and a
@@ -41,7 +72,7 @@
 #                   step, the previous file kept beside it as <workbook>.xlsx.bak. What was typed stays as typed:
 #                   formulas (live node numbers, worked-out deltas), entries such as a bend radius "LR", blanks, your
 #                   own columns (after Pluto's) and sheets (values and formulas); formatting of your own is only in
-#                   the .bak. Its launchers are written again too.
+#                   the .bak. Its launcher is written again too (a workbook of before 2026-12-29 gets the menu).
 #   -Seed <.cii>    a .toml model (or -NewWorkbook) takes that CAESAR job's settings: VERSION lines, UNITS (English
 #                   only), execution options, first allowables block
 #   -Set "a=1;b=2"  overrides [parameters] of a .toml
@@ -81,11 +112,20 @@ param(
     [switch]$Refresh,
     [string]$Seed,
     [switch]$Force,
-    [string]$ModelId
+    [string]$ModelId,
+    [switch]$Launchers,
+    [switch]$Menu,
+    [switch]$View,
+    [switch]$NoOpen,
+    [int]$ViewSeconds = 0,
+    [int]$ViewPort = 0
 )
 $ErrorActionPreference = "Stop"
 # the console report (scripts\lib\Console.ps1): Say, Lines, Head, Result, Summary, Fail, Q; this runner's own steps
 . (Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) "lib") "Console.ps1")
+# what the workbook runners share (scripts\lib\WorkbookRun.ps1): Write-Menu, Run-Menu, Show-Viewer
+. (Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) "lib") "WorkbookRun.ps1")
+$script:MenuWhat = "CAESAR II, the 3D viewer"
 $script:NoteTitle = "in the .cii, to check in CAESAR after the import"
 $script:Tags["checks"] = @("checks", "", "checks"); $script:Tags["review"] = @("review", "", "checks")
 $script:Tags["preview"] = @("preview", "", "out"); $script:Tags["open"] = @("open", "", "out")
@@ -134,7 +174,7 @@ function Set-StampXlsx([string]$file, [string]$stamp, [string]$format, [string]$
 if ($NewWorkbook) {
     if ($In) { Fail "Build-Pipe: -NewWorkbook starts a model from the template: give -Out <base>, not -In" }
     if (-not $Out) { Fail "Build-Pipe: -NewWorkbook needs -Out <project dir>\<name> (the workbook is <name>.xlsx)" }
-    if ($Cii -or $Json -or $Preview -or $Xlsx -or $Compare -or $Watch -or $Set) { Fail "Build-Pipe: -NewWorkbook writes the workbook only; edit it, then run -In <name>.xlsx" }
+    if ($Cii -or $Json -or $Preview -or $Xlsx -or $Compare -or $Watch -or $Set -or $Menu -or $View -or $Launchers) { Fail "Build-Pipe: -NewWorkbook writes the workbook only; edit it, then run -In <name>.xlsx" }
     $kind = "new"; $inPath = $null; $jobName = ([IO.Path]::GetFileName(($Out.TrimEnd('\', '/') -replace '\.xlsx$', ''))) -replace ' ', '_'
 } else {
     if (-not $In) { Fail "Build-Pipe: give -In <.xlsx | .toml | .cii | .pipe.json>, or -NewWorkbook -Out <base>" }
@@ -149,6 +189,20 @@ if ($NewWorkbook) {
     if ($Set -and $kind -ne "toml") { Fail "Build-Pipe: -Set overrides [parameters] of a .toml config" }
     if ($Seed -and $kind -ne "toml") { Fail "Build-Pipe: -Seed gives a new (.toml or -NewWorkbook) model a CAESAR job's settings; a .cii, .xlsx or .pipe.json has its own" }
     $jobName = ([IO.Path]::GetFileName($inPath) -replace '\.pipe\.json$', '' -replace '\.[^.]+$', '') -replace ' ', '_'
+}
+if ($Menu) {
+    if ($kind -ne "xlsx") { Fail "Build-Pipe: -Menu takes -In <pipe workbook>.xlsx" }
+    if ($Cii -or $Xlsx -or $Json -or $Preview -or $View -or $Watch -or $Compare -or $Refresh -or $Launchers -or $Seed) { Fail "Build-Pipe: -Menu is the workbook's menu, and its choices are the steps: give it -In <workbook>.xlsx (and -Out) only" }
+}
+if ($Launchers) {
+    if ($kind -ne "xlsx") { Fail "Build-Pipe: -Launchers takes -In <pipe workbook>.xlsx" }
+    if ($Out -or $Cii -or $Xlsx -or $Json -or $Preview -or $View -or $Watch -or $Compare -or $Refresh -or $Seed) { Fail "Build-Pipe: -Launchers writes the workbook's launcher again and nothing else" }
+}
+if ($View) {
+    if ($NewWorkbook -or $Refresh) { Fail "Build-Pipe: -View shows a model it builds: not with -NewWorkbook or -Refresh" }
+    if ($Watch) { Fail "Build-Pipe: -View is not for -Watch: it follows the workbook itself while it serves the viewer (every save rebuilds the viewer's files). Leave -Watch out." }
+    if ($ViewSeconds -lt 0 -or $ViewPort -lt 0 -or $ViewPort -gt 65535) { Fail "Build-Pipe: -ViewSeconds is a number of seconds, and -ViewPort a port (1 to 65535)" }
+    $Preview = $true
 }
 if ($Refresh) {
     if ($kind -ne "xlsx") { Fail "Build-Pipe: -Refresh rewrites a workbook in this version's layout: give -In <workbook>.xlsx" }
@@ -168,9 +222,10 @@ if ($Out) {
 }
 $outBase = [IO.Path]::GetFullPath($outBase)
 $ciiFile = $outBase + ".cii"; $csvFile = $outBase + ".nodes.csv"; $jsonFile = $outBase + ".pipe.json"; $xlsxFile = $outBase + ".xlsx"; $stampFile = $outBase + ".build.json"
+$binFile = $outBase + ".bin"; $scFile = $outBase + ".features.json"                          # the viewer's two files
 if ($Refresh) { $outBase = $inPath.Substring(0, $inPath.Length - 5); $xlsxFile = $inPath }   # in place
-if ($Cii -or $Json -or $Preview -or $Xlsx -or $NewWorkbook -or $Refresh) {
-    $repoRoot = (Resolve-Path -LiteralPath (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))).ProviderPath.TrimEnd('\', '/')
+$repoRoot = (Resolve-Path -LiteralPath (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))).ProviderPath.TrimEnd('\', '/')
+if ($Cii -or $Json -or $Preview -or $Xlsx -or $NewWorkbook -or $Refresh -or $Menu -or $Launchers) {
     $inRepo = $outBase.Equals($repoRoot, [StringComparison]::OrdinalIgnoreCase) -or $outBase.StartsWith($repoRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)
     if ($inRepo) { Fail ("Build-Pipe: refusing to write {0}.* inside the Pluto repo ({1}): project outputs never land in Pluto. Pass -Out <project dir>\<name>." -f $outBase, $repoRoot) }
     foreach ($pair in @(@($Cii, $ciiFile, "-Cii"), @($Json, $jsonFile, "-Json"), @($Xlsx, $xlsxFile, "-Xlsx"))) {
@@ -180,17 +235,37 @@ if ($Cii -or $Json -or $Preview -or $Xlsx -or $NewWorkbook -or $Refresh) {
     if ($outDir) { $null = [IO.Directory]::CreateDirectory($outDir) }   # literal path ([ ] are not wildcards here)
 }
 if (-not $ModelId) { $ModelId = "pipe/" + $jobName }
+
+# ---- -Menu: the workbook's menu. Each choice is this runner again, in a process of its own (so nothing loads here) ----
+if ($Menu) {
+    $menuSteps = @(
+        @("1", "Write the CAESAR II file (.cii)", @("-Cii", "-Preview")),
+        @("2", "Write the viewer files", @("-Preview")),
+        @("3", "Write them and open the 3D viewer", @("-View")))
+    # what the menu was given goes to every step
+    $more = @()
+    if ($PSBoundParameters.ContainsKey("ModelId")) { $more += @("-ModelId", $ModelId) }
+    if ($Force) { $more += "-Force" }
+    if ($NoOpen) { $more += "-NoOpen" }
+    if ($ViewSeconds -gt 0) { $more += @("-ViewSeconds", [string]$ViewSeconds) }
+    if ($ViewPort -gt 0) { $more += @("-ViewPort", [string]$ViewPort) }
+    Run-Menu $PSCommandPath $menuSteps $more $null
+    if (-not $script:Tidy) { Write-Output ("RESULT {""kind"":""menu"",""xlsx"":" + (Q $inPath) + ",""steps"":[" + ($script:menuRan -join ",") + "]}") }
+    exit 0
+}
+
 $outs = @()
 if ($NewWorkbook) { $outs += $xlsxFile }
+if ($Launchers) { $outs += ([IO.Path]::Combine([IO.Path]::GetDirectoryName($xlsxFile), [IO.Path]::GetFileNameWithoutExtension($xlsxFile) + ".cmd") + " (the workbook's menu)") }
 if ($Refresh) { $outs += ($xlsxFile + " (over itself; the previous file kept as .bak)") }
 if ($Cii) { $outs += $ciiFile }
 if ($Xlsx) { $outs += $xlsxFile }
 if ($Json) { $outs += $jsonFile }
-if ($Preview) { $outs += ($outBase + ".bin + .features.json (model id " + $ModelId + ")") }
+if ($Preview) { $outs += ($outBase + ".bin + .features.json (model id " + $ModelId + ")" + $(if ($View) { ", shown in Pluto's viewer" } else { "" })) }
 Set-ReportDirs $outBase $inPath
 if ($script:Tidy) {
     $kinds = @{ xlsx = "a pipe workbook"; toml = "a .toml config"; cii = "a CAESAR .cii"; json = "a .pipe.json model"; new = "the template" }
-    $names = @($outs | ForEach-Object { ((Short $_) -replace ' \(model id .*\)$', '') -replace ' \(over itself.*\)$', ' (over itself)' })
+    $names = @($outs | ForEach-Object { ((Short $_) -replace ' \(model id .*$', '') -replace ' \(over itself.*\)$', ' (over itself)' })
     $title = "Build-Pipe  {0}  ->  {1}" -f $(if ($inPath) { "{0} ({1})" -f [IO.Path]::GetFileName($inPath), $kinds[$kind] } else { "the template" }), $(if ($names.Count) { $names -join ", " } else { "a report only" })
     $more = @(Folder-Lines $outBase $inPath)
     if ($Set) { $more += ("set   " + $Set) }
@@ -224,8 +299,21 @@ if ($NewWorkbook) {
         [PipeWorkbook]::Write($model, $xlsxFile, "the Pluto template" + $(if ($Seed) { " + seed " + [IO.Path]::GetFileName($Seed) } else { "" }), $run)
         Set-StampXlsx $xlsxFile $stampFile "pluto-pipe-build" ([DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"))
         Say "write" ("{0}: a {1}-element template to edit in Excel; then Build-Pipe.ps1 -In ""{0}"" -Preview" -f $xlsxFile, $model.Elements.Count)
-        Say-Launchers ($run.WriteLaunchers())
+        Write-Menu $run
         Result ("{""kind"":""new"",""xlsx"":" + (Q $xlsxFile) + ",""seed"":" + (Q $seedText) + "}") "the template workbook written"
+        exit 0
+    } catch {
+        $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
+        Fail $e.Message
+    }
+}
+
+# ---- -Launchers: the workbook's launcher (its menu) again, the workbook itself left as it is ----
+if ($Launchers) {
+    try {
+        $run = [PipeWorkbookRun]::For($inPath, $repoRoot, $null)
+        Write-Menu $run
+        Result ("{""kind"":""launchers"",""xlsx"":" + (Q $inPath) + ",""launcher"":" + (Q $script:menuFile) + ",""menu"":" + (Q $run.MenuCmd) + "}") $(if ($script:menuFile) { "the menu's launcher written" } else { "no launcher written" })
         exit 0
     } catch {
         $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
@@ -249,7 +337,7 @@ if ($Refresh) {
         try { [IO.File]::Replace($tmp, $xlsxFile, $bak) }
         catch { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue; throw ("cannot replace {0} ({1}). Close it in Excel and run again." -f $xlsxFile, $_.Exception.Message) }
         Say "write" ("{0}: refreshed to this version's layout ({1} elements); the previous file is {2}" -f $xlsxFile, $wb.Model.Elements.Count, $bak)
-        Say-Launchers ($run.WriteLaunchers())
+        Write-Menu $run
         Result ("{""kind"":""refresh"",""xlsx"":" + (Q $xlsxFile) + ",""backup"":" + (Q $bak) + ",""elements"":" + $wb.Model.Elements.Count + "}") "the workbook refreshed"
         exit 0
     } catch {
@@ -296,9 +384,36 @@ function Check-Target($model, $base) {
     throw ("{0} was changed since this runner wrote it (by CAESAR or by hand) and differs from this model in {1} way(s), listed above. Make the workbook again from it (-In {2} -Xlsx), write elsewhere (-Out), or -Force to replace it." -f $ciiFile, $c.Differences, [IO.Path]::GetFileName($ciiFile))
 }
 
+# ---- -View: Pluto's viewer with the model just written (scripts\lib\WorkbookRun.ps1: Show-Viewer) ----
+# A pipe workbook is followed while its viewer is served: a save of it writes the two files again (Update-View), and
+# the viewer is opened with Auto-reload on, so the model shown follows the workbook.
+
+# The viewer's two files written again from the workbook as it was just saved, while the viewer is served. Only
+# those two: what else this run was asked for (-Cii, -Xlsx, -Json, -Compare) was done once, before the viewer opened,
+# and a save does not do it again. A save that does not build leaves the files of the last one that did, and says why
+# here. Sets $script:viewBuilt (whether it built); its lines go to the report, as a build's do (so nothing is
+# returned: what a function returns here would take those lines with it).
+function Update-View {
+    $was = @{ Cii = $Cii; Xlsx = $Xlsx; Json = $Json; Compare = $Compare }
+    $script:Cii = $false; $script:Xlsx = $false; $script:Json = $false; $script:Compare = $null
+    $script:viewUpdate = $true
+    $script:viewBuilt = $false
+    try { Build-Once; $script:viewBuilt = $true }
+    catch {
+        Say "error" (Innermost $_)
+        Say "view" "The viewer keeps the model of the last save that built. Correct the workbook and save it again."
+    }
+    finally {
+        $script:viewUpdate = $false
+        $script:Cii = $was.Cii; $script:Xlsx = $was.Xlsx; $script:Json = $was.Json; $script:Compare = $was.Compare
+    }
+}
+
 # ---- one build: read the input, write the chosen outputs; throws on an input that does not build ----
 function Build-Once {
     $script:sw.Reset(); $script:sw.Start()
+    # (the input as it is when it is read: -View holds the workbook against this, and a save since is built again)
+    if (-not $script:viewUpdate) { $script:builtFrom = Input-State }
     Reset-Report
     $all = [Diagnostics.Stopwatch]::StartNew()
     # the workbook question first, before any file is written
@@ -369,7 +484,7 @@ function Build-Once {
         [PipeWorkbook]::Write($model, $xlsxFile, [IO.Path]::GetFileName($inPath), $run)
         Set-StampXlsx $xlsxFile $stampFile "pluto-pipe-build" $now
         Say "write" ("{0}: the model as a workbook to edit (open it on its Start sheet)" -f $xlsxFile)
-        Say-Launchers ($run.WriteLaunchers())
+        Write-Menu $run
     }
     if ($Json) {
         [IO.File]::WriteAllText($jsonFile, [PipeModelJson]::Write($model), (New-Object Text.UTF8Encoding($false)))
@@ -408,10 +523,20 @@ function Build-Once {
             Say "preview" ("done ({0:0.0}s)" -f $script:sw.Elapsed.TotalSeconds)
         }
         foreach ($w in $p.Warnings) { Say "warn" $w }
-        Say "open" ("{0}.bin TOGETHER with {0}.features.json in the viewer (drop both, or index.html?bin=<url>&features=<url>); Auto-reload follows every rebuild" -f $outBase)
+        if (-not $View) { Say "open" ("{0}.bin TOGETHER with {0}.features.json in the viewer (drop both, or index.html?bin=<url>&features=<url>); Auto-reload follows every rebuild" -f $outBase) }
         $r.preview = $p.ToJson().Replace((ConvertTo-Json -InputObject $tmp -Compress).Trim('"'), (ConvertTo-Json -InputObject $outBase -Compress).Trim('"'))
         Write-Stamp $null ("{""model"":" + (Q $modelHash) + ",""input"":" + (Q $inPath) + ",""inputSha256"":" + (Q $inSha) + ",""written"":" + (Q $now) + "}")
         if ($Cii) { Say "review" "the .cii and this preview show the same model" ; $r.review = "the .cii and the preview are the same model" }
+    }
+    # the viewer last: every file is written by now, and it stays until Enter (its time is not the build's)
+    $took = $all.Elapsed.TotalSeconds
+    # (an update of the viewer's files, made while the viewer is served, opens no viewer of its own)
+    if ($script:viewUpdate) { $script:viewModel = $modelHash }                 # (what the viewer's files now hold)
+    else { $script:viewJson = "null"; $script:viewModel = $null }
+    if ($View -and -not $script:viewUpdate) {
+        Show-Viewer
+        # the model the files hold when the viewer closes: the last save that built, where there was one
+        if ($script:viewModel) { $modelHash = $script:viewModel }
     }
     $res = "RESULT {""input"":" + (Q $inPath) + ",""kind"":" + (Q $kind) + ",""model"":" + (Q $modelHash)
     $res += ",""cii"":" + $(if ($Cii) { Q $ciiFile } else { "null" })
@@ -421,7 +546,7 @@ function Build-Once {
     $res += ",""review"":" + (Q $r.review)
     $res += ",""notices"":[" + (($r.notices | ForEach-Object { Q $_ }) -join ",") + "]"
     $res += ",""checks"":" + (Q $r.checks)
-    $res += ",""seed"":" + (Q $r.seed) + ",""build"":" + $r.build + ",""compare"":" + $r.compare + ",""preview"":" + $r.preview + "}"
+    $res += ",""seed"":" + (Q $r.seed) + ",""build"":" + $r.build + ",""compare"":" + $r.compare + ",""preview"":" + $r.preview + ",""view"":" + $script:viewJson + "}"
     # the summary: the files written (the preview is two), then the tally
     $nOut = 0
     if ($Cii) { $nOut += 1; if ($csv) { $nOut += 1 } }
@@ -429,7 +554,7 @@ function Build-Once {
     if ($Json) { $nOut += 1 }
     if ($Preview) { $nOut += 2 }
     $first = $(if ($nOut -eq 0) { $(if ($Xlsx) { "nothing written" } else { "a report only: no file asked for" }) } else { "{0} file{1} written" -f $nOut, $(if ($nOut -eq 1) { "" } else { "s" }) })
-    Result ($res.Substring(7)) $first (", {0:0.0} s" -f $all.Elapsed.TotalSeconds)
+    Result ($res.Substring(7)) $first (", {0:0.0} s" -f $took)
 }
 
 function Innermost($err) { $e = $err.Exception; while ($e.InnerException) { $e = $e.InnerException }; return $e.Message }

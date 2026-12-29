@@ -1,0 +1,241 @@
+# What the workbook runners share (scripts\frame\Build-Frame.ps1, scripts\caesar\Build-Pipe.ps1; 2026-12-29, from
+# Build-Frame.ps1): the workbook's launcher and menu, and Pluto's viewer served with the model. Windows PowerShell 5.1.
+# Dot-sourced after Console.ps1 (Say, Paint, Q), so these functions read the runner's own names when they are called:
+#   Write-Menu <run>             the launcher "<name>.cmd" written and said; $script:MenuWhat names the menu's steps
+#   Run-Menu <runner> <steps> <more> <ends>
+#                                -Menu: asks for a number until Q, each choice the runner again in a process of its
+#                                own. Reads $inPath, $outBase. Sets $script:menuRan
+#   Show-Viewer                  -View: the viewer opened on the model and served until Enter. Reads $repoRoot, $binFile
+#                                and $scFile (the model's two files), $inPath, $kind, $NoOpen, $ViewSeconds, $ViewPort and
+#                                $script:builtFrom (Input-State when the input was read); calls the runner's Update-View
+#                                (the two files written again; sets $script:viewBuilt) and Innermost. Sets
+#                                $script:viewJson, the RESULT's "view" part
+
+# the workbook's menu ("<name>.cmd"), written beside it and said on one line. With -MenuLauncher (a host project's own
+# menu) none is written. A file of that name no runner of Pluto's wrote is left as it is. $script:menuFile: the file
+# written, or $null. The launchers of before (one per step: the frame workbook's five until 2026-12-08, the pipe
+# workbook's two until 2026-12-29) are neither written nor deleted.
+function Write-Menu($run) {
+    $script:menuFile = $null
+    if (-not $run.OwnMenu) { Say "menu" ("no launcher written: the Start sheet's link opens {0}, the project's own menu (-MenuLauncher)" -f $run.MenuCmd); return }
+    if ($run.ForeignMenu()) {
+        Say "warn" ("{0} is not this runner's writing (another file of the menu's name): it is left as it is, and the menu is not written. Rename it, then run -Launchers" -f [IO.Path]::Combine($run.Folder, $run.MenuCmd))
+        return
+    }
+    $script:menuFile = @($run.WriteLaunchers())[0]
+    Say "write" ("{0}: the workbook's menu ({1}); double-click it, or use the Start sheet's link" -f $script:menuFile, $script:MenuWhat)
+}
+
+# The workbook's menu (-Menu), what its launcher runs: it asks for a number until Q. Each choice is the runner again, in
+# a process of its own (so nothing loads here), with that step's switches, the menu's -In and -Out and $more (what the
+# menu was given, for every step). $steps: @(number, title, switches) each, numbered from 1; $ends: what to say of a
+# step's exit code that is neither 0 nor an error (code -> text). Sets $script:menuRan, a JSON object per step run
+# ({"choice":..,"code":..}). Its lines go to the window, and nothing is returned (a caller that took its value would
+# take the steps' reports with it, and they would no longer show as they come).
+function Run-Menu([string]$runner, $steps, $more, $ends) {
+    $ps = (Get-Process -Id $PID).Path
+    $piped = $false
+    try { $piped = [Console]::IsInputRedirected } catch { }
+    $script:menuRan = @()
+    while ($true) {
+        Write-Host ""
+        Write-Host (Paint ("Pluto  {0}" -f [IO.Path]::GetFileName($inPath)) "1")
+        Write-Host ("  in    " + [IO.Path]::GetDirectoryName($inPath))
+        Write-Host ""
+        foreach ($m in $steps) { Write-Host ("  {0}  {1}" -f $m[0], $m[1]) }
+        Write-Host "  Q  Quit"
+        Write-Host ""
+        Write-Host -NoNewline ("Choose 1 to {0}, or Q, then Enter: " -f $steps[$steps.Count - 1][0])
+        $answer = [Console]::In.ReadLine()
+        if ($null -eq $answer) { Write-Host ""; break }       # the input ended: no one to choose
+        if ($piped) { Write-Host $answer }                     # (a piped answer does not show by itself)
+        $answer = $answer.Trim()
+        if ($answer -match '^(q|quit|exit)$') { break }
+        $pick = $null
+        foreach ($m in $steps) { if ($m[0] -eq $answer) { $pick = $m } }
+        if (-not $pick) { if ($answer) { Write-Host (Paint ("""{0}"" is not on the menu." -f $answer) "33") }; continue }
+        Write-Host ""
+        Write-Host (Paint ("{0}  {1}" -f $pick[0], $pick[1]) "1")
+        $stepArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $runner, "-In", $inPath, "-Out", $outBase) + $pick[2] + $more
+        # the step takes this window: its report shows as it comes, and it asks its own questions here. With the
+        # menu's input piped there is no one to ask, and the step gets an input that has ended
+        $code = 1
+        try {
+            if ($piped) { $null | & $ps @stepArgs } else { & $ps @stepArgs }
+            $code = $LASTEXITCODE
+        } catch { Write-Host (Paint ("The step did not start: {0}" -f $_.Exception.Message) "31") }
+        $script:menuRan += ("{""choice"":" + (Q $pick[0]) + ",""code"":" + $code + "}")
+        Write-Host ""
+        # how the step ended, by its exit code; what it did is in its own report, above
+        if ($code -eq 0) { Write-Host (Paint ("Finished without an error: {0}." -f $pick[1]) "32") }
+        elseif ($ends -and $ends.ContainsKey($code)) { Write-Host (Paint $ends[$code] "33") }
+        else { Write-Host (Paint ("Stopped with an error (exit code {1}): {0}. Its lines above say why." -f $pick[1], $code) "31") }
+    }
+}
+
+# ---- -View: Pluto's viewer with the model just written ----
+# A page opened as a file may not read the files beside it, so the viewer and the model are served to this machine
+# only: http://localhost:<port>/ gives the repo's viewer\ folder, and /model/<name> the model's two files (no other
+# file of the model's folder). The viewer loads them from its address (index.html?bin=...&features=...) and can
+# read them again (Reload, Auto-reload: a HEAD for each file's time and size).
+# A workbook is followed while its viewer is served (the frame workbook 2026-12-09, the pipe workbook 2026-12-29): a
+# save of it writes the two files again (the runner's Update-View), and the viewer is opened with Auto-reload on, so
+# the model shown follows the workbook.
+
+# the state of the input file that a save changes: its time and size ("" when it is not there)
+function Input-State {
+    $fi = New-Object IO.FileInfo($inPath)
+    if (-not $fi.Exists) { return "" }
+    return ("{0}|{1}" -f $fi.LastWriteTimeUtc.Ticks, $fi.Length)
+}
+
+# a file's bytes, read while another program may hold it open or write it again
+function Read-Served([string]$p) {
+    $fs = New-Object IO.FileStream($p, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try { $ms = New-Object IO.MemoryStream; $fs.CopyTo($ms); return ,$ms.ToArray() } finally { $fs.Dispose() }
+}
+
+# a port nothing listens on
+function Free-Port {
+    $l = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0)
+    $l.Start()
+    try { return ([Net.IPEndPoint]$l.LocalEndpoint).Port } finally { $l.Stop() }
+}
+
+# the listener, started: on -ViewPort, else on a free port (three tries: another program may take the port between the
+# look and the start). Sets $script:served (the listener) and $script:servedPort; throws when none starts.
+# (Not $script:viewPort: PowerShell's names take no account of capitals, and that is the -ViewPort parameter.)
+function Start-ViewListener {
+    $script:served = $null; $script:servedPort = 0
+    $last = $null
+    for ($try = 0; $try -lt 3; $try++) {
+        $port = $(if ($ViewPort -gt 0) { $ViewPort } else { Free-Port })
+        $l = New-Object Net.HttpListener
+        try {
+            $l.Prefixes.Add(("http://localhost:{0}/" -f $port))
+            $l.Start()
+            $script:served = $l; $script:servedPort = $port
+            return
+        } catch {
+            $last = $_
+            try { $l.Close() } catch { }
+            if ($ViewPort -gt 0) { break }
+        }
+    }
+    throw $last
+}
+
+# one request answered: GET or HEAD of a viewer file or of one of the model's two; anything else is not found
+function Answer-View($context, [string]$viewerDir, $modelFiles) {
+    $req = $context.Request; $res = $context.Response
+    try {
+        # the path as the browser sent it (a name with a % in it stays exact), without its query
+        $path = $req.RawUrl
+        if (-not $path -or -not $path.StartsWith("/")) { $path = $req.Url.AbsolutePath }
+        $at = $path.IndexOf('?'); if ($at -ge 0) { $path = $path.Substring(0, $at) }
+        $path = [Uri]::UnescapeDataString($path)
+        if ($path -eq "/") { $path = "/index.html" }
+        $file = $null
+        if ($modelFiles.ContainsKey($path)) { $file = $modelFiles[$path] }
+        elseif (-not $path.StartsWith("/model/")) {
+            $sep = [IO.Path]::DirectorySeparatorChar
+            $full = [IO.Path]::GetFullPath([IO.Path]::Combine($viewerDir, $path.TrimStart('/').Replace('/', $sep)))
+            if ($full.StartsWith($viewerDir + $sep, [StringComparison]::OrdinalIgnoreCase)) { $file = $full }
+        }
+        if ($req.HttpMethod -ne "GET" -and $req.HttpMethod -ne "HEAD") { $res.StatusCode = 405 }
+        elseif (-not $file -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { $res.StatusCode = 404 }
+        else {
+            $types = @{ ".html" = "text/html; charset=utf-8"; ".js" = "text/javascript; charset=utf-8"; ".css" = "text/css; charset=utf-8"; ".json" = "application/json" }
+            $type = $types[[IO.Path]::GetExtension($file).ToLowerInvariant()]
+            $res.ContentType = $(if ($type) { $type } else { "application/octet-stream" })
+            # never from the browser's cache: the model is written again, and so is the viewer
+            $res.Headers["Cache-Control"] = "no-store"
+            $info = New-Object IO.FileInfo($file)
+            $res.Headers["Last-Modified"] = $info.LastWriteTimeUtc.ToString("r")
+            if ($req.HttpMethod -eq "HEAD") { $res.ContentLength64 = $info.Length }
+            else {
+                $bytes = Read-Served $file
+                $res.ContentLength64 = $bytes.Length
+                $res.OutputStream.Write($bytes, 0, $bytes.Length)
+            }
+        }
+    } catch { try { $res.StatusCode = 500 } catch { } }
+    finally { try { $res.Close() } catch { } }
+}
+
+# The viewer shown, then served until Enter (-ViewSeconds: until then; with no window to press Enter in, 60 s).
+# Where the listener does not start: the viewer opened as a file, the model's folder opened, the two files named.
+# -NoOpen opens nothing. Sets $script:viewJson, the RESULT's "view" part; its lines go to the report (not captured)
+function Show-Viewer {
+    $viewerDir = [IO.Path]::Combine($repoRoot, "viewer")
+    $index = [IO.Path]::Combine($viewerDir, "index.html")
+    if (-not (Test-Path -LiteralPath $index -PathType Leaf)) { throw (New-Object InvalidOperationException(("Pluto's viewer is not at {0}; the viewer files are written" -f $index))) }
+    $folder = [IO.Path]::GetDirectoryName($binFile)
+    $binName = [IO.Path]::GetFileName($binFile); $scName = [IO.Path]::GetFileName($scFile)
+    $why = ""
+    try { Start-ViewListener } catch { $why = Innermost $_ }
+    if (-not $script:served) {
+        Say "view" ("The viewer cannot be served on this machine ({0}): {1}." -f $why, $(if ($NoOpen) { "open it as a file, " + $index } else { "it is opened as a file" })) "33"
+        if (-not $NoOpen) {
+            foreach ($target in @($index, $folder)) { try { Start-Process -FilePath $target } catch { Say "view" ("{0} did not open: open it yourself" -f $target) "33" } }
+        }
+        Say "view" ("In the viewer, Choose files... and pick {0} and {1} together, in the model's folder: {2}" -f $binName, $scName, $folder)
+        $script:viewJson = "{""served"":false,""url"":null,""why"":" + (Q $why) + ",""viewer"":" + (Q $index) + "}"
+        return
+    }
+    $listener = $script:served
+    try {
+        # the viewer reads its address once (bin=model/<name>), then asks for that: the name is escaped for both
+        $modelFiles = @{ ("/model/" + $binName) = $binFile; ("/model/" + $scName) = $scFile }
+        $url = "http://localhost:{0}/index.html?bin=model/{1}&features=model/{2}" -f $script:servedPort, [Uri]::EscapeDataString([Uri]::EscapeDataString($binName)), [Uri]::EscapeDataString([Uri]::EscapeDataString($scName))
+        # a workbook is followed while this serves: the viewer opens with Auto-reload on
+        $follow = ($kind -eq "xlsx")
+        if ($follow) { $url += "&auto=1" }
+        Say "view" ("Pluto's viewer with {0}: {1}" -f $binName, $url)
+        if (-not $NoOpen) { try { Start-Process -FilePath $url } catch { Say "view" ("No browser opened ({0}): open the address above yourself." -f (Innermost $_)) "33" } }
+        $window = $false
+        try { $window = -not [Console]::IsInputRedirected } catch { }
+        $limit = $ViewSeconds
+        if ($limit -le 0 -and -not $window) { $limit = 60 }
+        if ($limit -gt 0) { Say "view" ("This run serves it for {0} s, then stops." -f $limit) }
+        else { Say "view" "This window serves it: press Enter here to stop. (The viewer keeps what it shows, and can no longer reload.)" }
+        if ($follow) { Say "view" ("It follows {0}: save the workbook, and the viewer shows the model as saved a few seconds later." -f [IO.Path]::GetFileName($inPath)) }
+        # (keys typed before this line are not an answer to it)
+        if ($window) { try { while ([Console]::KeyAvailable) { $null = [Console]::ReadKey($true) } } catch { } }
+        $clock = [Diagnostics.Stopwatch]::StartNew(); $answered = 0
+        # the workbook as the model shown was built from; a state seen that differs, and since when (a save must hold
+        # still before it is read: Excel writes the file in steps)
+        $built = $script:builtFrom; $seen = $null; $seenAt = 0.0; $looked = 0.0; $updates = 0
+        $next = $listener.GetContextAsync()
+        while ($true) {
+            $ready = $false
+            try { $ready = $next.Wait(200) } catch { break }      # the listener ended
+            if ($ready) { Answer-View $next.Result $viewerDir $modelFiles; $answered++; $next = $listener.GetContextAsync() }
+            if ($limit -gt 0 -and $clock.Elapsed.TotalSeconds -ge $limit) { break }
+            if ($follow -and ($clock.Elapsed.TotalSeconds - $looked) -ge 0.5) {
+                $looked = $clock.Elapsed.TotalSeconds
+                $state = Input-State
+                if (-not $state -or $state -eq $built) { $seen = $null }
+                elseif ($state -ne $seen) { $seen = $state; $seenAt = $looked }
+                elseif (($looked - $seenAt) -ge 0.6) {
+                    $built = $state; $seen = $null
+                    Say "view" ("{0} -- {1} saved: the viewer's files are written again" -f [DateTime]::Now.ToString("HH:mm:ss"), [IO.Path]::GetFileName($inPath))
+                    Update-View
+                    if ($script:viewBuilt) { $updates++ }
+                }
+            }
+            if ($window) {
+                $enter = $false
+                try { while ([Console]::KeyAvailable) { if ([Console]::ReadKey($true).Key -eq [ConsoleKey]::Enter) { $enter = $true } } }
+                catch { $window = $false; if ($limit -le 0) { $limit = [int]$clock.Elapsed.TotalSeconds + 60 } }      # no keys to read after all
+                if ($enter) { break }
+            }
+        }
+        Say "view" ("No longer served ({0} request{1} answered{2})." -f $answered, $(if ($answered -eq 1) { "" } else { "s" }), $(if ($updates -gt 0) { "; the viewer's files written again {0} time{1}" -f $updates, $(if ($updates -eq 1) { "" } else { "s" }) } else { "" }))
+        $script:viewJson = "{""served"":true,""url"":" + (Q $url) + ",""port"":" + $script:servedPort + ",""requests"":" + $answered + ",""follows"":" + $(if ($follow) { "true" } else { "false" }) + ",""updates"":" + $updates + "}"
+    } finally {
+        try { $listener.Stop() } catch { }
+        try { $listener.Close() } catch { }
+        $script:served = $null
+    }
+}

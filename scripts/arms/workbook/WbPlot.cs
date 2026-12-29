@@ -18,10 +18,14 @@ using System.Globalization;
 //   Square      the frame (the window's square) and the axis triad, on the points sheet (columns AB:AC and AE:AM,
 //               rows 2-3), and their chart series
 //   Controls    the view sheet's title, subtitle and the View block (rows 5-8, C6:C8)
-//   Zoom        the view sheet's Zoom block and what goes with it: the Zoom cell and its slider, Centre on, the
-//               whole-model picture with the window drawn on it as an orange box, and the two sliders along the
-//               picture's bottom and right edges. The sliders are scroll bars (XlsxScrollBar): no macro.
-//   Key         the view sheet's key: a coloured symbol and a label per row
+//   Zoom        the view sheet's Zoom block: the Zoom cell and its slider, Centre on, and the whole-model picture
+//               with the window drawn on it as an orange box and a slider along its bottom and its right edge. The
+//               sliders are scroll bars (XlsxScrollBar): no macro. The small picture fills its cells, so its sliders
+//               stay on its edges at any zoom of the sheet; the big one has nothing beside it and keeps its size.
+//   Key         a key: a coloured symbol and a label per row
+// The view sheet (2026-12-29): a left panel (columns B:C: the View block, the workbook's own controls, Zoom), the
+// picture from column PicCol at the panel's first row, and a right panel from column SideCol (figures, key, notes).
+// The title and its line above run across all three.
 // C# 5.
 
 public sealed class WbPlot
@@ -61,22 +65,27 @@ public sealed class WbPlot
     static string Zz(string y, string z) { return "IF(pl_zup,-" + y + "," + z + ")"; }
     static string Yy(string y, string z) { return "IF(pl_zup," + z + "," + y + ")"; }
 
-    // the picture on the view sheet: its top left cell (0-based) and its side; the columns it lies over get the width that
-    // makes PicCols of them as wide as the picture, and its rows are 15 points high but the first (the title's, 30)
-    public const int PicCol = 4, PicRow = 1, PicCols = 11, PicRows = 35;
+    // the view sheet's places (0-based): the picture's top left cell and its side; the columns kept for it (wide enough
+    // together at any font Excel falls back to); the right panel's first column
+    public const int PicCol = 5, PicRow = 4, PicCols = 12, SideCol = 18;
     public const double PicCm = 19;
-    // the cells the two sliders along the picture write to, under the picture: 0 .. 200, 100 the middle
-    public const string PanX = "$F$3", PanY = "$F$4";
     // the points sheet's columns of the whole-model picture: its line (AO:AP, row for row a line of the picture) and
     // the window's box (AR:AS, rows 2-6)
     public const int OvCol = 40, BoxCol = 43;
+    // the Zoom block's rows, from its first (0-based): the whole-model picture's first row and its height in rows
+    const int OvRow = 5, OvRows = 19;
+    // a slider's thickness (pixels)
+    const int SliderPx = 13;
+    // the cells the two sliders beside the whole-model picture write to (0 .. 200, 100 the middle): two cells under
+    // that picture
+    static string PanCell(int zoomRow, int k) { return "$C$" + (zoomRow + OvRow + 2 + k).ToString(CultureInfo.InvariantCulture); }
 
     // the window. us, vs: the u and v ranges of the drawing (comma-separated); view: the view sheet's reference;
     // zoomRow: the Zoom block's first row there (0-based); cenU, cenV: formulas for the point the view centres on (an
     // error or a blank: the drawing's middle)
     public void Window(string us, string vs, string view, int zoomRow, string cenU, string cenV)
     {
-        string z = view + "!$C$" + (zoomRow + 2).ToString(CultureInfo.InvariantCulture), px = view + "!" + PanX, py = view + "!" + PanY;
+        string z = view + "!$C$" + (zoomRow + 2).ToString(CultureInfo.InvariantCulture), px = view + "!" + PanCell(zoomRow, 0), py = view + "!" + PanCell(zoomRow, 1);
         Param("pl_minu", "MIN(" + us + ")", "the drawing's extent");
         Param("pl_maxu", "MAX(" + us + ")", "");
         Param("pl_minv", "MIN(" + vs + ")", "");
@@ -85,7 +94,7 @@ public sealed class WbPlot
         Param("pl_cv0", "(pl_minv+pl_maxv)/2", "");
         Param("pl_h0", "MAX(pl_maxu-pl_minu,pl_maxv-pl_minv,1E-6)/2*1.12", "half its square frame (equal scales)");
         Param("pl_zoom", "IF(ISNUMBER(" + z + "),MAX(1,MIN(1000," + z + ")),1)", "zoom: 1 the whole drawing");
-        Param("pl_px", "IF(ISNUMBER(" + px + "),MAX(-1,MIN(1,(" + px + "-100)/100)),0)", "the slider under the picture: -1 left .. 1 right");
+        Param("pl_px", "IF(ISNUMBER(" + px + "),MAX(-1,MIN(1,(" + px + "-100)/100)),0)", "the slider under the whole model: -1 left .. 1 right");
         Param("pl_py", "IF(ISNUMBER(" + py + "),MAX(-1,MIN(1,(100-" + py + ")/100)),0)", "the slider beside it: -1 down .. 1 up");
         Param("pl_bu", "IFERROR(" + cenU + "+0,pl_cu0)", "where the sliders start from: the point centred on, else the middle");
         Param("pl_bv", "IFERROR(" + cenV + "+0,pl_cv0)", "");
@@ -103,6 +112,10 @@ public sealed class WbPlot
     // a point of the picture (a cell of the points sheet) on the whole-model picture
     public static string Ou(string pu) { return pu + "/pl_zoom+pl_ou"; }
     public static string Ov(string pv) { return pv + "/pl_zoom+pl_ov"; }
+
+    // TRUE for a plotted point (u, v: cells or terms in half windows) inside the window. A marker or a label outside it is
+    // given no point: Excel cuts a line at the picture's edge, but stacks the labels of points beyond it along the edge
+    public static string In(string pu, string pv) { return "AND(ABS(" + pu + ")<=1.02,ABS(" + pv + ")<=1.02)"; }
 
     // a chart's axes fixed at the window, so what lies outside it is cut
     public static void Axes(XlsxChart ch) { ch.AxisMin = -1; ch.AxisMax = 1; }
@@ -143,7 +156,11 @@ public sealed class WbPlot
     {
         view.ShowGrid = false;
         view.TabColor = "6A1B9A";
-        view.Width(0, 2); view.Width(1, 22); view.Width(2, 26); view.Width(3, 2);
+        // a margin, the left panel (labels, values), the whole-model picture's slider, a gap; the picture's columns; a
+        // gap; the right panel
+        view.Width(0, 2.5); view.Width(1, 24); view.Width(2, 28); view.Width(3, 3); view.Width(4, 3);
+        for (int k = 0; k < PicCols; k++) view.Width(PicCol + k, 9);
+        view.Width(PicCol + PicCols, 3); view.Width(SideCol, 24); view.Width(SideCol + 1, 22);
         view.Set(1, 1, "3D view", t.Title); view.Height(1, 30);
         view.Set(2, 1, subtitle, t.Subtitle);
         view.Set(4, 1, "View", t.Section); view.Style(4, 2, t.Section);
@@ -156,12 +173,13 @@ public sealed class WbPlot
         view.Conditional("C7:C8", "$C$6<>\"Custom\"", t.Muted);
     }
 
-    // the Zoom block, from row `row` (0-based), and the picture's two sliders. Rows: the heading; Zoom (C, the cell its
-    // slider writes); the slider; Centre on (C); a caption; then the whole-model picture, 14 rows high. P: the points
-    // sheet's reference with its "!"; lineLast: the last row of the whole-model line (columns OvCol, OvCol + 1 there,
-    // which the caller fills with Ou / Ov of its line points); vs: the view sheet's reference, which the sliders' cells
-    // are named with (LibreOffice read a bare $C$17 as a cell of the first sheet). Returns the row after the block.
-    public const int ZoomRows = 20;
+    // the Zoom block, from row `row` (0-based). Rows: the heading; Zoom (C, the cell its slider writes); the slider;
+    // Centre on (C); a caption; the whole-model picture over OvRows rows of B:C with a slider down its right side
+    // (column D); a slider under it. P: the points sheet's reference with its "!"; lineLast: the last row of the
+    // whole-model line (columns OvCol, OvCol + 1 there, which the caller fills with Ou / Ov of its line points); vs:
+    // the view sheet's reference, which the sliders' cells are named with (LibreOffice read a bare $C$17 as a cell of
+    // the first sheet). Returns the row after the block.
+    public const int ZoomRows = OvRow + OvRows + 2;
     public static int Zoom(WbTheme t, XlsxBookSheet view, string vs, XlsxBookSheet pts, string P, int row, int lineLast, string centreLabel, string centrePrompt, string centreList)
     {
         CultureInfo inv = CultureInfo.InvariantCulture;
@@ -169,13 +187,15 @@ public sealed class WbPlot
         view.Set(row, 1, "Zoom", t.Section); view.Style(row, 2, t.Section);
         view.Set(row + 1, 1, "Zoom", t.Label); view.Set(row + 1, 2, 1, t.Value);
         view.Validate(c(row + 1), new XlsxValidation { Type = "decimal", Operator = "between", Formula1 = "1", Formula2 = "1000", PromptTitle = "Zoom",
-            Prompt = "Drag the slider below, or type a number: 1 shows the whole model, 5 a fifth of its width. Then drag the sliders along the picture to move.", ErrorTitle = "Zoom", Error = "A number from 1 to 1000." });
-        view.ScrollBars.Add(new XlsxScrollBar { Col = 1, Row = row + 2, ToCol = 3, ToRow = row + 3, Min = 1, Max = 50, Value = 1, Page = 5, Link = vs + "!$C$" + (row + 2).ToString(inv) });
+            Prompt = "Drag the slider below, or type a number: 1 shows the whole model, 5 a fifth of its width. Then drag the sliders beside the small picture to move.", ErrorTitle = "Zoom", Error = "A number from 1 to 1000." });
+        // (the sliders are flat and slim, inside their cells: the rows keep their height, which the right panel shares)
+        view.ScrollBars.Add(new XlsxScrollBar { Col = 1, Row = row + 2, ToCol = 3, ToRow = row + 3, Min = 1, Max = 50, Value = 1, Page = 5, Flat = true, Thick = SliderPx, Gap = 3,
+                                                Link = vs + "!$C$" + (row + 2).ToString(inv) });
         view.Set(row + 3, 1, centreLabel, t.Label); view.Set(row + 3, 2, "", t.Value);
         var cv = new XlsxValidation { PromptTitle = centreLabel, Prompt = centrePrompt };
         if (centreList != null) { cv.Type = "list"; cv.Formula1 = centreList; cv.ShowError = false; }
         view.Validate(c(row + 3), cv);
-        view.Set(row + 4, 1, "Whole model: the orange box is what the picture shows.", t.Small);
+        view.Set(row + 4, 1, "The orange box is what the picture shows. Drag the two sliders to move it.", t.Small);
         view.Merge("B" + (row + 5).ToString(inv) + ":C" + (row + 5).ToString(inv));
 
         // the whole-model picture: the model's line, and the window as a box
@@ -188,20 +208,19 @@ public sealed class WbPlot
             pts.SetFormula(1 + i, BoxCol + 1, "pl_ov" + sv[i] + "1/pl_zoom", 0);
         }
         Func<int, int, int, string> rng = (col, r0, r1) => P + "$" + XlsxBook.Column(col) + "$" + r0.ToString(inv) + ":$" + XlsxBook.Column(col) + "$" + r1.ToString(inv);
-        var ov = new XlsxChart { Col = 1, Row = row + 5, WidthCm = 7.4, HeightCm = 7.4, Legend = false };
+        int top = row + OvRow, end = top + OvRows;
+        // it fills B:C over its rows, which are 15 points high: about square (the box on it may be a little off
+        // square where a font makes the columns narrower; the big picture's scales are exact)
+        var ov = new XlsxChart { Col = 1, Row = top, ToCol = 3, ToRow = end, Legend = false };
         Axes(ov);
         ov.Series.Add(new XlsxChartSeries { Name = "Whole model", X = rng(OvCol, 2, lineLast), Y = rng(OvCol + 1, 2, lineLast), Line = "546E7A", LineWidth = 1, InLegend = false });
         ov.Series.Add(new XlsxChartSeries { Name = "Window", X = rng(BoxCol, 2, 6), Y = rng(BoxCol + 1, 2, 6), Line = "F57C00", LineWidth = 2, InLegend = false });
         view.Charts.Add(ov);
-
-        // the picture's place: its columns as wide as it together, its rows 15 points, so the sliders lie along its edges
-        for (int k = 0; k < PicCols; k++) view.Width(PicCol + k, 8.61);
-        view.Width(PicCol + PicCols, 2.3);
-        for (int r = PicRow + 1; r <= PicRow + PicRows + 1; r++) view.Height(r, 15);
-        // the cells the two sliders write, under the picture
-        view.Set(2, 5, 100); view.Set(3, 5, 100);
-        view.ScrollBars.Add(new XlsxScrollBar { Col = PicCol, Row = PicRow + PicRows, ToCol = PicCol + PicCols, ToRow = PicRow + PicRows + 1, Min = 0, Max = 200, Value = 100, Page = 20, Link = vs + "!" + PanX });
-        view.ScrollBars.Add(new XlsxScrollBar { Col = PicCol + PicCols, Row = PicRow, ToCol = PicCol + PicCols + 1, ToRow = PicRow + PicRows, Horizontal = false, Min = 0, Max = 200, Value = 100, Page = 20, Link = vs + "!" + PanY });
+        for (int r = top; r <= end; r++) view.Height(r, 15);
+        // the cells the two sliders write, under the whole-model picture; the sliders along its right side and under it
+        view.Set(top + 1, 2, 100); view.Set(top + 2, 2, 100);
+        view.ScrollBars.Add(new XlsxScrollBar { Col = 3, Row = top, ToCol = 4, ToRow = end, Horizontal = false, Min = 0, Max = 200, Value = 100, Page = 20, Flat = true, Thick = SliderPx, Link = vs + "!" + PanCell(row, 1) });
+        view.ScrollBars.Add(new XlsxScrollBar { Col = 1, Row = end, ToCol = 3, ToRow = end + 1, Min = 0, Max = 200, Value = 100, Page = 20, Flat = true, Thick = SliderPx, Link = vs + "!" + PanCell(row, 0) });
         return row + ZoomRows;
     }
 
@@ -213,14 +232,36 @@ public sealed class WbPlot
         return ch;
     }
 
-    // the key, from row `row` (0-based): {symbol, colour, label} per row
-    public static void Key(XlsxBook b, WbTheme t, XlsxBookSheet view, int row, string[][] legend)
+    // the right panel's figures, from row `row` (0-based): its heading and a row per {label, formula}; the row named
+    // amber (its number above 0), or -1. Returns the row after them (one left blank)
+    public static int Figures(WbTheme t, XlsxBookSheet view, int row, string[][] figs, int amber)
     {
+        CultureInfo inv = CultureInfo.InvariantCulture;
+        view.Set(row, SideCol, "Figures", t.Section); view.Style(row, SideCol + 1, t.Section);
+        for (int i = 0; i < figs.Length; i++) { view.Set(row + 1 + i, SideCol, figs[i][0], t.Label); view.SetFormula(row + 1 + i, SideCol + 1, "IFERROR(" + figs[i][1] + ",\"-\")", t.Stat); }
+        if (amber >= 0)
+        {
+            string cell = XlsxBook.Column(SideCol + 1) + (row + 1 + amber + 1).ToString(inv);
+            view.Conditional(cell, "AND(ISNUMBER(" + cell + ")," + cell + ">0)", t.Amber);
+        }
+        return row + 1 + figs.Length + 1;
+    }
+
+    // the right panel's key, from row `row`: its heading and a row per {symbol, colour, label}; then a note under it,
+    // over `noteRows` rows of the panel. Returns the row after the note
+    public static int KeyAndNote(XlsxBook b, WbTheme t, XlsxBookSheet view, int row, string[][] legend, string note, int noteRows)
+    {
+        CultureInfo inv = CultureInfo.InvariantCulture;
+        view.Set(row, SideCol, "Key", t.Section); view.Style(row, SideCol + 1, t.Section);
         for (int i = 0; i < legend.Length; i++)
         {
-            view.Set(row + i, 1, legend[i][0], b.Style(new XlsxStyle { Bold = true, Color = legend[i][1], Align = "center" }));
-            view.Set(row + i, 2, legend[i][2], t.Body);
+            view.Set(row + 1 + i, SideCol, legend[i][0], b.Style(new XlsxStyle { Bold = true, Color = legend[i][1], Align = "center" }));
+            view.Set(row + 1 + i, SideCol + 1, legend[i][2], t.Body);
         }
+        int at = row + 1 + legend.Length + 1;
+        view.Set(at, SideCol, note, t.Small);
+        view.Merge(XlsxBook.Column(SideCol) + (at + 1).ToString(inv) + ":" + XlsxBook.Column(SideCol + 1) + (at + noteRows).ToString(inv));
+        return at + noteRows;
     }
 
     // the views a Direction list offers, and their azimuth and elevation (degrees)

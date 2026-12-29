@@ -57,26 +57,29 @@ spreadsheets) is not part of this pipeline; see STAAD in the [[vault/arms/Arms m
 > | `scripts\sap\Run-Sap.ps1` | a running SAP2000, or `-Open <.s2k\|.sdb>` | `-Run`, `-Results <s2k>`, `-Export <base>` (viewer files) | [[vault/arms/sap-controller\|sap-controller]], [[vault/arms/sap-export-model\|sap-export-model]] |
 > | `scripts\staad\Run-StaadFrame.ps1` | `-Anl <STAAD frame .anl>` | `.bin` + `.features.json` with STAAD's printed results: forces, displacements, reactions, code ratios per case | [[vault/arms/staad-frame-to-viewer\|staad-frame-to-viewer]] |
 >
-> A workbook written with `-Xlsx` (or `-NewWorkbook`) gets launchers beside it, linked from its Start sheet:
-> - CAESAR workbook: `<base> - preview.cmd` (`-Preview -Watch`) and `<base> - cii.cmd` (`-Cii -Preview`);
-> - frame workbook: one launcher, `<base>.cmd`, a menu (2026-12-08; [[vault/arms/frame-workbook|frame-workbook]]):
+> A workbook written with `-Xlsx` (or `-NewWorkbook`) gets one launcher beside it, `<base>.cmd`, a menu, linked from
+> its Start sheet:
+> - CAESAR workbook (2026-12-29; [[vault/arms/pipe-workbook|pipe-workbook]]): the `.cii`, the viewer files, and the 3D
+>   viewer opened with them (`-View`);
+> - frame workbook (2026-12-08; [[vault/arms/frame-workbook|frame-workbook]]):
 >   the `.std` and STAAD's analysis on it ([[vault/arms/staad-run|staad-run]]), the `.s2k` and SAP opened on it, the
 >   viewer files and the 3D viewer opened with them (`-View`).
 
 > [!info]- Edit an existing CAESAR job, and send it back
 > 1. `... scripts\caesar\Build-Pipe.ps1 -In "<project dir>\job.cii" -Xlsx`. The import checks that writing the model
 >    back gives the `.cii` byte for byte, and says so.
-> 2. Open `job.xlsx` and run its preview launcher. Every save rebuilds the viewer files. In the viewer, pick them
->    with "Choose files" (Chrome / Edge) and tick Auto-reload, so each rebuild shows with the camera kept. The Checks
->    panel and the workbook's cells show CAESAR's own error checks ([[vault/arms/caesar-checks|caesar-checks]]).
-> 3. Run the `cii` launcher, or `... Build-Pipe.ps1 -In "<project dir>\job.xlsx" -Out "<project dir>\job_v2" -Cii`.
+> 2. Open `job.xlsx` and its menu (`job.cmd`), choice 3: Pluto's viewer opens on the model and then follows the
+>    workbook. Every save shows there a few seconds later with the camera kept, until Enter in the runner's window.
+>    The Checks panel and the workbook's cells show CAESAR's own error checks
+>    ([[vault/arms/caesar-checks|caesar-checks]]).
+> 3. The menu's choice 1, or `... Build-Pipe.ps1 -In "<project dir>\job.xlsx" -Out "<project dir>\job_v2" -Cii`.
 >    What nothing edited is written as it came; the report lists every edit.
 > 4. Import the `.cii` in CAESAR. After CAESAR re-exports it, `-Compare <its .cii>` checks the two by meaning.
 >
 > ```mermaid
 > flowchart LR
 >   A["job.cii"] -->|"-Xlsx"| B["job.xlsx"]
->   B -->|"save (-Preview -Watch)"| C["viewer: model, loads, Checks"]
+>   B -->|"save (-View)"| C["viewer: model, loads, Checks"]
 >   B -->|"-Cii"| D["job_v2.cii"]
 >   D --> E["CAESAR II"]
 >   E -->|"re-export"| F["-Compare"]

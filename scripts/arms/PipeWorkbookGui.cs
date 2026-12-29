@@ -442,7 +442,7 @@ static class PipeWorkbookGui
                 "1   Edit the white cells on the input sheets. A dropdown offers the allowed values; selecting a cell shows a hint; the red corner on a header holds its note.",
                 "2   Red cells will stop the build; amber ones are worth a look. The checks below count them as you type.",
                 "3   3D View draws the model as you edit it: pipe, bends, rigids, expansion joints, restraints.",
-                "4   Save, then build: the links under Build it from here, or Build-Pipe.ps1 -In <this>.xlsx -Preview (the viewer) or -Cii (CAESAR). -Watch rebuilds on every save.",
+                "4   Save, then build: the menu under Build it from here, or Build-Pipe.ps1 -In <this>.xlsx -View (the 3D viewer, which follows every save) or -Cii (CAESAR II). -Preview -Watch rebuilds the viewer files on every save.",
                 "5   Keep the Id column. It ties each row to the model this workbook was written from; leave it blank on a new row.",
             },
             CheckNote = "A check counts cells or rows. Red counts stop the build; amber ones (nodes no element has, copied Ids) may be fine.",
@@ -454,25 +454,24 @@ static class PipeWorkbookGui
         WbStart.StartSheet(s, t, x, run == null ? (Func<int, int>)null : r => RunBlock(s, t, r, run), sheets, checks);
     }
 
-    // "Build it from here": links to the launchers beside the workbook, the viewer and the folder, and the commands
-    // they run (PipeWorkbookRun); returns the next free row
+    // "Build it from here": one link to the workbook's menu ("<name>.cmd", Build-Pipe.ps1 -Menu), the viewer and the
+    // folder, and the commands the menu's steps run (PipeWorkbookRun); returns the next free row
     static int RunBlock(XlsxBookSheet s, WbTheme t, int r, PipeWorkbookRun run)
     {
         var links = new List<WbLink>
         {
-            new WbLink(WbRun.Lit(run.PreviewCmd), "\u25B6  Live preview",
-                       "Runs \"" + run.PreviewCmd + "\" beside this workbook: every save (Ctrl+S) rebuilds " + run.Out + ".bin and " + run.Out +
-                       ".features.json for Pluto's viewer (tick Auto-reload there). Close its window to stop."),
-            new WbLink(WbRun.Lit(run.CiiCmd), "\u25B6  Write the .cii",
-                       "Runs \"" + run.CiiCmd + "\": " + run.Out + ".cii for CAESAR II (File, Import, CAESAR II Neutral File) and the preview with it. Its report says whether the model is the one you previewed."),
+            new WbLink(WbRun.Lit(run.MenuCmd), "\u25B6  Open the menu",
+                       "Runs \"" + run.MenuCmd + "\" beside this workbook, a numbered menu: write " + run.Out + ".cii for CAESAR II, write the viewer files, " +
+                       "write them and open the 3D viewer (it follows this workbook: every save shows there). Each step shows its report and comes back to the menu."),
         };
         if (run.Viewer != null)
             links.Add(new WbLink(WbRun.Lit(run.Viewer), "Open Pluto's viewer", "Then Choose files... and pick " + run.Out + ".bin and " + run.Out + ".features.json together (Chrome or Edge)."));
-        links.Add(new WbLink(run.FolderFormula(), "Open this folder", "The workbook, the two launchers and what they write."));
+        links.Add(new WbLink(run.FolderFormula(), "Open this folder", "The workbook, its menu and what the menu writes."));
         var commands = new List<WbCommand>
         {
-            new WbCommand("Preview command", run.CommandFormula(true), null),
-            new WbCommand(".cii command", run.CommandFormula(false), null),
+            new WbCommand(".cii command", run.CommandFormula(PipeWorkbookRun.CiiStep), null),
+            new WbCommand("Preview command", run.CommandFormula(PipeWorkbookRun.PreviewStep), null),
+            new WbCommand("3D viewer command", run.CommandFormula(PipeWorkbookRun.ViewStep), null),
             new WbCommand("Refresh command", run.RefreshFormula(),
                           "Brings this workbook to the newest Pluto's layout, over itself, edits kept; the previous file stays beside it as .xlsx.bak. Close the workbook first: Excel holds it while it is open."),
         };
@@ -505,8 +504,8 @@ static class PipeWorkbookGui
         "gT", "gF", "Gp", "cM", "Gc",
     };
 
-    // the 3D View sheet's rows (0-based): the Zoom block under the toggles, then the figures
-    const int ZoomRow = 13, FigRow = ZoomRow + WbPlot.ZoomRows;
+    // the 3D View sheet's Zoom block: its first row (0-based), under the toggles
+    const int ZoomRow = 13;
 
     // PlotCalc through the kit (WbCalc): its last row for a model of n elements, and references to its columns by key
     static readonly WbCalc CalcSheet = new WbCalc(Calc, CalcCols);
@@ -772,12 +771,14 @@ static class PipeWorkbookGui
             pts.SetFormula(row, 11, "IF(ISNUMBER(" + n + "),IFERROR(" + WbPlot.Pv("INDEX(" + colR("V5") + ",MATCH(" + n + "," + toR + ",0))") + ",IFERROR(" + WbPlot.Pv("INDEX(" + colR("V0") + ",MATCH(" + n + "," + frR + ",0))") + ",NA())),NA())", 0);
             pts.SetFormula(row, 12, "IFERROR(UPPER(TRIM(INDEX(pl_rest,ROW(),pl_rtype)&\"\")),\"\")", 0);
             string vert = "OR(" + ty + "=IF(pl_zup,\"Z\",\"Y\")," + ty + "=IF(pl_zup,\"+Z\",\"+Y\")," + ty + "=IF(pl_zup,\"-Z\",\"-Y\"))";
+            // (a restraint outside the window gets no point; one that is not drawn has #N/A there, which stays #N/A)
+            string inK = WbPlot.In("K" + rr, "L" + rr);
             pts.SetFormula(row, 13, "IF(AND(pl_shr," + ty + "=\"ANC\",ISNUMBER(K" + rr + ")),K" + rr + ",0)", 0);
-            pts.SetFormula(row, 14, "IF(AND(pl_shr," + ty + "=\"ANC\"),L" + rr + ",NA())", 0);
+            pts.SetFormula(row, 14, "IF(AND(pl_shr," + ty + "=\"ANC\"," + inK + "),L" + rr + ",NA())", 0);
             pts.SetFormula(row, 15, "IF(AND(pl_shr," + vert + ",ISNUMBER(K" + rr + ")),K" + rr + ",0)", 0);
-            pts.SetFormula(row, 16, "IF(AND(pl_shr," + vert + "),L" + rr + ",NA())", 0);
+            pts.SetFormula(row, 16, "IF(AND(pl_shr," + vert + "," + inK + "),L" + rr + ",NA())", 0);
             pts.SetFormula(row, 17, "IF(AND(pl_shr," + ty + "<>\"\"," + ty + "<>\"ANC\",NOT(" + vert + "),ISNUMBER(K" + rr + ")),K" + rr + ",0)", 0);
-            pts.SetFormula(row, 18, "IF(AND(pl_shr," + ty + "<>\"\"," + ty + "<>\"ANC\",NOT(" + vert + ")),L" + rr + ",NA())", 0);
+            pts.SetFormula(row, 18, "IF(AND(pl_shr," + ty + "<>\"\"," + ty + "<>\"ANC\",NOT(" + vert + ")," + inK + "),L" + rr + ",NA())", 0);
         }
         // node labels: row r = PlotCalc's row r (the element's To node, at its far point; a piece's first From node)
         for (int cr = 2; cr <= last; cr++)
@@ -785,10 +786,11 @@ static class PipeWorkbookGui
             int row = cr - 1;
             string u5 = calcR + col["U5"] + cr, v5 = calcR + col["V5"] + cr, u0 = calcR + col["U0"] + cr, v0 = calcR + col["V0"] + cr, sl = calcR + col["SL"] + cr;
             pts.SetFormula(row, 20, "IF(ISNUMBER(" + u5 + ")," + WbPlot.Pu(u5) + ",0)", 0);
-            pts.SetFormula(row, 21, "IF(ISNUMBER(" + v5 + ")," + WbPlot.Pv(v5) + ",NA())", 0);
+            // (a node outside the window gets no point: Excel would stack its number on the picture's edge)
+            pts.SetFormula(row, 21, "IF(ISNUMBER(" + v5 + "),IF(" + WbPlot.In("U" + cr, WbPlot.Pv(v5)) + "," + WbPlot.Pv(v5) + ",NA()),NA())", 0);
             pts.SetFormula(row, 22, "IF(AND(pl_lab,ISNUMBER(" + u5 + "))," + calcR + col["To"] + cr + "&\"\",\"\")", 0);
             pts.SetFormula(row, 23, "IF(AND(" + sl + "=1,ISNUMBER(" + u0 + "))," + WbPlot.Pu(u0) + ",0)", 0);
-            pts.SetFormula(row, 24, "IF(AND(" + sl + "=1,ISNUMBER(" + v0 + "))," + WbPlot.Pv(v0) + ",NA())", 0);
+            pts.SetFormula(row, 24, "IF(AND(" + sl + "=1,ISNUMBER(" + v0 + ")),IF(" + WbPlot.In("X" + cr, WbPlot.Pv(v0)) + "," + WbPlot.Pv(v0) + ",NA()),NA())", 0);
             pts.SetFormula(row, 25, "IF(AND(pl_lab," + sl + "=1)," + calcR + col["Fr"] + cr + "&\"\",\"\")", 0);
         }
         // the frame (a square around the drawing, so both axes take the same scale) and the axis triad
@@ -805,7 +807,6 @@ static class PipeWorkbookGui
             view.Validate(a, new XlsxValidation { Type = "list", Formula1 = LYesNo, PromptTitle = a == "C11" ? "Node numbers" : "Restraints", Prompt = a == "C11" ? "yes: label the nodes (Excel 2013 and later)." : "yes: draw the restraints as markers." });
         string P = Pts + "!";
         WbPlot.Zoom(t, view, vs, pts, P, ZoomRow, lastPt, "Centre on node", "A node number: zoomed, the picture is centred on it, and the sliders move from there. Blank: the middle of the model.", null);
-        view.Set(FigRow, 1, "Figures", t.Section); view.Style(FigRow, 2, t.Section);
         string X2 = calcR + "$" + col["X2"] + "$2:$" + col["X2"] + "$" + last;
         Func<string, string, string> ext = (a1, a2) => "MAX(" + calcR + "$" + col[a1] + "$2:$" + col[a1] + "$" + last + "," + calcR + "$" + col[a2] + "$2:$" + col[a2] + "$" + last + ")-MIN(" +
                                                         calcR + "$" + col[a1] + "$2:$" + col[a1] + "$" + last + "," + calcR + "$" + col[a2] + "$2:$" + col[a2] + "$" + last + ")";
@@ -820,26 +821,21 @@ static class PipeWorkbookGui
             new[] { "Extent Y (" + lenUnit + ")", ext("Y1f", "Y2f") },
             new[] { "Extent Z (" + lenUnit + ")", ext("Z1f", "Z2f") },
         };
-        for (int i = 0; i < figs.Length; i++) { view.Set(FigRow + 1 + i, 1, figs[i][0], t.Label); view.SetFormula(FigRow + 1 + i, 2, "IFERROR(" + figs[i][1] + ",\"-\")", t.Stat); }
-        string notDrawn = "C" + (FigRow + 1 + 2 + 1).ToString(CultureInfo.InvariantCulture);     // Rows not drawn: the third figure
-        view.Conditional(notDrawn, "AND(ISNUMBER(" + notDrawn + ")," + notDrawn + ">0)", t.Amber);
-        int keyRow = FigRow + 1 + figs.Length + 1;
-        view.Set(keyRow, 1, "Key", t.Section); view.Style(keyRow, 2, t.Section);
+        // the right panel: the figures (Rows not drawn amber above 0), then the key and the note
+        int keyRow = WbPlot.Figures(t, view, WbPlot.PicRow, figs, 2);
         string[][] legend =
         {
             new[] { "\u2501\u2501\u2501", "1F4E79", "Pipe" }, new[] { "\u2501\u2501\u2501", "37474F", "Rigid / valve / flange" }, new[] { "\u254D\u254D\u254D", "2E7D32", "Expansion joint" },
             new[] { "\u2501\u2501\u2501", "F57C00", "Highlighted element" }, new[] { "\u25A0", "C62828", "Anchor" }, new[] { "\u25B2", "43A047", "Vertical support" },
             new[] { "\u25C6", "8E24AA", "Other restraint" }, new[] { "X Y Z", "1565C0", "Axes (X blue, Y green, Z red)" },
         };
-        WbPlot.Key(b, t, view, keyRow + 1, legend);
-        int noteRow = keyRow + 1 + legend.Length + 1;
-        view.Set(noteRow, 1, "Bends are drawn with their radius (a name - LR, SR, 3D, 5D, or one CAESAR wrote - from the section's OD). A CAESAR code that is no radius is drawn as a corner. " +
+        WbPlot.KeyAndNote(b, t, view, keyRow, legend, "Bends are drawn with their radius (a name - LR, SR, 3D, 5D, or one CAESAR wrote - from the section's OD). A CAESAR code that is no radius is drawn as a corner. " +
                         "Nodes placed on a bend's curve, and elements past the first " + cap + " rows, are not drawn. Rows not drawn: their From / To are missing or not numbers. " +
-                        "Zoomed, an element that leaves the picture is cut at its edge.", t.Small);
-        view.Merge("B" + (noteRow + 1).ToString(CultureInfo.InvariantCulture) + ":C" + (noteRow + 9).ToString(CultureInfo.InvariantCulture));
+                        "Zoomed, an element that leaves the picture is cut at its edge.", 10);
 
-        // a square chart with no title, legend or axes: its plot area is square, and the frame makes both scales the
-        // same. (A manual plot-area layout would fix the square exactly, but LibreOffice then drops line segments.)
+        // a square chart with no title, legend or axes: its plot area is square, and its axes are fixed at the window, so
+        // both scales are the same. (A manual plot-area layout would fix the square exactly, but LibreOffice then drops
+        // line segments.)
         var ch = WbPlot.Picture();
         Func<string, int, int, string> rng = (c, r0, r1) => P + "$" + c + "$" + r0 + ":$" + c + "$" + r1;
         ch.Series.Add(new XlsxChartSeries { Name = "Pipe", X = rng("A", 2, lastPt), Y = rng("B", 2, lastPt), Line = "1F4E79", LineWidth = 2.25 });

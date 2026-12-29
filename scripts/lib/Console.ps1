@@ -13,7 +13,6 @@
 #   Head <title> <lines>         the tidy form's head (a runner says its plain "check" line itself)
 #   Result <json> <first> [tail] the end of a run: RESULT {json}, or the summary "<first>, 3 notes, no warnings<tail>"
 #   Fail <message>               the error, RESULT {"error": ...}, exit 1
-#   Say-Launchers <paths>        a workbook's launchers on one line
 # A runner sets: $script:Dirs (the folders left off paths), $script:NotePhases (a notice's "phase: " prefixes and their
 # titles), $script:NoteTitle (the title of the others), and adds its own steps to $script:Tags (tag, colour, section).
 
@@ -148,12 +147,6 @@ function Fail([string]$msg) {
     Say "error" $msg
     if ($script:Tidy) { Flush-Notes } else { Write-Output ("RESULT {""error"":" + (Q $msg) + "}") }
     exit 1
-}
-
-# a workbook's launchers, on one line
-function Say-Launchers($paths) {
-    $names = @($paths | ForEach-Object { ([IO.Path]::GetFileNameWithoutExtension($_)) -replace '^.* - ', '' })
-    Say "write" ("{0} launchers beside it ({1}): double-click one, or use the Start sheet's links" -f $names.Count, ($names -join ", "))
 }
 
 # the folders a tidy report leaves off its paths: the output's, then the input's (the longer first)

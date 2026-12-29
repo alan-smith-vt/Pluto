@@ -221,15 +221,19 @@ The whole picture, CAESAR and STAAD included, with the commands for each job:
 >   joint labels; the axis triad.
 > - **Controls:** Direction (Iso, Plan, Front along +Y, Side along -X, Custom with Azimuth / Elevation), Highlight
 >   frame, Joint labels, Supports, Pinned ends, Links.
-> - **Zoom (2026-12-29, draft: not yet opened in Excel):** dragged, not typed.
+> - **Zoom (2026-12-29):** dragged, not typed. The sliders opened and worked in Excel; the sheet's layout since
+>   (below) is checked through LibreOffice only.
 >   - **Zoom** has a slider under it (1 to 50; the cell takes a typed number too).
->   - **Two sliders** lie along the picture's bottom and right edges and move it left / right and up / down.
 >   - **The whole model** is drawn small under the Zoom block, with an orange box on it: what the picture shows.
+>   - **Two sliders** lie along that small picture's right side and under it, and move the box: up / down and left /
+>     right.
 >   - **Centre on joint** puts a joint at the picture's middle; the sliders then move from there.
->   - A frame that leaves the picture is cut at its edge. At zoom 1 the picture is the whole model, whatever the sliders
->     say.
+>   - A frame that leaves the picture is cut at its edge. A joint label, support, pinned end or one-joint link outside it is not drawn. At zoom 1 the
+>     picture is the whole model, whatever the sliders say.
 >   - The sliders are Excel's scroll bars, each linked to a cell: no macro. How it is built:
 >     [[vault/arms/workbook-kit|workbook-kit]].
+> - **The sheet:** the controls and Zoom in a panel on the left, the picture beside it with nothing on its edges, the
+>   figures, the key and the note in a panel on its right.
 > - **Figures:** the highlighted frame (joints, length, section), frames drawn, rows not drawn (a joint not on Joints,
 >   or a frame from a joint to itself; amber), steel and pipe length, extents X Y Z.
 > - **Not shown:** insertion points and offsets. Room for 200 more frames, joints and links than the model had;
@@ -348,6 +352,9 @@ The whole picture, CAESAR and STAAD included, with the commands for each job:
 >     `- std.cmd`, `- run STAAD.cmd`). They are no longer written and never deleted: the ones in a folder still
 >     work, and stay until they are removed by hand.
 >   - A `<base>.cmd` this runner did not write (no `rem Pluto:` line) is left as it is, with a warning.
+>   - The pipe workbook has the same since 2026-12-29 ([[vault/arms/pipe-workbook|pipe-workbook]]). The menu and the
+>     viewer's serving are one code for both runners, `scripts\lib\WorkbookRun.ps1` (`Write-Menu`, `Run-Menu`,
+>     `Show-Viewer`), moved there from this runner with its behaviour unchanged.
 > - `-Menu` (with `-In <x>.xlsx`, 2026-12-08): the menu. It asks for a number until Q:
 >
 >   | Choice | Step | The runner's switches |

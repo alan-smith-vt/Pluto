@@ -952,7 +952,8 @@ public static class CaesarNeutralReader
                 bend.Raw = Flat(rows);
                 int radCode = PipeModelBend.RadiusCode(bend.Radius);
                 if (PipeModelBend.NoRadiusCode(radCode)) WarnAgg("bend-rc", "BEND: radius " + bend.Radius.ToString("0.0###", CultureInfo.InvariantCulture) + " is a code CAESAR reads as no radius (0): kept as written, drawn as a sharp corner", "block " + I(b + 1));
-                else if (!(bend.Radius > 0)) WarnAgg("bend-r", "BEND: radius not positive", "block " + I(b + 1));
+                // (a radius CAESAR wrote by name -- 3D, Short, 5D -- is a negative code too, and a radius all the same)
+                else if (radCode == 0 && !(bend.Radius > 0)) WarnAgg("bend-r", "BEND: radius not positive", "block " + I(b + 1));
                 M.Bends.Add(bend);
             }
         }

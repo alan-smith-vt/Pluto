@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 
@@ -9,7 +10,10 @@ using System.Text;
 // name, or "<name>_edit" when the workbook was made from a source file of the same name in the same folder (the job it
 // came from is never written over). The Start sheet's commands take the workbook's place from CELL("filename") and fall
 // back to the path at write time (LibreOffice, an unsaved copy). A workbook's own class names its launchers
-// (PipeWorkbookRun, FrameWorkbookRun). C# 5.
+// (PipeWorkbookRun, FrameWorkbookRun).
+// One launcher per workbook (the frame workbook since 2026-12-08, the pipe workbook since 2026-12-29): "<name>.cmd",
+// which opens the runner's menu (-Menu). A host project with a menu of its own gets none: the Start sheet's link opens
+// the host's file (HostMenu). C# 5.
 
 public class WbRun
 {
@@ -18,6 +22,10 @@ public class WbRun
     public string Folder = "";      // the workbook's folder at write time
     public string Name = "";        // the workbook's base name
     public string Out = "";         // the outputs' base name, beside the workbook
+    public string HostMenu;         // a host project's menu file, as the Start sheet links to it; null = the workbook's own
+
+    public bool OwnMenu { get { return string.IsNullOrEmpty(HostMenu); } }
+    public string MenuCmd { get { return OwnMenu ? Name + ".cmd" : HostMenu; } }
 
     // the workbook at xlsxPath, the Pluto repo at repoRoot (script: the runner's path inside it), the file the model came
     // from (null for a new model); sourceExt: the source kind that gets "_edit" outputs (".cii", ".s2k")
@@ -61,6 +69,41 @@ public class WbRun
         }
         sb.Append("pause\n");
         return sb.ToString();
+    }
+
+    // the menu's launcher: the runner with -Menu, in a window that closes at Quit and stays when the runner ends in
+    // an error before its menu (a repo that moved, a workbook renamed). runner: its file name; what: the menu's steps
+    protected string MenuText(string runner, string what)
+    {
+        var sb = new StringBuilder();
+        sb.Append("@echo off\n");
+        sb.Append("rem Pluto: the menu of " + Echo(Name) + ".xlsx, the workbook beside this file (" + what + ").\n");
+        sb.Append("rem Written by " + runner + " with the workbook (-Xlsx, -NewWorkbook, -Refresh or -Launchers writes it again).\n");
+        sb.Append("title Pluto - " + Echo(Name) + "\n");
+        sb.Append("\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -ExecutionPolicy Bypass -File \"" + Bat(Script) +
+                  "\" -In \"%~dp0" + Bat(Name) + ".xlsx\" -Out \"%~dp0" + Bat(Out) + "\" -Menu\n");
+        sb.Append("if not %errorlevel%==0 pause\n");
+        return sb.ToString();
+    }
+
+    // a file of the menu's name that no runner of Pluto's wrote (no "rem Pluto:" line): never written over
+    public bool ForeignMenu()
+    {
+        if (!OwnMenu) return false;
+        string p = Path.Combine(Folder, MenuCmd);
+        if (!File.Exists(p)) return false;
+        try { return File.ReadAllText(p, Encoding.Default).IndexOf("rem Pluto:", StringComparison.OrdinalIgnoreCase) < 0; }
+        catch (IOException) { return true; }
+        catch (UnauthorizedAccessException) { return true; }
+    }
+
+    // the menu's launcher beside the workbook; returns the files written: none for a host project's menu, or where a
+    // file of that name is not Pluto's
+    protected List<string> WriteMenu(string text)
+    {
+        var done = new List<string>();
+        if (OwnMenu && !ForeignMenu()) done.Add(WriteLauncher(MenuCmd, text));
+        return done;
     }
 
     // a launcher file beside the workbook (CRLF, the console's code page); returns its path
