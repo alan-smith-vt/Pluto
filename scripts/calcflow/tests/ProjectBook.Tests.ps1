@@ -326,6 +326,88 @@ Test 'a workbook saved with the heading Basis is read as it is, and a refresh he
     Assert-Equal (@('3', '101', '102' | ForEach-Object { $x.Sheet('3 Load cases').Text((Get-RowOf '3 Load cases' $_) - 1, 4) }) -join '|') 'LRFD|ASD|LRFD'
 }
 
+# ---- naming a connection (2026-12-29): a card that says how, the list in the order of the names, a rename in one place
+Test 'how a connection is named is said on the Help tab and beside the cell; 1 Connections has a column for a new name' {
+    Assert-Equal (@(0..3 | ForEach-Object { $bs.Sheet('1 Connections').Text(1, $_) }) -join ' | ') 'Connection | Template | Description | New name'
+    $help = @($bs.TableRows('tblHelp'))
+    $at = [Array]::IndexOf(@($help | ForEach-Object { $_['Tab'] }), 'Naming a connection')
+    Assert-True ($at -gt 0) 'the card is a row of the Help tab'
+    Assert-Equal $help[$at - 1]['Tab'] '1 Connections' 'under the tab it is about'
+    Assert-Match $help[$at]['In short'] '^What is joined, the check, which one: W-BP WLD F5 '
+    foreach ($word in 'W-W = ', 'WT-W = ', 'W-SP = ', 'W-BP = ', 'BP = ', 'WLD = ', 'ANC = ', 'F5 = a 5/16 fillet', '4x0\.75', '01, 02', 'D7-A', 'TO RENAME a connection') { Assert-Match $help[$at]['In full'] $word }
+    $h = [CalcFlow.Harvest]::Run([string[]]@(Get-ChildItem -LiteralPath $templates -Filter '*.xlsx' | ForEach-Object { $_.FullName }), $templates)
+    $lib = @([CalcFlow.ProjectBook]::Sheets($null, $h) | Where-Object { $_.Name -eq '1 Connections' })[0]
+    $note = { param($sqref) @($lib.Validations | Where-Object { $_.Sqref -like $sqref })[0] }
+    Assert-Match (& $note 'A2').Prompt '^A short name of your own: what is joined, the check, which one\. W-BP WLD F5 = '
+    Assert-Match (& $note 'D2').Prompt '^To rename this connection, type its new name here\. The next refresh '
+    Assert-Match (& $note 'D3:D*').Prompt 'A name another connection has is not given\.$'
+    Assert-Match $bs.Sheet('1 Connections').Text(0, 0) 'what is joined, the check, which one: W-BP WLD F5'
+}
+
+Test 'a refresh writes 1 Connections in the order of the names, a number inside a name by its size, each row whole' {
+    $p = Join-Path $proj 'CalcFlow-sorted.xlsx'
+    Save-Cells $filled $p @(
+        @('1 Connections', 'A6', 'W-W WLD F10'), @('1 Connections', 'B6', $weld), @('1 Connections', 'C6', 'ten sixteenths'),
+        @('1 Connections', 'A7', 'W-W WLD F5'), @('1 Connections', 'B7', $weld), @('1 Connections', 'C7', 'five sixteenths'),
+        @('1 Connections', 'A8', 'bp anc 4x0.75'), @('1 Connections', 'B8', $plate),
+        @('1 Connections', 'A9', 'W-W WLD 02'), @('1 Connections', 'B9', $weld),
+        @('1 Connections', 'B10', $weld))
+    $o = Invoke-CfCli refresh -Workbook $p -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $x = [CalcFlow.Xlsx]::Read($p)
+    $rows = @($x.TableRows('tblConnectionLib'))
+    Assert-Equal (@($rows | ForEach-Object { $_['Connection'] }) -join ' | ') 'bp anc 4x0.75 | BP-A | W-W WLD 02 | W-W WLD F5 | W-W WLD F10 | WELD-A | WELD-B | '
+    Assert-Equal (@($rows | ForEach-Object { $_['Template'] }) -join ' | ') (@($plate, $plate, $weld, $weld, $weld, $weld, $weld, $weld) -join ' | ') 'the template of each goes with it'
+    Assert-Equal "$($rows[4]['Description'])|$($rows[3]['Description'])|$($rows[5]['Description'])" 'ten sixteenths|five sixteenths|beam end weld' 'and its description'
+    # the list of 2 Beam ends is that column, top to bottom, and what was picked stays picked
+    Assert-Equal "$($x.Sheet('2 Beam ends').Text(3, 7))|$($x.Sheet('2 Beam ends').Text(3, 8))|$($x.Sheet('2 Beam ends').Text(2, 7))" 'WELD-A|WELD-B|BP-A'
+}
+
+Test 'a connection is renamed in one place: on 1 Connections, on its template''s tab and at the beam ends; what was typed for it stays with it' {
+    $p = Join-Path $proj 'CalcFlow-renamed.xlsx'
+    # WELD-A takes a new name, and so does BP-A; WELD-B takes the name BP-A leaves
+    Save-Cells $filled $p @(@('1 Connections', 'D3', '  W-W   WLD F4 '), @('1 Connections', 'D4', 'BP-A'), @('1 Connections', 'D5', 'BP ANC 4x0.75'))
+    # until a refresh, the new names wait, and Check says so
+    $o = Invoke-CfCli check -Workbook $p
+    Assert-Match ($o -join "`n") 'connection WELD-A has a new name on 1 Connections \(W-W WLD F4\): a refresh gives it'
+    $o = Invoke-CfCli refresh -Workbook $p -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $all = $o -join "`n"
+    Assert-Match $all "connection WELD-A is now W-W WLD F4: renamed on 1 Connections, on its template's tab and at 1 beam end\. Its calcs run once more under the new name"
+    Assert-Match $all 'connection WELD-B is now BP-A: '
+    Assert-Match $all 'connection BP-A is now BP ANC 4x0\.75: '
+    $x = [CalcFlow.Xlsx]::Read($p)
+    Assert-Equal (@($x.TableRows('tblConnectionLib') | ForEach-Object { "$($_['Connection'])=$($_['Template'])|$($_['New name'])" }) -join ' ; ') "BP ANC 4x0.75=$plate| ; BP-A=$weld| ; W-W WLD F4=$weld|" 'renamed, the cells under New name cleared'
+    # on the templates' tabs each row keeps what was typed on it
+    $c = 0; $r = 0; [void][CalcFlow.Xlsx]::ParseRef($leg + '1', [ref]$c, [ref]$r)
+    Assert-Equal "$($x.Sheet($weld).Text(5, 0))=$($x.Sheet($weld).Text(5, $c)) $($x.Sheet($weld).Text(6, 0))=$($x.Sheet($weld).Text(6, $c))" 'W-W WLD F4=0.25 BP-A=0.5'
+    Assert-Equal $x.Sheet($plate).Text(5, 0) 'BP ANC 4x0.75'
+    # and at the beam ends
+    Assert-Equal "$($x.Sheet('2 Beam ends').Text(3, 7))|$($x.Sheet('2 Beam ends').Text(3, 8))|$($x.Sheet('2 Beam ends').Text(2, 7))" 'W-W WLD F4|BP-A|BP ANC 4x0.75'
+    $o = Invoke-CfCli check -Workbook $p
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    Assert-True (($o -join "`n") -notmatch 'new name') 'nothing waits any more'
+    Assert-True (@($o | Where-Object { $_ -like 'check *3 of 3 connection calcs are ready: 0 error(s)*' }).Count -eq 1) ($o -join "`n")
+    $reg = [CalcFlow.Register]::Load((Join-Path $proj 'calcflow/generated/Connection_Register.xlsx'))
+    Assert-Equal (@($reg.Connections | Where-Object { $_.Type } | ForEach-Object { "$($_.Connection)=$($_.Type)" }) -join ' ') 'J1-M1A=BP ANC 4x0.75 J2-M2A=W-W WLD F4 J3-M2B=BP-A'
+}
+
+Test 'a new name another connection has, or is given too, is not given: the cell stays as typed and the refresh says why' {
+    $p = Join-Path $proj 'CalcFlow-rename-clash.xlsx'
+    Save-Cells $filled $p @(@('1 Connections', 'D3', 'bp-a'), @('1 Connections', 'D4', 'W-W WLD 01'), @('1 Connections', 'D5', 'w-w wld 01'))
+    $o = Invoke-CfCli refresh -Workbook $p -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $all = $o -join "`n"
+    Assert-Match $all "connection WELD-A is NOT renamed to 'bp-a': another connection has that name\. Type another under New name on 1 Connections, or clear the cell"
+    Assert-Match $all "connection WELD-B is NOT renamed to 'W-W WLD 01': connection BP-A is given that name too"
+    Assert-Match $all "connection BP-A is NOT renamed to 'w-w wld 01': connection WELD-B is given that name too"
+    $x = [CalcFlow.Xlsx]::Read($p)
+    Assert-Equal (@($x.TableRows('tblConnectionLib') | ForEach-Object { "$($_['Connection'])|$($_['New name'])" }) -join ' ; ') 'BP-A|w-w wld 01 ; WELD-A|bp-a ; WELD-B|W-W WLD 01' 'no name changed, and what was typed is still there'
+    Assert-Equal "$($x.Sheet('2 Beam ends').Text(3, 7))|$($x.Sheet('2 Beam ends').Text(3, 8))|$($x.Sheet('2 Beam ends').Text(2, 7))" 'WELD-A|WELD-B|BP-A'
+    $o = Invoke-CfCli check -Workbook $p
+    Assert-Match ($o -join "`n") "connection WELD-A cannot take the new name 'bp-a' typed on 1 Connections: another connection has that name"
+}
+
 Test 'calcs: check, then LibreOffice fills and calculates each connection; two connections on one template give their own DCRs' {
     if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
     $o = Invoke-CfCli calcs -Workbook $filled -Engine libreoffice
@@ -347,6 +429,30 @@ Test 'calcs: check, then LibreOffice fills and calculates each connection; two c
     $bp = @([CalcFlow.Csv]::ReadTable((Join-Path $work 'data/results/J1-M1A__s1.csv')))
     Assert-True (@($bp | Where-Object { $_['Valid'] -ne 'Y' }).Count -eq 0) 'the base plate converged in every case'
     Assert-True (@(Get-ChildItem -LiteralPath (Join-Path $work 'reports') -Filter 'Design_Summary_*.xlsx').Count -ge 1) 'the summary'
+}
+
+Test 'the calcs of a renamed connection run once more: their copies are named for it, and the copies under the name of before are set aside' {
+    if (-not [CalcFlow.LibreOffice]::Find()) { Write-Host '        (no LibreOffice here: skipped)' -ForegroundColor DarkGray; return }
+    $kept = Join-Path $proj 'FilledInCalcs'
+    $was = @(Get-ChildItem -LiteralPath $kept -Filter "${weld}_WELD-A_J2-M2A*.xlsx" | ForEach-Object { $_.Name })
+    Assert-True ($was.Count -ge 1) 'the calc of WELD-A left its copy'
+    $p = Join-Path $proj 'CalcFlow-renamed-run.xlsx'
+    Save-Cells $filled $p @(, @('1 Connections', 'D3', 'W-W WLD F4'))
+    $o = Invoke-CfCli refresh -Workbook $p -NoOpen
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $o = Invoke-CfCli calcs -Workbook $p -Engine libreoffice
+    Assert-Equal $LASTEXITCODE 0 ($o -join "`n")
+    $all = $o -join "`n"
+    Assert-Match $all 'its connection or template has another name: 1'
+    Assert-Match $all "renamed  $($was.Count) filled-in copy\(ies\) under the name of before: moved to FilledInCalcs\\No longer used"
+    Assert-True (@($o | Where-Object { $_ -like 'run      1 calc steps: 1 OK, 0 invalid, 0 failed*' }).Count -eq 1) $all
+    Assert-Equal @(Get-ChildItem -LiteralPath $kept -Filter "${weld}_WELD-A_J2-M2A*.xlsx").Count 0 'none under the name of before'
+    Assert-Equal @(Get-ChildItem -LiteralPath $kept -Filter "${weld}_W-W WLD F4_J2-M2A*.xlsx").Count $was.Count 'the copy is named for the connection as it is called now'
+    foreach ($n in $was) { Assert-True (Test-Path -LiteralPath (Join-Path (Join-Path $kept 'No longer used') $n)) "$n is set aside" }
+    # the other connections were not touched, and nothing runs a second time
+    Assert-Equal @(Get-ChildItem -LiteralPath $kept -Filter "${weld}_WELD-B_J3-M2B*.xlsx").Count 1
+    $o = Invoke-CfCli calcs -Workbook $p -Engine libreoffice
+    Assert-True (@($o | Where-Object { $_ -like 'run      every calc step is up to date*' }).Count -eq 1) ($o -join "`n")
 }
 
 # ---- a template that takes a table of load rows: one copy per mark, its rows from the beam ends that call the mark

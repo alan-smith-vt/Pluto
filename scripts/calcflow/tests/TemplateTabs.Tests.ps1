@@ -134,7 +134,7 @@ Test 'the framed-into columns of 2 Beam ends open by themselves where a template
     Assert-Equal (Get-Folds $wb '2 Beam ends') 'cols 5h,6h,7h,10h,11h,12h,13h rows' ($o -join "`n")
 }
 
-Test 'each tab opens with one line of help; what it said at length is on the Help tab, a row a tab' {
+Test 'each tab opens with one line of help; what it said at length is on the Help tab, a row a tab, and how a connection is named under 1 Connections' {
     $b = [CalcFlow.Xlsx]::Read($wb)
     Assert-Equal $b.Sheet('2 Beam ends').Text(0, 0) 'Choose a connection at each beam end that needs a calc (Connection I, Connection J). Blank = no calc there. More than one at an end: the columns behind the +.'
     Assert-Equal $b.Sheet($lug).Text(0, 0) 'One row per connection that uses this template. A blank cell keeps the template''s own value.'
@@ -142,7 +142,7 @@ Test 'each tab opens with one line of help; what it said at length is on the Hel
     Assert-Match $b.Sheet("$shelf ends").Text(0, 0) '^One row per beam end that calls a connection of this template'
     foreach ($t in '2 Beam ends', '1 Connections', '3 Load cases', 'Setup Templates', 'Setup Results', 'Setup Sign maps', $lug, $shelf, "$shelf ends") { Assert-True ($b.Sheet($t).Text(0, 0).Length -le 200) "$t opens with one line" }
     $help = @{}; foreach ($r in $b.TableRows('tblHelp')) { $help[$r['Tab']] = $r }
-    Assert-Equal (@($b.TableRows('tblHelp') | ForEach-Object { $_['Tab'] }) -join ' | ') "1 Connections | 2 Beam ends | 3 Load cases | Setup Templates | Setup Results | Setup Sign maps | $clip | $lug | $seat | $shelf | $shelf ends"
+    Assert-Equal (@($b.TableRows('tblHelp') | ForEach-Object { $_['Tab'] }) -join ' | ') "1 Connections | Naming a connection | 2 Beam ends | 3 Load cases | Setup Templates | Setup Results | Setup Sign maps | $clip | $lug | $seat | $shelf | $shelf ends"
     Assert-Equal $help['2 Beam ends']['In short'] $b.Sheet('2 Beam ends').Text(0, 0)
     Assert-Match $help['2 Beam ends']['In full'] '^One row per beam of the model\. Choose the connection at each end'
     Assert-Match $help[$shelf]['In full'] '^This template is a table of load rows: a connection is ONE copy of it'

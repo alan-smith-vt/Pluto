@@ -567,8 +567,9 @@ Test 'the colours of what is still needed: no rule fires in a finished project, 
     $folder = @(0..40 | Where-Object { $b.Sheet('Start').Text($_, 0) -eq 'Templates folder' })[0] + 1
     $own = "Template's own value"
     # 1. things missing or misplaced, each at the first cell of a rule's range
+    # (the first connection of 1 Connections, which is in the order of the names, is BR-1: named a second time)
     Save-Cells $wb $v1 @(
-        @('1 Connections', 'A6', 'CL-1'), @('1 Connections', 'B6', 'T002 Clip-Batch'), @('2 Beam ends', 'H3', 'ZZ-9'),
+        @('1 Connections', 'A6', 'BR-1'), @('1 Connections', 'B6', 'T001 Brace-Batch'), @('2 Beam ends', 'H3', 'ZZ-9'),
         @('T002 Clip-Batch', 'B2', $own), @('T002 Clip-Batch', 'D2', 'Typed here'), @('T002 Clip-Batch', 'D6', ''), @('T002 Clip-Batch', 'A6', 'BR-1'), @('T002 Clip-Batch', 'A7', 'BR-1'),
         @('T001 Brace-Batch', 'B2', 'Fx'), @('T001 Brace-Batch', 'B3', ''), @('T001 Brace-Batch', 'F2', 'Typed per beam end'), @('T001 Brace-Batch', 'A6', ''), @('T001 Brace-Batch', 'B6', 'x'), @('T001 Brace-Batch ends', 'E3', ''),
         @('Setup Results', 'B3', 'N'), @('Setup Templates', ((Get-Col $b 'Setup Templates' 'Max rows' 2) + '3'), ''),
@@ -607,8 +608,8 @@ Test 'the colours of what is still needed: no rule fires in a finished project, 
         'Setup Results!B3:B2000 AND($A3<>"",COUNTIFS($A$3:$A$2000,$A3,$B$3:$B$2000,"Y*")=0,COUNTIF(INDIRECT("''1 Connections''!$B$3:$B$2000"),$A3)>0)',
         'T003 Plate!L6:O2000 AND($A6<>"",L$2<>"Typed here")',
         'Setup Templates!M3:M2000 AND($K3<>"",M3="")') | Sort-Object) -join "`n")
-    # (the row of CL-1 on its template's tab turns red with it: CL-1 is no longer a mark of that template)
-    $orphan = 'T002 Clip-Batch!A6:A2000 AND($A6<>"",COUNTIFS(INDIRECT("''1 Connections''!$A$3:$A$2000"),$A6,INDIRECT("''1 Connections''!$B$3:$B$2000"),"T002 Clip-Batch")=0)'
+    # (the row of BR-1, the first connection, on its template's tab turns red with it: BR-1 is no longer a mark of that template)
+    $orphan = 'T001 Brace-Batch!A6:A2000 AND($A6<>"",COUNTIFS(INDIRECT("''1 Connections''!$A$3:$A$2000"),$A6,INDIRECT("''1 Connections''!$B$3:$B$2000"),"T001 Brace-Batch")=0)'
     Assert-Equal ((& $asks 'no-connection.xlsx') -join "`n") ((@(
         $orphan,
         '1 Connections!A3:A2000 AND($A3="",$B3<>"")',

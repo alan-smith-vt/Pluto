@@ -146,7 +146,9 @@ namespace CalcFlow
         }
         // (Node I and Node J are shown since 2026-12-09: the test users looked for a beam's nodes to tell its ends apart)
         static readonly string[] ModelFolded = { "Shape", "Frames into I", "Frames into J" };
-        static readonly string[] LibCols = { "Connection", "Template", "Description" };
+        // On 1 Connections a name typed under New name is the connection's from the next refresh, everywhere (Renames)
+        public const string NewNameCol = "New name";
+        static readonly string[] LibCols = { "Connection", "Template", "Description", NewNameCol };
         // The load sets of a template (Setup Templates) and of a load case (3 Load cases): a column of each. Until
         // 2026-12-10 it was headed Basis and took LRFD or ASD; a workbook saved so is read as it is (HeadNow).
         public const string LoadSetsCol = "Load sets", LoadSetsWas = "Basis";
@@ -480,6 +482,7 @@ namespace CalcFlow
                 string c = V(ml, "Connection").Trim();
                 if (c.Length == 0 || oldLib.Any(x => Same(V(x, "Connection").Trim(), c))) continue;
                 var row = Strip(ml);
+                row.Remove(NewNameCol);
                 string pn;
                 if (nameOf.TryGetValue(V(ml, "Template"), out pn)) row["Template"] = pn;
                 oldLib.Add(row);
@@ -540,6 +543,7 @@ namespace CalcFlow
             var schedules = new List<XOutSheet>();
             var sheetRows = new List<Dictionary<string, string>>();
             _sources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (old != null) ApplyRenames(old, notes);
             List<Dictionary<string, string>> oldTemplates = OldTab(old, TemplatesTab), oldCells = OldTab(old, CellsTab), oldLib = OldTab(old, ConnectionLib),
                 oldModel = OldTab(old, ModelConfig), oldOuts = OldTab(old, OutputsTab), oldMaps = OldTab(old, SignMaps), oldCases = OldTab(old, LoadCases);
             _masterSaid = notes;
@@ -1377,14 +1381,20 @@ namespace CalcFlow
         }
 
         // ---- 1 Connections: the names the engineer gives, each with its template
+        // The rows are written in the order of their names (2026-12-29), a number inside a name by its size, so that
+        // the list 2 Beam ends picks from has the connections of one kind together: names start with what is joined
+        // (NamingCard). A row with no name yet comes last. The order the rows were typed in is not kept.
         static XOutSheet ConnectionsSheet(List<Dictionary<string, string>> oldLib)
         {
-            XOutSheet cl = WorkbookTables.Sheet(ConnectionLib, "tblConnectionLib", LibCols, oldLib.Select(Strip).ToList(),
-                "One row per connection: a name of your own, and the template it uses. A connection is one template plus one row of values on that template's tab; two connections may share a template. Add rows below.",
+            List<Dictionary<string, string>> byName = oldLib.Select(Strip)
+                .OrderBy(r => V(r, "Connection").Length == 0 ? 1 : 0).ThenBy(r => V(r, "Connection").ToUpperInvariant(), NaturalComparer.Instance).ToList();
+            XOutSheet cl = WorkbookTables.Sheet(ConnectionLib, "tblConnectionLib", LibCols, byName,
+                "One row per connection: a name of your own, and the template it uses. A connection is one template plus one row of values on that template's tab; two connections may share a template. Add rows below. "
+                + "Name it by what is joined, the check, and which one (W-BP WLD F5: the Help tab has the codes). A refresh puts the rows in the order of their names. To rename a connection, type its new name under " + NewNameCol + ".",
                 c => c == "Connection" ? ColumnKind.Key : ColumnKind.Input);
             Palette.TypedKeyColumn(cl, 0, 2);
             Validate(cl, "B3:B2000", "'" + TemplatesTab + "'!$A$3:$A$500", true);
-            cl.Width(0, 22); cl.Width(1, 34); cl.Width(2, 60);
+            cl.Width(0, 22); cl.Width(1, 34); cl.Width(2, 60); cl.Width(3, 22);
             Hints.Table(cl, "tblConnectionLib", LibCols);
             Needs.ConnectionLib(cl);
             return cl;
@@ -1457,6 +1467,7 @@ namespace CalcFlow
                 if (brief == null || full.Length == 0) continue;
                 rows.Add(Row("Tab", s.Name, "In short", brief, "In full", full));
                 s.Rows[0][0] = new XCell(brief, Palette.Note());
+                if (Same(s.Name, ConnectionLib)) rows.Add(Row("Tab", NamingTitle, "In short", NamingShort, "In full", NamingCard));
             }
             string[] cols = { "Tab", "In short", "In full" };
             XOutSheet h = WorkbookTables.Sheet(HelpTab, "tblHelp", cols, rows,
@@ -1479,7 +1490,7 @@ namespace CalcFlow
         static string Brief(string name, string full, List<XOutSheet> schedules, List<Dictionary<string, string>> templates)
         {
             if (Same(name, ModelConfig)) return "Choose a connection at each beam end that needs a calc (Connection I, Connection J). Blank = no calc there. More than one at an end: the columns behind the +.";
-            if (Same(name, ConnectionLib)) return "One row per connection: a name of your own, and the template it uses. Then give it a row on that template's tab.";
+            if (Same(name, ConnectionLib)) return "One row per connection: a name of your own (what is joined, the check, which one: W-BP WLD F5) and the template it uses. Then give it a row on that template's tab.";
             if (Same(name, LoadCases)) return "The load cases of the model. Use = Y for the ones that count. Load sets: the sets a case is in, for templates that take only some.";
             if (Same(name, TemplatesTab)) return "One row per calc template, set up once: how it takes its loads, which load sets, its units, whether it makes a STAAD model.";
             if (Same(name, OutputsTab)) return "What is read back from each template. Use = Y on the results to report.";
@@ -2429,6 +2440,14 @@ namespace CalcFlow
                 XSheet s = wb.Sheet(name);
                 if (s != null && s.Hidden) notes.Add("tab " + name + " is hidden, and " + why);
             }
+            // a new name typed for a connection: a refresh gives it, everywhere
+            int nameAt, newAt;
+            foreach (Rename x in Renames(wb, out nameAt, out newAt))
+            {
+                if (string.Equals(x.Was, x.Now, StringComparison.Ordinal)) continue;
+                if (x.Why.Length > 0) notes.Add("connection " + x.Was + " cannot take the new name '" + x.Now + "' typed on " + ConnectionLib + ": " + x.Why);
+                else notes.Add("connection " + (x.Was.Length == 0 ? "in row " + I(x.Row + 1) : x.Was) + " has a new name on " + ConnectionLib + " (" + x.Now + "): a refresh gives it");
+            }
             // a connection named on 1 Connections with no row on its template's tab: a refresh writes the row
             foreach (var t in templates)
             {
@@ -3108,6 +3127,146 @@ namespace CalcFlow
             foreach (var kv in stray)
                 res.Warn(LoadCases, "load case" + (kv.Value.Count == 1 ? " " : "s ") + string.Join(", ", kv.Value.Take(20).ToArray()) + (kv.Value.Count > 20 ? " ..." : "") + (kv.Value.Count == 1 ? " is" : " are") + " in the load set '" + kv.Key
                     + "', which no template takes (the templates take " + LoadSets.Text(taken) + "); the templates that name sets leave " + (kv.Value.Count == 1 ? "it" : "them") + " out");
+        }
+
+        // ================================================================= naming a connection, and renaming one
+
+        // How a connection is named (the engineer's choice, 2026-12-29): what is joined first, so that the list on
+        // 2 Beam ends, which is in the order of the names, has the weld and the anchorage of one kind of joint side
+        // by side; then the check; then which one: a weld size, the anchors, a running number, or the detail and mark
+        // of a drawing. The card is a row of the Help tab; the tool reads nothing out of a name.
+        public const string NamingTitle = "Naming a connection";
+        public const string NamingShort = "What is joined, the check, which one: W-BP WLD F5 is a W column on its base plate, the weld, a 5/16 fillet. The list on 2 Beam ends is in the order of the names.";
+        public const string NamingCard =
+            "A name has three parts with a space between them: what is joined, the check, which one.\n" +
+            "1. WHAT IS JOINED: the member, a hyphen, what it is fixed to. W-W = a W or I shape to a W shape. WT-W = a WT to a W. W-SP = a shape to a shear plate. W-BP = a shape to its base plate. BP = a base plate on its anchors. Other shapes the same way: HSS, L, C, PL.\n" +
+            "2. THE CHECK: WLD = a weld. ANC = an anchorage. One short code for each kind of calc you add.\n" +
+            "3. WHICH ONE: the weld size as F and its sixteenths of an inch (F5 = a 5/16 fillet); the anchors as how many x their size (4x0.75); a running number where nothing short tells two apart (01, 02); for a connection of a drawing detail, D, the detail and its mark (D7-A).\n" +
+            "EXAMPLES: W-W WLD F5, WT-W WLD F4, W-SP WLD F4, W-BP WLD F5, BP ANC 4x0.75, W-BP WLD D7-A, W-W WLD 01.\n" +
+            "A column base is two connections, its weld and its anchorage: W-BP WLD F5 and BP ANC 4x0.75, both at the same beam end (the second under Connection I (2) or Connection J (2)).\n" +
+            "A name is part of the file names of its calcs: keep it short, and leave out / \\ : * ? \" < > |.\n" +
+            "TO RENAME a connection, type its new name under New name on 1 Connections. The next refresh (Run all does one) gives it that name there, on its template's tab and at every beam end, and its calcs run once more under the new name.";
+
+        sealed class Rename
+        {
+            public int Row;                             // of 1 Connections, 0-based
+            public string Was = "", Now = "", Why = ""; // Why: why the new name cannot be given ("" when it can)
+        }
+
+        // a name as it is kept: no space at its ends, one between its parts
+        static string TidyName(string s) { return string.Join(" ", (s ?? "").Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)); }
+
+        // The new names that wait on 1 Connections, a row each. One is not given when another connection has that name
+        // or is given it too: two connections of one name would be one to every tab that calls it.
+        static List<Rename> Renames(XWorkbook wb, out int nameCol, out int newCol)
+        {
+            var list = new List<Rename>();
+            nameCol = -1; newCol = -1;
+            XSheet s = wb == null ? null : wb.Sheet(ConnectionLib);
+            if (s == null) return list;
+            for (int c = 0; s.Text(1, c).Length > 0; c++)
+            {
+                if (Same(s.Text(1, c), "Connection")) nameCol = c;
+                else if (Same(s.Text(1, c), NewNameCol)) newCol = c;
+            }
+            if (nameCol < 0 || newCol < 0) return list;
+            var names = new Dictionary<int, string>();      // every row that names a connection: its name as saved
+            for (int r = 2, blank = 0; r < s.Rows.Count && blank < 50; r++)
+            {
+                string was = TidyName(s.Text(r, nameCol)), now = TidyName(s.Text(r, newCol));
+                if (was.Length == 0 && now.Length == 0) { blank++; continue; }
+                blank = 0;
+                if (was.Length > 0) names[r] = was;
+                if (now.Length == 0) continue;
+                var x = new Rename();
+                x.Row = r; x.Was = was; x.Now = now;
+                list.Add(x);
+            }
+            // (one that is not given leaves its row with the name it had, which may be the name another was to take:
+            // looked at again until nothing changes)
+            for (bool again = true; again; )
+            {
+                again = false;
+                var final = new Dictionary<int, string>(names);
+                foreach (Rename x in list) if (x.Why.Length == 0) final[x.Row] = x.Now;
+                foreach (Rename x in list)
+                {
+                    if (x.Why.Length > 0) continue;
+                    int other = final.Where(kv => kv.Key != x.Row && Same(kv.Value, x.Now)).Select(kv => kv.Key).DefaultIfEmpty(-1).First();
+                    if (other < 0) continue;
+                    // (the other is said by its name: a refresh puts the rows in another order)
+                    bool has = names.ContainsKey(other) && Same(names[other], x.Now);
+                    x.Why = has ? "another connection has that name" : (names.ContainsKey(other) ? "connection " + names[other] : "another connection") + " is given that name too";
+                    again = true;
+                }
+            }
+            return list;
+        }
+
+        // The new names given in the saved workbook as it was read, before a refresh looks anything up by name: on
+        // 1 Connections, on the rows of the templates' tabs, at the beam ends and on the tabs of beam ends. The rest of
+        // the refresh then carries everything under the new name as if it had always been typed. The cell under New
+        // name is cleared; one that cannot be given stays, and is said.
+        static void ApplyRenames(XWorkbook old, List<string> notes)
+        {
+            int nameCol, newCol;
+            List<Rename> waiting = Renames(old, out nameCol, out newCol);
+            if (waiting.Count == 0) return;
+            XSheet lib = old.Sheet(ConnectionLib);
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);     // the name it had -> the name it has now
+            foreach (Rename x in waiting)
+            {
+                if (x.Why.Length > 0)
+                {
+                    notes.Add("connection " + x.Was + " is NOT renamed to '" + x.Now + "': " + x.Why + ". Type another under " + NewNameCol + " on " + ConnectionLib + ", or clear the cell");
+                    continue;
+                }
+                lib.Set(x.Row, newCol, "");
+                if (string.Equals(x.Was, x.Now, StringComparison.Ordinal)) continue;
+                lib.Set(x.Row, nameCol, x.Now);
+                if (x.Was.Length > 0) map[x.Was] = x.Now;
+            }
+            if (map.Count == 0) return;
+            var rowsOf = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);     // the new name -> the rows of templates' tabs renamed
+            var endsOf = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);     // the new name -> the beam ends renamed
+            Func<XSheet, int, int, bool> rename = (s, r, c) =>
+            {
+                string now;
+                if (!map.TryGetValue(TidyName(s.Text(r, c)), out now)) return false;
+                s.Set(r, c, now);
+                return true;
+            };
+            // the beam ends: every column that holds a connection
+            XSheet ends = old.Sheet(ModelConfig);
+            if (ends != null)
+                for (int c = 0; ends.Text(1, c).Length > 0; c++)
+                {
+                    if (!ends.Text(1, c).StartsWith("Connection ", StringComparison.OrdinalIgnoreCase)) continue;
+                    for (int r = 2; r < ends.Rows.Count; r++)
+                        if (rename(ends, r, c)) { string n = ends.Text(r, c); endsOf[n] = (endsOf.ContainsKey(n) ? endsOf[n] : 0) + 1; }
+                }
+            // the templates' tabs (the connection is the first cell of its row) and their tabs of beam ends (a column)
+            foreach (var t in Tab(old, TemplatesTab, new ExpandResult()))
+            {
+                string tname = V(t, "Template");
+                XSheet tab = tname.Length == 0 ? null : old.Sheet(tname);
+                if (tab != null)
+                    for (int r = FirstMarkRow; r < tab.Rows.Count; r++)
+                        if (rename(tab, r, 0)) { string n = tab.Text(r, 0); rowsOf[n] = (rowsOf.ContainsKey(n) ? rowsOf[n] : 0) + 1; }
+                XSheet et = tname.Length == 0 ? null : (V(t, "Beam ends tab").Length > 0 ? old.Sheet(V(t, "Beam ends tab")) : null) ?? old.Sheet((tname.Length > 26 ? tname.Substring(0, 26).Trim() : tname) + " ends");
+                if (et == null) continue;
+                for (int c = 0; et.Text(1, c).Length > 0; c++)
+                {
+                    if (!Same(et.Text(1, c), "Connection")) continue;
+                    for (int r = 2; r < et.Rows.Count; r++) rename(et, r, c);
+                }
+            }
+            foreach (var kv in map)
+            {
+                int rows = rowsOf.ContainsKey(kv.Value) ? rowsOf[kv.Value] : 0, at = endsOf.ContainsKey(kv.Value) ? endsOf[kv.Value] : 0;
+                notes.Add("connection " + kv.Key + " is now " + kv.Value + ": renamed on " + ConnectionLib + (rows > 0 ? ", on its template's tab" : "") + (at > 0 ? " and at " + I(at) + " beam end" + (at == 1 ? "" : "s") : "")
+                    + ". Its calcs run once more under the new name");
+            }
         }
 
         // ---- small helpers

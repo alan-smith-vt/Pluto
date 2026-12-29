@@ -111,9 +111,10 @@ namespace CalcFlow
                 "Frames into J", "The number of the member that end J connects to (its support). A first guess by the tool: correct it where it is wrong. Blank = it connects to no member, as at a base plate.",
                 "Comment", "Your own note on this beam. Kept by Refresh. The calcs do not use it.") },
             { "tblConnectionLib", D(
-                "Connection", "A name of your own for one connection design, such as WELD-B1. A connection is one template and one row of values on that template's tab. 2 Beam ends picks its names from this column.",
+                "Connection", "A short name of your own: what is joined, the check, which one. W-BP WLD F5 = a W column on its base plate, the weld, a 5/16 fillet. BP ANC 4x0.75. From a detail: W-BP WLD D7-A. The codes are on the Help tab. 2 Beam ends picks from this column.",
                 "Template", "Pick the calc template this connection uses: a row of the Setup Templates tab. Then give the connection its row on the tab of that name.",
-                "Description", "What the connection is, in your own words. For the reader: the calcs do not use it.") },
+                "Description", "What the connection is, in your own words. For the reader: the calcs do not use it.",
+                "New name", "To rename this connection, type its new name here. The next refresh (Run all does one) gives it that name here, on its template's tab and at every beam end, and clears this cell. A name another connection has is not given.") },
             { "tblConfigTemplates", D(
                 "Template", "The template's name, which is also the name of its tab: its ID and its short name." + Tool,
                 "ID", "The template's number in this workbook. It never changes, so a template can be renamed." + Tool,

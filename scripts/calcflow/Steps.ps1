@@ -633,6 +633,11 @@ function Invoke-CfRunVerb {
     # (the copies kept the way before 2026-12-09, a folder for each model: their steps run once more, and they stay)
     $before = @($runner.KeptBefore($due))
     $again = @($due | Where-Object { $_.Due -eq [CalcFlow.CalcRunner]::MovedDue }).Count
+    # (a connection or a template renamed since its calcs ran: the copies under the name of before are set aside,
+    # and the steps run once more, so that each copy is named as the workbook names its connection)
+    $renamed = @($due | Where-Object { $_.Due -eq [CalcFlow.CalcRunner]::RenamedDue }).Count
+    $oldNamed = @($runner.AsideRenamed($due))
+    if ($oldNamed.Count -gt 0) { Write-Host ("renamed  {0} filled-in copy(ies) under the name of before: moved to {1}\{2}" -f $oldNamed.Count, [CalcFlow.CalcRunner]::FilledFolder, [CalcFlow.CalcRunner]::RetiredFolder) -ForegroundColor DarkGray }
     $aside = @()
     if ($due.Count -gt 0) {
         $s = $runner.Run($eng, $due)
@@ -693,12 +698,22 @@ function Invoke-CfRunVerb {
         if ($before.Count -gt 0) { $t += " The copies from before are left as they were, in {0}: delete that folder when you like." -f ($before -join ', ') }
         Write-CfSub $t
     }
+    if ($renamed -gt 0) {
+        $t = "{0} calc step(s) ran once more under the new name of their connection or template." -f $renamed
+        if ($oldNamed.Count -gt 0) { $t += " The copies under the name of before are in {0}\{1}." -f [CalcFlow.CalcRunner]::FilledFolder, [CalcFlow.CalcRunner]::RetiredFolder }
+        Write-CfSub $t
+    }
     if ($retired.Count -gt 0) {
         Write-CfSub ("no longer in the workbook, and out of the summary: {0}. Their filled-in copies are in {1}\{2}." -f ($retired -join ', '), [CalcFlow.CalcRunner]::FilledFolder, [CalcFlow.CalcRunner]::RetiredFolder) '-' 'Yellow'
     }
     $rank = @('Failed', 'Invalid', 'Over limit', 'Gaps', 'Blocked', 'Not run', 'OK')
     $withCalc = @($sum.Connections | Where-Object { $_.Status -ne 'Excluded' } | Sort-Object @{ Expression = { [Array]::IndexOf($rank, $_.Status) } }, @{ Expression = { if ([double]::IsNaN($_.Max)) { 0 } else { $_.Max } }; Descending = $true })
     $shown = 0
+    # (the names in a column as wide as the longest of those shown: 12 characters, more for a name that tells what
+    # is joined, the check and which one)
+    $nameWide = 12
+    foreach ($c in @($withCalc | Select-Object -First 12)) { if ("$($c.Conn.Type)".Length -gt $nameWide) { $nameWide = [Math]::Min("$($c.Conn.Type)".Length, 28) } }
+    $form = '{0,-' + $nameWide + '} {1,-18} {2}'
     foreach ($c in $withCalc) {
         if ($shown -ge 12) { break }
         $word = 'ok'; $col = 'Gray'
@@ -706,8 +721,8 @@ function Invoke-CfRunVerb {
         $ratio = ''
         if (-not [double]::IsNaN($c.Max)) { $ratio = 'ratio ' + $c.Max.ToString('0.00', [Globalization.CultureInfo]::InvariantCulture) }
         $at = [CalcFlow.Summary]::EndWords($c.Conn)
-        $line = '{0,-12} {1,-18} {2}' -f $c.Conn.Type, $at, $ratio
-        if ($c.Status -ne 'OK' -and $c.Status -ne 'Over limit' -and $c.Why) { $line = '{0,-12} {1,-18} {2}' -f $c.Conn.Type, $at, $c.Why }
+        $line = $form -f $c.Conn.Type, $at, $ratio
+        if ($c.Status -ne 'OK' -and $c.Status -ne 'Over limit' -and $c.Why) { $line = $form -f $c.Conn.Type, $at, $c.Why }
         if ($line.Length -gt 98) { $line = $line.Substring(0, 95) + '...' }
         Write-CfSub $line.TrimEnd() $word.PadRight(8) $col -Raw
         $shown++

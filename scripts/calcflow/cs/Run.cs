@@ -433,6 +433,7 @@ namespace CalcFlow
                 else if (!string.Equals(s.Rev, Rev, StringComparison.OrdinalIgnoreCase)) j.Due = "new revision " + Rev + " (carried from " + s.Rev + ")";
                 else if (RecordsMissing(s)) j.Due = "a record is missing";
                 else if (RecordsElsewhere(s)) j.Due = MovedDue;
+                else if (RecordsRenamed(s, j)) j.Due = RenamedDue;
                 if (j.Due.Length > 0) due.Add(j);
             }
             return due;
@@ -456,6 +457,60 @@ namespace CalcFlow
         }
 
         public const string RetiredFolder = "No longer used";
+        // Why a step whose filled-in copy is named for another connection or template than the step has now runs
+        // once more (2026-12-29: a connection can be renamed on 1 Connections). A copy's name is its template, its
+        // connection and its beam end, so a copy left under the name of before would be a record nobody looks for.
+        public const string RenamedDue = "its connection or template has another name";
+
+        bool RecordsRenamed(CalcState s, CalcJob j)
+        {
+            string b = RecordBase(j);
+            return s.Records.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).Any(r => InFilled(r) && !IsCopyOf(Path.GetFileNameWithoutExtension(r), b));
+        }
+
+        // The copies such steps left under the name of before go to "No longer used", with the PDFs printed from
+        // them, before the steps run again and write their copies under today's name. Returns the files moved. One
+        // that cannot be moved (open in Excel) stays where it is.
+        public List<string> AsideRenamed(IList<CalcJob> due)
+        {
+            var moved = new List<string>();
+            CalcStateStore st = CalcStateStore.Load(StatePath);
+            string aside = Path.Combine(FilledDir, RetiredFolder);
+            foreach (CalcJob j in due)
+            {
+                CalcState s = j.Due == RenamedDue ? st.Get(j.Calc, j.Step) : null;
+                if (s == null) continue;
+                string b = RecordBase(j);
+                foreach (string r in s.Records.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string src = Path.GetFullPath(Path.Combine(Work, r));
+                    if (!File.Exists(src) || !InFilled(r) || IsCopyOf(Path.GetFileNameWithoutExtension(r), b)) continue;
+                    if (ToRetired(src, aside)) moved.Add(Path.GetFileName(src));
+                }
+            }
+            return moved;
+        }
+
+        // a filled-in copy moved to "No longer used", with the PDFs printed from it; false when it cannot be moved
+        bool ToRetired(string src, string aside)
+        {
+            try
+            {
+                Directory.CreateDirectory(aside);
+                string dst = Path.Combine(aside, Path.GetFileName(src));
+                if (File.Exists(dst)) File.Delete(dst);
+                File.Move(src, dst);
+                foreach (string pdf in Pdfs.Of(Pdfs.Dir(Work), Path.GetFileNameWithoutExtension(src)))
+                {
+                    string to = Path.Combine(aside, Path.GetFileName(pdf));
+                    if (File.Exists(to)) File.Delete(to);
+                    File.Move(pdf, to);
+                }
+                return true;
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
         // why a step whose copy is kept somewhere else than FilledInCalcs itself runs once more
         public const string MovedDue = "its filled-in copy goes to " + FilledFolder;
 
@@ -476,22 +531,8 @@ namespace CalcFlow
                 {
                     string src = Path.GetFullPath(Path.Combine(Work, r));
                     if (!File.Exists(src) || !InFilled(r)) continue;
-                    try
-                    {
-                        Directory.CreateDirectory(aside);
-                        string dst = Path.Combine(aside, Path.GetFileName(src));
-                        if (File.Exists(dst)) File.Delete(dst);
-                        File.Move(src, dst);
-                        // (the PDFs printed from it go with it)
-                        foreach (string pdf in Pdfs.Of(Pdfs.Dir(Work), Path.GetFileNameWithoutExtension(src)))
-                        {
-                            string to = Path.Combine(aside, Path.GetFileName(pdf));
-                            if (File.Exists(to)) File.Delete(to);
-                            File.Move(pdf, to);
-                        }
-                    }
-                    catch (IOException) { }
-                    catch (UnauthorizedAccessException) { }
+                    // (the PDFs printed from it go with it)
+                    ToRetired(src, aside);
                 }
                 st.ByKey.Remove(s.Key);
                 said.Add(RegisterSchema.IdWords(s.Calc) + " (" + s.Template + ")");

@@ -249,7 +249,7 @@ Test 'the set-up taken again: how each template is set up is the master''s, the 
     Assert-Equal (& $said $o '*from the master: the set-up of 1 template(s) on Setup Templates changed. The connections the project already had, and everything of its model, are as they were') 1 ($o -join "`n")
     Assert-Equal (& $said $o '`[lost `]*') 0 ($o -join "`n")
     $b = [CalcFlow.Xlsx]::Read($pw)
-    Assert-Equal (@($b.TableRows('tblConnectionLib') | Where-Object { $_['Connection'] } | ForEach-Object { "$($_['Connection'])=$($_['Template'])" }) -join ' | ') "TC-1=$tie2 | PX-1=$tie2 | TC-2=$tie2 | SC-1=$strap"
+    Assert-Equal (@($b.TableRows('tblConnectionLib') | Where-Object { $_['Connection'] } | ForEach-Object { "$($_['Connection'])=$($_['Template'])" }) -join ' | ') "PX-1=$tie2 | SC-1=$strap | TC-1=$tie2 | TC-2=$tie2" 'in the order of their names'
     Assert-Equal (Get-Rows $pw $tie2) 'TC-1: 55, | PX-1: 70, | TC-2: 44,' 'TC-1 keeps the project''s 55, not the master''s 99'
     Assert-Equal (Get-Rows $pw $strap) 'SC-1: 6,'
     Assert-Equal $b.Sheet($tie2).Text(1, 2) 'Fx' 'the Source the master chose'

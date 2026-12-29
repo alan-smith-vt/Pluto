@@ -172,8 +172,9 @@ Test 'refresh: the new template gets its tab, the model its beams, and everythin
     $nt = @($t | Where-Object { $_['Template'] -eq 'T008 Beam-Shear-Batch' })[0]
     Assert-Equal "$($nt['Load table at'])|$($nt['Max rows'])|$($nt['Force unit'])" 'A2|10|kip'
     Assert-Equal @($t | Where-Object { $_['Template'] -eq $weld })[0]['Load sets'] 'LRFD' 'a Templates setting'
-    Assert-Equal (@($b.TableRows('tblConnectionLib') | ForEach-Object { "$($_['Connection'])=$($_['Template'])" }) -join ' ') "WELD-A=$weld WELD-B=$weld BP-A=$plate"
-    Assert-Equal @($b.TableRows('tblConnectionLib'))[0]['Description'] 'beam end weld'
+    # (1 Connections is written in the order of the names, each row whole)
+    Assert-Equal (@($b.TableRows('tblConnectionLib') | ForEach-Object { "$($_['Connection'])=$($_['Template'])" }) -join ' ') "BP-A=$plate WELD-A=$weld WELD-B=$weld"
+    Assert-Equal @($b.TableRows('tblConnectionLib') | Where-Object { $_['Connection'] -eq 'WELD-A' })[0]['Description'] 'beam end weld'
     # the weld tab: its marks, their values, the units and the Source that were typed
     $s = $b.Sheet($weld)
     $lc = (Get-ColIndex $b $weld 'wleg (in.)' 5); $fc = (Get-ColIndex $b $weld 'fth' 5); $mz = (Get-ColIndex $b $weld 'Mz' 5)
