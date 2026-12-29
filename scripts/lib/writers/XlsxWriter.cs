@@ -115,11 +115,13 @@ public sealed class XlsxChart
     public double WidthCm = 16, HeightCm = 16;
     public string Title;
     public bool Axes;                         // false: axes deleted (no ticks, no labels), scaling kept
+    public double AxisMin = double.NaN, AxisMax = double.NaN;   // both axes' bounds; NaN = automatic (what lies outside fixed bounds is cut)
     public bool Legend = true;
     public double PlotX = double.NaN, PlotY, PlotW, PlotH;   // the inner plot area (fractions of the chart); NaN = automatic
     public readonly List<XlsxChartSeries> Series = new List<XlsxChartSeries>();
 
     static string Cm(double cm) { return ((long)Math.Round(cm * 360000)).ToString(CultureInfo.InvariantCulture); }
+    static string Bound(string tag, double v) { return double.IsNaN(v) ? "" : "<c:" + tag + " val=\"" + v.ToString("R", CultureInfo.InvariantCulture) + "\"/>"; }
     static string D(double v) { return v.ToString("0.####", CultureInfo.InvariantCulture); }
 
     static string Text(string text, double size, bool bold, string color)
@@ -182,7 +184,7 @@ public sealed class XlsxChart
         sb.Append("<c:axId val=\"50010001\"/><c:axId val=\"50010002\"/></c:scatterChart>");
         foreach (var ax in new[] { new[] { "50010001", "b", "50010002" }, new[] { "50010002", "l", "50010001" } })
         {
-            sb.Append("<c:valAx><c:axId val=\"" + ax[0] + "\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"" + (Axes ? 0 : 1) + "\"/><c:axPos val=\"" + ax[1] + "\"/>" +
+            sb.Append("<c:valAx><c:axId val=\"" + ax[0] + "\"/><c:scaling><c:orientation val=\"minMax\"/>" + Bound("max", AxisMax) + Bound("min", AxisMin) + "</c:scaling><c:delete val=\"" + (Axes ? 0 : 1) + "\"/><c:axPos val=\"" + ax[1] + "\"/>" +
                       "<c:numFmt formatCode=\"General\" sourceLinked=\"0\"/><c:majorTickMark val=\"none\"/><c:minorTickMark val=\"none\"/><c:tickLblPos val=\"" + (Axes ? "low" : "none") + "\"/>" +
                       "<c:spPr><a:ln><a:noFill/></a:ln></c:spPr><c:crossAx val=\"" + ax[2] + "\"/><c:crosses val=\"autoZero\"/><c:crossBetween val=\"midCat\"/></c:valAx>");
         }

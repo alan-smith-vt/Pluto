@@ -9,12 +9,18 @@ using System.Globalization;
 //   Param       a named cell right of the calc table (name, formula, what it is)
 //   Angles      pl_az pl_elev pl_cos_a pl_sin_a pl_cos_e pl_sin_e, from the view's Direction / Azimuth / Elevation
 //   U V         the projection of (x, y, z) on the view plane; pl_zup (a named cell) makes Z the vertical axis
-//   Extents     pl_minu pl_maxu pl_minv pl_maxv pl_cu pl_cv pl_h: the drawing's extent and its square frame
-//   Square      the frame (a square around the drawing, so both scales are the same) and the axis triad, on the
-//               points sheet (columns AB:AC and AE:AM, rows 2-3), and their chart series
+//   Limits      pl_x0 pl_x1 pl_y0 pl_y1 pl_z0 pl_z1, from the view's six limit cells (blank: none); InBox tests a point
+//   Window      pl_minu pl_maxu pl_minv pl_maxv: the extent of what is shown; pl_cu pl_cv: the window's centre (that
+//               extent's, or the point the view centres on); pl_zoom; pl_h: half the window's side
+//   Pu Pv       a projected u or v as the chart plots it: from the window's centre, in half windows. The chart's axes
+//               are fixed at -1 .. 1 (WbPlot.Axes), so Excel and LibreOffice cut what lies outside the window: that
+//               is the zoom (2026-12-29). Before it the points were in model units and the axes automatic.
+//   Square      the frame (the window's square) and the axis triad, on the points sheet (columns AB:AC and AE:AM,
+//               rows 2-3), and their chart series
 //   Controls    the view sheet's title, subtitle and the View block (rows 5-8, C6:C8)
+//   Zoom        the view sheet's Zoom block: Zoom, Centre on, and the limits X / Y / Z from - to
 //   Key         the view sheet's key: a coloured symbol and a label per row
-// Every formula is built exactly as the CAESAR workbook built it, so its bytes do not move. C# 5.
+// C# 5.
 
 public sealed class WbPlot
 {
@@ -53,22 +59,51 @@ public sealed class WbPlot
     static string Zz(string y, string z) { return "IF(pl_zup,-" + y + "," + z + ")"; }
     static string Yy(string y, string z) { return "IF(pl_zup," + z + "," + y + ")"; }
 
-    // the drawing's extent over the u and v ranges (comma-separated), and the square frame's half side
-    public void Extents(string us, string vs)
+    // the limits: the six cells from C(row + 1) down the view sheet (X from, X to, Y from, Y to, Z from, Z to; row is
+    // 0-based), each open when blank. A millionth of slack keeps a point typed on a limit inside it.
+    public void Limits(string vs, int row)
     {
-        Param("pl_minu", "MIN(" + us + ")", "the drawing's extent");
+        string[] names = { "pl_x0", "pl_x1", "pl_y0", "pl_y1", "pl_z0", "pl_z1" };
+        for (int i = 0; i < 6; i++)
+        {
+            string cell = vs + "!$C$" + (row + i + 1).ToString(CultureInfo.InvariantCulture);
+            bool low = i % 2 == 0;
+            Param(names[i], "IF(ISNUMBER(" + cell + ")," + cell + (low ? "-" : "+") + "1E-6," + (low ? "-" : "") + "1E+300)", i == 0 ? "the limits (blank: none)" : "");
+        }
+    }
+
+    // TRUE for a point inside the limits
+    public static string InBox(string x, string y, string z)
+    {
+        return "AND(" + x + ">=pl_x0," + x + "<=pl_x1," + y + ">=pl_y0," + y + "<=pl_y1," + z + ">=pl_z0," + z + "<=pl_z1)";
+    }
+
+    // the window. us, vs: the u and v ranges of what is shown (comma-separated); zoom: the view's Zoom cell; cenU, cenV:
+    // formulas for the point the view centres on (an error or a blank: the middle of what is shown)
+    public void Window(string us, string vs, string zoom, string cenU, string cenV)
+    {
+        Param("pl_minu", "MIN(" + us + ")", "the extent of what is shown");
         Param("pl_maxu", "MAX(" + us + ")", "");
         Param("pl_minv", "MIN(" + vs + ")", "");
         Param("pl_maxv", "MAX(" + vs + ")", "");
-        Param("pl_cu", "(pl_minu+pl_maxu)/2", "its centre");
-        Param("pl_cv", "(pl_minv+pl_maxv)/2", "");
-        Param("pl_h", "MAX(pl_maxu-pl_minu,pl_maxv-pl_minv,1E-6)/2*1.12", "half the square frame (equal scales)");
+        Param("pl_zoom", "IF(ISNUMBER(" + zoom + "),IF(" + zoom + ">0," + zoom + ",1),1)", "zoom (1: all that is shown)");
+        Param("pl_cu", "IFERROR(" + cenU + "+0,(pl_minu+pl_maxu)/2)", "the window's centre");
+        Param("pl_cv", "IFERROR(" + cenV + "+0,(pl_minv+pl_maxv)/2)", "");
+        Param("pl_h", "MAX(pl_maxu-pl_minu,pl_maxv-pl_minv,1E-6)/2*1.12/pl_zoom", "half the window's side (equal scales)");
     }
 
-    // the points sheet's frame (AB:AC) and axis triad (AE:AM), rows 2-3; their headers are the caller's
+    // a projected u or v as the chart plots it: from the window's centre, in half windows
+    public static string Pu(string u) { return "(" + u + "-pl_cu)/pl_h"; }
+    public static string Pv(string v) { return "(" + v + "-pl_cv)/pl_h"; }
+
+    // the chart's axes: fixed at the window, so what lies outside it is cut
+    public static void Axes(XlsxChart ch) { ch.AxisMin = -1; ch.AxisMax = 1; }
+
+    // the points sheet's frame (AB:AC: the window's corners) and axis triad (AE:AM), rows 2-3, in half windows; their
+    // headers are the caller's
     public static void Square(XlsxBookSheet pts)
     {
-        pts.SetFormula(1, 27, "-pl_h", 0); pts.SetFormula(1, 28, "-pl_h", 0); pts.SetFormula(2, 27, "pl_h", 0); pts.SetFormula(2, 28, "pl_h", 0);
+        pts.Set(1, 27, -1.0); pts.Set(1, 28, -1.0); pts.Set(2, 27, 1.0); pts.Set(2, 28, 1.0);
         // the axis triad, bottom left: X, Y, Z of the model projected like the model
         string[][] axes = { new[] { "1", "0", "0", "X" }, new[] { "0", "1", "0", "Y" }, new[] { "0", "0", "1", "Z" } };
         for (int a = 0; a < 3; a++)
@@ -76,8 +111,8 @@ public sealed class WbPlot
             string x = axes[a][0], y = axes[a][1], z = axes[a][2];
             string pu = "(" + U(x, y, z) + ")", pv = "(" + V(x, y, z) + ")";
             int c0 = 30 + a * 3;
-            pts.SetFormula(1, c0, "-0.82*pl_h", 0); pts.SetFormula(1, c0 + 1, "-0.82*pl_h", 0);
-            pts.SetFormula(2, c0, "-0.82*pl_h+0.13*pl_h*" + pu, 0); pts.SetFormula(2, c0 + 1, "-0.82*pl_h+0.13*pl_h*" + pv, 0);
+            pts.Set(1, c0, -0.82); pts.Set(1, c0 + 1, -0.82);
+            pts.SetFormula(2, c0, "-0.82+0.13*" + pu, 0); pts.SetFormula(2, c0 + 1, "-0.82+0.13*" + pv, 0);
             pts.Set(2, c0 + 2, axes[a][3]);
         }
     }
@@ -111,6 +146,31 @@ public sealed class WbPlot
         foreach (string a in new[] { "C7", "C8" })
             view.Validate(a, new XlsxValidation { Type = "decimal", Operator = "between", Formula1 = "-360", Formula2 = "360", PromptTitle = "Custom view", Prompt = "Used when the view is Custom. Azimuth turns the model about the vertical axis; elevation tilts it toward you (90 = from above).", ErrorTitle = "Degrees", Error = "An angle in degrees, -360 to 360." });
         view.Conditional("C7:C8", "$C$6<>\"Custom\"", t.Muted);
+    }
+
+    // the Zoom block, from row `row` (0-based): its heading, Zoom (C(row + 2)), Centre on (C(row + 3)) and the six limits
+    // (C(row + 4) .. C(row + 9)); returns the row after it. centreList: a list formula for Centre on, or null
+    public const int ZoomRows = 9;
+    public static int Zoom(WbTheme t, XlsxBookSheet view, int row, string centreLabel, string centrePrompt, string centreList, string lenUnit, string what)
+    {
+        Func<int, string> c = r => "C" + (r + 1).ToString(CultureInfo.InvariantCulture);
+        view.Set(row, 1, "Zoom", t.Section); view.Style(row, 2, t.Section);
+        view.Set(row + 1, 1, "Zoom", t.Label); view.Set(row + 1, 2, 1, t.Value);
+        view.Validate(c(row + 1), new XlsxValidation { Type = "decimal", Operator = "between", Formula1 = "0.01", Formula2 = "10000", PromptTitle = "Zoom",
+            Prompt = "1 shows all that is drawn; 4 shows a quarter of its width, four times larger. What falls outside the picture is cut at its edge.", ErrorTitle = "Zoom", Error = "A number from 0.01 to 10000." });
+        view.Set(row + 2, 1, centreLabel, t.Label); view.Set(row + 2, 2, "", t.Value);
+        var cv = new XlsxValidation { PromptTitle = centreLabel, Prompt = centrePrompt };
+        if (centreList != null) { cv.Type = "list"; cv.Formula1 = centreList; cv.ShowError = false; }
+        view.Validate(c(row + 2), cv);
+        string[] axes = { "X", "Y", "Z" };
+        for (int i = 0; i < 6; i++)
+        {
+            int r = row + 3 + i;
+            view.Set(r, 1, axes[i / 2] + (i % 2 == 0 ? " from" : " to") + " (" + lenUnit + ")", t.Label); view.Set(r, 2, "", t.Value);
+            view.Validate(c(r), new XlsxValidation { Type = "decimal", Operator = "between", Formula1 = "-1E+300", Formula2 = "1E+300", PromptTitle = "Limits",
+                Prompt = "Blank: no limit. With limits, only " + what + " are drawn, and the picture fits them. Zoom and Centre on then work within that.", ErrorTitle = "A limit", Error = "A coordinate (a number), or blank." });
+        }
+        return row + ZoomRows;
     }
 
     // the key, from row `row` (0-based): {symbol, colour, label} per row
