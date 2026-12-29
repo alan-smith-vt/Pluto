@@ -28,7 +28,7 @@ and texts, and hands them to the kit.
 > | `WbRead`, `WbCols`, `WbReadCtx` | `WbData.cs` | Columns by header (the unit in brackets apart), cell text with its problem reported, `Raw` numbers and the header unit, list entries, Ids. |
 > | `WbRefresh` | `WbData.cs` | The layout rebuilt with typed cells kept (formulas re-pointed, user columns and sheets kept, settings by name). |
 > | `WbFormula` | `WbFormula.cs` | Values for formulas a script library saved without them. The workbook gives its input sheets. |
-> | `WbPlot` | `WbPlot.cs` | The live 3D view's generic parts: `Param` (named cells right of the calc table), `Angles` (`pl_az` … `pl_sin_e` from the view's Direction, Azimuth, Elevation), the projection `U` / `V` (`pl_zup` makes Z vertical), `Extents` (`pl_minu` … `pl_h`, the square frame), `Square` / `SquareSeries` (the frame and the axis triad, points columns AB:AM), `Controls` (title and the View block, C6:C8), `Key`, and the view list (`Views`, `ViewAz`, `ViewEl`). |
+> | `WbPlot` | `WbPlot.cs` | The live 3D view's generic parts: `Param` (named cells right of the calc table), `Angles` (`pl_az` … `pl_sin_e` from the view's Direction, Azimuth, Elevation), the projection `U` / `V` (`pl_zup` makes Z vertical), `Window` (the drawing's extent `pl_minu` … `pl_h0`, the zoom and the two sliders, the window `pl_cu` `pl_cv` `pl_h`), `Pu` / `Pv` (a point as the picture plots it, in half windows), `Square` / `SquareSeries` (the frame and the axis triad, points columns AB:AM), `Controls` (title and the View block, C6:C8), `Zoom` (the Zoom block, the whole-model picture and the sliders, below), `Picture` (the chart at its place, axes fixed), `Key`, and the view list (`Views`, `ViewAz`, `ViewEl`). |
 >
 > Reused as they are:
 > - `XlsxWriter.cs` (`XlsxBook`, `XlsxBookSheet`, styles, validations, charts);
@@ -59,3 +59,42 @@ and texts, and hands them to the kit.
 >
 > Byte identity depends on call order: style creation, then the conditional / validation / note / link order per sheet,
 > then the sheet order. An adapter calls the kit in the old order.
+
+> [!info]- The 3D view's zoom (2026-12-29, draft)
+> **State:** built and checked through LibreOffice. **Not yet opened in Excel**: the scroll bars are the first form
+> controls the writer makes, so the first open on a machine with Excel is the test.
+>
+> **Why sliders:** a box drawn with the mouse on the picture needs a macro, since a formula cannot see the mouse, and
+> the production machines block macros. A scroll bar is a form control: it writes its position to a cell, and formulas
+> read the cell.
+>
+> **How the picture zooms:**
+> - The points sheet holds each point from the window's centre, in half windows (`WbPlot.Pu` / `Pv`).
+> - The chart's axes are fixed at -1 .. 1 (`XlsxChart.AxisMin` / `AxisMax`). Excel and LibreOffice cut what lies
+>   outside. Before, the points were in model units and the axes automatic.
+> - The window (`WbPlot.Window`): half side `pl_h0 / pl_zoom`; centre = the point centred on (else the drawing's
+>   middle) + slider x the drawing's half frame x (1 - 1 / zoom). So the sliders' full travel is the drawing's frame,
+>   and at zoom 1 they do nothing.
+>
+> **The parts (`WbPlot.Zoom`):**
+> - the Zoom cell (C, 1 to 1000 typed) and its slider (1 to 50) on the row below;
+> - Centre on (C): a joint label (frame) or a node number (pipe);
+> - the whole-model picture: a second chart, its line the picture's own points scaled back (`Ou` / `Ov`, points
+>   columns AO:AP) and the window as an orange box (AR:AS);
+> - two sliders along the picture's bottom and right edges, writing 0 .. 200 to `F3` and `F4`, which lie under the
+>   picture. The picture's columns and rows get fixed sizes so the sliders sit on its edges.
+>
+> **The scroll bars in the file (`XlsxScrollBar`):** written in the sheet's legacy (VML) drawing only, as Excel 2007
+> wrote them, beside the cell notes when a sheet has both. The linked cell is named with its sheet: LibreOffice read a
+> bare `$C$17` as a cell of the first sheet. They are left out of a printout.
+>
+> **Checked (LibreOffice 24, the sample CAESAR job and the repo's rack):**
+> - the package is well-formed, and LibreOffice reads three scroll bars with their ranges and linked cells;
+> - unzoomed, the picture is what it was; the box is the whole frame;
+> - zoom 5 on a node: the node is at the picture's middle, and every point is the unzoomed one, five times from it;
+> - a slider at its end puts the box's edge on the frame's edge;
+> - the whole-model line does not move with the zoom;
+> - the pipe workbook still gives its source `.cii` byte for byte, and the frame workbook its `.s2k`.
+>
+> **Not known:** whether Excel opens the file without a repair prompt; whether the picture follows while a slider is
+> dragged or when it is let go; how the sliders look at other screen scalings.

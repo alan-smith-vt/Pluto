@@ -56,6 +56,9 @@ created: 2026-11-18
 Purging it means rewriting the branch's history.
 
 **Waiting on the production machine:**
+- the 3D view's zoom ([[vault/handoffs/handoff-2026-12-29b|handoff-2026-12-29b]]): two sample workbooks opened in
+  Excel. It is on branch `claude/upbeat-knuth-tdzs85`, not on `pipestress`, until Excel has opened them without a
+  repair prompt and the sliders have been tried;
 - `<base> - run STAAD.cmd` on a real workbook (checked with a stand-in for the engine only): the engine found, its
   window closing, the verdict matching the `.anl`; then a model STAAD stops on
   ([[vault/handoffs/handoff-2026-12-03b|handoff-2026-12-03b]]);

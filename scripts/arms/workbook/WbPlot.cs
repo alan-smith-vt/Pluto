@@ -9,16 +9,18 @@ using System.Globalization;
 //   Param       a named cell right of the calc table (name, formula, what it is)
 //   Angles      pl_az pl_elev pl_cos_a pl_sin_a pl_cos_e pl_sin_e, from the view's Direction / Azimuth / Elevation
 //   U V         the projection of (x, y, z) on the view plane; pl_zup (a named cell) makes Z the vertical axis
-//   Limits      pl_x0 pl_x1 pl_y0 pl_y1 pl_z0 pl_z1, from the view's six limit cells (blank: none); InBox tests a point
-//   Window      pl_minu pl_maxu pl_minv pl_maxv: the extent of what is shown; pl_cu pl_cv: the window's centre (that
-//               extent's, or the point the view centres on); pl_zoom; pl_h: half the window's side
-//   Pu Pv       a projected u or v as the chart plots it: from the window's centre, in half windows. The chart's axes
-//               are fixed at -1 .. 1 (WbPlot.Axes), so Excel and LibreOffice cut what lies outside the window: that
-//               is the zoom (2026-12-29). Before it the points were in model units and the axes automatic.
+//   Window      pl_minu pl_maxu pl_minv pl_maxv pl_cu0 pl_cv0 pl_h0: the whole drawing's extent and its square frame;
+//               pl_zoom pl_px pl_py: the view's zoom and its two sliders; pl_cu pl_cv pl_h: the window, the square
+//               the picture shows; pl_ou pl_ov: the window's centre on the whole-model picture
+//   Pu Pv       a projected u or v as the picture plots it: from the window's centre, in half windows. The chart's axes
+//               are fixed at -1 .. 1 (Axes), so Excel and LibreOffice cut what lies outside the window: that is the
+//               zoom (2026-12-29). Before it the points were in model units and the axes automatic.
 //   Square      the frame (the window's square) and the axis triad, on the points sheet (columns AB:AC and AE:AM,
 //               rows 2-3), and their chart series
 //   Controls    the view sheet's title, subtitle and the View block (rows 5-8, C6:C8)
-//   Zoom        the view sheet's Zoom block: Zoom, Centre on, and the limits X / Y / Z from - to
+//   Zoom        the view sheet's Zoom block and what goes with it: the Zoom cell and its slider, Centre on, the
+//               whole-model picture with the window drawn on it as an orange box, and the two sliders along the
+//               picture's bottom and right edges. The sliders are scroll bars (XlsxScrollBar): no macro.
 //   Key         the view sheet's key: a coloured symbol and a label per row
 // C# 5.
 
@@ -59,44 +61,50 @@ public sealed class WbPlot
     static string Zz(string y, string z) { return "IF(pl_zup,-" + y + "," + z + ")"; }
     static string Yy(string y, string z) { return "IF(pl_zup," + z + "," + y + ")"; }
 
-    // the limits: the six cells from C(row + 1) down the view sheet (X from, X to, Y from, Y to, Z from, Z to; row is
-    // 0-based), each open when blank. A millionth of slack keeps a point typed on a limit inside it.
-    public void Limits(string vs, int row)
-    {
-        string[] names = { "pl_x0", "pl_x1", "pl_y0", "pl_y1", "pl_z0", "pl_z1" };
-        for (int i = 0; i < 6; i++)
-        {
-            string cell = vs + "!$C$" + (row + i + 1).ToString(CultureInfo.InvariantCulture);
-            bool low = i % 2 == 0;
-            Param(names[i], "IF(ISNUMBER(" + cell + ")," + cell + (low ? "-" : "+") + "1E-6," + (low ? "-" : "") + "1E+300)", i == 0 ? "the limits (blank: none)" : "");
-        }
-    }
+    // the picture on the view sheet: its top left cell (0-based) and its side; the columns it lies over get the width that
+    // makes PicCols of them as wide as the picture, and its rows are 15 points high but the first (the title's, 30)
+    public const int PicCol = 4, PicRow = 1, PicCols = 11, PicRows = 35;
+    public const double PicCm = 19;
+    // the cells the two sliders along the picture write to, under the picture: 0 .. 200, 100 the middle
+    public const string PanX = "$F$3", PanY = "$F$4";
+    // the points sheet's columns of the whole-model picture: its line (AO:AP, row for row a line of the picture) and
+    // the window's box (AR:AS, rows 2-6)
+    public const int OvCol = 40, BoxCol = 43;
 
-    // TRUE for a point inside the limits
-    public static string InBox(string x, string y, string z)
+    // the window. us, vs: the u and v ranges of the drawing (comma-separated); view: the view sheet's reference;
+    // zoomRow: the Zoom block's first row there (0-based); cenU, cenV: formulas for the point the view centres on (an
+    // error or a blank: the drawing's middle)
+    public void Window(string us, string vs, string view, int zoomRow, string cenU, string cenV)
     {
-        return "AND(" + x + ">=pl_x0," + x + "<=pl_x1," + y + ">=pl_y0," + y + "<=pl_y1," + z + ">=pl_z0," + z + "<=pl_z1)";
-    }
-
-    // the window. us, vs: the u and v ranges of what is shown (comma-separated); zoom: the view's Zoom cell; cenU, cenV:
-    // formulas for the point the view centres on (an error or a blank: the middle of what is shown)
-    public void Window(string us, string vs, string zoom, string cenU, string cenV)
-    {
-        Param("pl_minu", "MIN(" + us + ")", "the extent of what is shown");
+        string z = view + "!$C$" + (zoomRow + 2).ToString(CultureInfo.InvariantCulture), px = view + "!" + PanX, py = view + "!" + PanY;
+        Param("pl_minu", "MIN(" + us + ")", "the drawing's extent");
         Param("pl_maxu", "MAX(" + us + ")", "");
         Param("pl_minv", "MIN(" + vs + ")", "");
         Param("pl_maxv", "MAX(" + vs + ")", "");
-        Param("pl_zoom", "IF(ISNUMBER(" + zoom + "),IF(" + zoom + ">0," + zoom + ",1),1)", "zoom (1: all that is shown)");
-        Param("pl_cu", "IFERROR(" + cenU + "+0,(pl_minu+pl_maxu)/2)", "the window's centre");
-        Param("pl_cv", "IFERROR(" + cenV + "+0,(pl_minv+pl_maxv)/2)", "");
-        Param("pl_h", "MAX(pl_maxu-pl_minu,pl_maxv-pl_minv,1E-6)/2*1.12/pl_zoom", "half the window's side (equal scales)");
+        Param("pl_cu0", "(pl_minu+pl_maxu)/2", "its centre");
+        Param("pl_cv0", "(pl_minv+pl_maxv)/2", "");
+        Param("pl_h0", "MAX(pl_maxu-pl_minu,pl_maxv-pl_minv,1E-6)/2*1.12", "half its square frame (equal scales)");
+        Param("pl_zoom", "IF(ISNUMBER(" + z + "),MAX(1,MIN(1000," + z + ")),1)", "zoom: 1 the whole drawing");
+        Param("pl_px", "IF(ISNUMBER(" + px + "),MAX(-1,MIN(1,(" + px + "-100)/100)),0)", "the slider under the picture: -1 left .. 1 right");
+        Param("pl_py", "IF(ISNUMBER(" + py + "),MAX(-1,MIN(1,(100-" + py + ")/100)),0)", "the slider beside it: -1 down .. 1 up");
+        Param("pl_bu", "IFERROR(" + cenU + "+0,pl_cu0)", "where the sliders start from: the point centred on, else the middle");
+        Param("pl_bv", "IFERROR(" + cenV + "+0,pl_cv0)", "");
+        // at zoom 1 the window is the whole drawing; zoomed, the sliders' full travel is the drawing's frame
+        Param("pl_cu", "IF(pl_zoom<=1,pl_cu0,pl_bu+pl_px*pl_h0*(1-1/pl_zoom))", "the window's centre");
+        Param("pl_cv", "IF(pl_zoom<=1,pl_cv0,pl_bv+pl_py*pl_h0*(1-1/pl_zoom))", "");
+        Param("pl_h", "pl_h0/pl_zoom", "half the window's side");
+        Param("pl_ou", "(pl_cu-pl_cu0)/pl_h0", "the window's centre on the whole-model picture");
+        Param("pl_ov", "(pl_cv-pl_cv0)/pl_h0", "");
     }
 
-    // a projected u or v as the chart plots it: from the window's centre, in half windows
+    // a projected u or v as the picture plots it: from the window's centre, in half windows
     public static string Pu(string u) { return "(" + u + "-pl_cu)/pl_h"; }
     public static string Pv(string v) { return "(" + v + "-pl_cv)/pl_h"; }
+    // a point of the picture (a cell of the points sheet) on the whole-model picture
+    public static string Ou(string pu) { return pu + "/pl_zoom+pl_ou"; }
+    public static string Ov(string pv) { return pv + "/pl_zoom+pl_ov"; }
 
-    // the chart's axes: fixed at the window, so what lies outside it is cut
+    // a chart's axes fixed at the window, so what lies outside it is cut
     public static void Axes(XlsxChart ch) { ch.AxisMin = -1; ch.AxisMax = 1; }
 
     // the points sheet's frame (AB:AC: the window's corners) and axis triad (AE:AM), rows 2-3, in half windows; their
@@ -148,29 +156,61 @@ public sealed class WbPlot
         view.Conditional("C7:C8", "$C$6<>\"Custom\"", t.Muted);
     }
 
-    // the Zoom block, from row `row` (0-based): its heading, Zoom (C(row + 2)), Centre on (C(row + 3)) and the six limits
-    // (C(row + 4) .. C(row + 9)); returns the row after it. centreList: a list formula for Centre on, or null
-    public const int ZoomRows = 9;
-    public static int Zoom(WbTheme t, XlsxBookSheet view, int row, string centreLabel, string centrePrompt, string centreList, string lenUnit, string what)
+    // the Zoom block, from row `row` (0-based), and the picture's two sliders. Rows: the heading; Zoom (C, the cell its
+    // slider writes); the slider; Centre on (C); a caption; then the whole-model picture, 14 rows high. P: the points
+    // sheet's reference with its "!"; lineLast: the last row of the whole-model line (columns OvCol, OvCol + 1 there,
+    // which the caller fills with Ou / Ov of its line points); vs: the view sheet's reference, which the sliders' cells
+    // are named with (LibreOffice read a bare $C$17 as a cell of the first sheet). Returns the row after the block.
+    public const int ZoomRows = 20;
+    public static int Zoom(WbTheme t, XlsxBookSheet view, string vs, XlsxBookSheet pts, string P, int row, int lineLast, string centreLabel, string centrePrompt, string centreList)
     {
-        Func<int, string> c = r => "C" + (r + 1).ToString(CultureInfo.InvariantCulture);
+        CultureInfo inv = CultureInfo.InvariantCulture;
+        Func<int, string> c = r => "C" + (r + 1).ToString(inv);
         view.Set(row, 1, "Zoom", t.Section); view.Style(row, 2, t.Section);
         view.Set(row + 1, 1, "Zoom", t.Label); view.Set(row + 1, 2, 1, t.Value);
-        view.Validate(c(row + 1), new XlsxValidation { Type = "decimal", Operator = "between", Formula1 = "0.01", Formula2 = "10000", PromptTitle = "Zoom",
-            Prompt = "1 shows all that is drawn; 4 shows a quarter of its width, four times larger. What falls outside the picture is cut at its edge.", ErrorTitle = "Zoom", Error = "A number from 0.01 to 10000." });
-        view.Set(row + 2, 1, centreLabel, t.Label); view.Set(row + 2, 2, "", t.Value);
+        view.Validate(c(row + 1), new XlsxValidation { Type = "decimal", Operator = "between", Formula1 = "1", Formula2 = "1000", PromptTitle = "Zoom",
+            Prompt = "Drag the slider below, or type a number: 1 shows the whole model, 5 a fifth of its width. Then drag the sliders along the picture to move.", ErrorTitle = "Zoom", Error = "A number from 1 to 1000." });
+        view.ScrollBars.Add(new XlsxScrollBar { Col = 1, Row = row + 2, ToCol = 3, ToRow = row + 3, Min = 1, Max = 50, Value = 1, Page = 5, Link = vs + "!$C$" + (row + 2).ToString(inv) });
+        view.Set(row + 3, 1, centreLabel, t.Label); view.Set(row + 3, 2, "", t.Value);
         var cv = new XlsxValidation { PromptTitle = centreLabel, Prompt = centrePrompt };
         if (centreList != null) { cv.Type = "list"; cv.Formula1 = centreList; cv.ShowError = false; }
-        view.Validate(c(row + 2), cv);
-        string[] axes = { "X", "Y", "Z" };
-        for (int i = 0; i < 6; i++)
+        view.Validate(c(row + 3), cv);
+        view.Set(row + 4, 1, "Whole model: the orange box is what the picture shows.", t.Small);
+        view.Merge("B" + (row + 5).ToString(inv) + ":C" + (row + 5).ToString(inv));
+
+        // the whole-model picture: the model's line, and the window as a box
+        pts.Set(0, OvCol, "whole u", XlsxBook.Header); pts.Set(0, OvCol + 1, "whole v", XlsxBook.Header);
+        pts.Set(0, BoxCol, "box u", XlsxBook.Header); pts.Set(0, BoxCol + 1, "box v", XlsxBook.Header);
+        string[] su = { "-", "+", "+", "-", "-" }, sv = { "-", "-", "+", "+", "-" };
+        for (int i = 0; i < 5; i++)
         {
-            int r = row + 3 + i;
-            view.Set(r, 1, axes[i / 2] + (i % 2 == 0 ? " from" : " to") + " (" + lenUnit + ")", t.Label); view.Set(r, 2, "", t.Value);
-            view.Validate(c(r), new XlsxValidation { Type = "decimal", Operator = "between", Formula1 = "-1E+300", Formula2 = "1E+300", PromptTitle = "Limits",
-                Prompt = "Blank: no limit. With limits, only " + what + " are drawn, and the picture fits them. Zoom and Centre on then work within that.", ErrorTitle = "A limit", Error = "A coordinate (a number), or blank." });
+            pts.SetFormula(1 + i, BoxCol, "pl_ou" + su[i] + "1/pl_zoom", 0);
+            pts.SetFormula(1 + i, BoxCol + 1, "pl_ov" + sv[i] + "1/pl_zoom", 0);
         }
+        Func<int, int, int, string> rng = (col, r0, r1) => P + "$" + XlsxBook.Column(col) + "$" + r0.ToString(inv) + ":$" + XlsxBook.Column(col) + "$" + r1.ToString(inv);
+        var ov = new XlsxChart { Col = 1, Row = row + 5, WidthCm = 7.4, HeightCm = 7.4, Legend = false };
+        Axes(ov);
+        ov.Series.Add(new XlsxChartSeries { Name = "Whole model", X = rng(OvCol, 2, lineLast), Y = rng(OvCol + 1, 2, lineLast), Line = "546E7A", LineWidth = 1, InLegend = false });
+        ov.Series.Add(new XlsxChartSeries { Name = "Window", X = rng(BoxCol, 2, 6), Y = rng(BoxCol + 1, 2, 6), Line = "F57C00", LineWidth = 2, InLegend = false });
+        view.Charts.Add(ov);
+
+        // the picture's place: its columns as wide as it together, its rows 15 points, so the sliders lie along its edges
+        for (int k = 0; k < PicCols; k++) view.Width(PicCol + k, 8.61);
+        view.Width(PicCol + PicCols, 2.3);
+        for (int r = PicRow + 1; r <= PicRow + PicRows + 1; r++) view.Height(r, 15);
+        // the cells the two sliders write, under the picture
+        view.Set(2, 5, 100); view.Set(3, 5, 100);
+        view.ScrollBars.Add(new XlsxScrollBar { Col = PicCol, Row = PicRow + PicRows, ToCol = PicCol + PicCols, ToRow = PicRow + PicRows + 1, Min = 0, Max = 200, Value = 100, Page = 20, Link = vs + "!" + PanX });
+        view.ScrollBars.Add(new XlsxScrollBar { Col = PicCol + PicCols, Row = PicRow, ToCol = PicCol + PicCols + 1, ToRow = PicRow + PicRows, Horizontal = false, Min = 0, Max = 200, Value = 100, Page = 20, Link = vs + "!" + PanY });
         return row + ZoomRows;
+    }
+
+    // the picture's chart, at its place, its axes fixed at the window
+    public static XlsxChart Picture()
+    {
+        var ch = new XlsxChart { Col = PicCol, Row = PicRow, WidthCm = PicCm, HeightCm = PicCm, Legend = false };
+        Axes(ch);
+        return ch;
     }
 
     // the key, from row `row` (0-based): {symbol, colour, label} per row

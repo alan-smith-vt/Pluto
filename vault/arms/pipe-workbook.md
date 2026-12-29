@@ -289,6 +289,14 @@ powershell.exe ... -File scripts\caesar\Build-Pipe.ps1 -In "<project dir>\job.xl
 >   - **Highlight element:** an Id, drawn thick and orange with a marker; Figures names its nodes, length and type.
 >   - **Node numbers:** yes / no. Labels taken from cells need Excel 2013 or later; LibreOffice does not show them.
 >   - **Restraints:** yes / no.
+> - **Zoom (2026-12-29, draft: not yet opened in Excel):** dragged, not typed.
+>   - **Zoom** has a slider under it (1 to 50; the cell takes a typed number too).
+>   - **Two sliders** lie along the picture's bottom and right edges and move it left / right and up / down.
+>   - **The whole model** is drawn small under the Zoom block, with an orange box on it: what the picture shows.
+>   - **Centre on node** puts a node at the picture's middle; the sliders then move from there.
+>   - An element that leaves the picture is cut at its edge. At zoom 1 the picture is the whole model.
+>   - The sliders are Excel's scroll bars, each linked to a cell: no macro
+>     ([[vault/arms/workbook-kit|workbook-kit]]).
 > - **Drawn:**
 >   - the pipe;
 >   - rigids, valves and flanges as thick dark lines;

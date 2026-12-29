@@ -21,7 +21,7 @@ using System.Text;
 // their value, so a reader that does not calculate sees it; the workbook asks for a full calculation on load), styles (a few fixed ones -- Header, ReadOnly, Note, Bold, Wrap -- and any others built
 // with Style(XlsxStyle)), column widths, row heights, merged cells, frozen panes, collapsed column groups,
 // auto-filters, data validations (lists, custom rules, input hints), conditional formatting (formula rules),
-// cell notes (comments), links to places in the workbook, scatter charts, and hidden / veryHidden sheets.
+// cell notes (comments), links to places in the workbook, scatter charts, scroll bars, and hidden / veryHidden sheets.
 // No document properties are written (no author, no company), and every zip entry carries the same fixed
 // time, so the same content always gives the same bytes. Colours are "RRGGBB".
 
@@ -106,6 +106,17 @@ public sealed class XlsxChartSeries
     public string LabelColor = "404040";
     public double LabelSize = 8;
     public bool InLegend = true;
+}
+
+// a scroll bar on a sheet: an Excel form control, which needs no macro. Dragged, it writes its value to the cell it is
+// linked to, and the formulas that read the cell follow. It lies over whole cells: from the top left of (Col, Row) to
+// the top left of (ToCol, ToRow). Written the way Excel 2007 wrote it, in the sheet's legacy (VML) drawing only.
+public sealed class XlsxScrollBar
+{
+    public int Col, Row, ToCol, ToRow;
+    public bool Horizontal = true;
+    public int Min, Max = 100, Value, Step = 1, Page = 10;
+    public string Link = "";                  // the cell it writes to, named with its sheet ("'3D View'!$C$17")
 }
 
 // an XY scatter chart on a sheet: one oneCellAnchor at (Col, Row), Width x Height (cm)
@@ -213,6 +224,7 @@ public sealed class XlsxBookSheet
     public int Zoom = 100;
     public string AutoFilter;                 // the filtered range, its first row the headers ("A1:K400")
     public readonly List<XlsxChart> Charts = new List<XlsxChart>();
+    public readonly List<XlsxScrollBar> ScrollBars = new List<XlsxScrollBar>();
     readonly SortedDictionary<int, SortedDictionary<int, XlsxBookCell>> rows = new SortedDictionary<int, SortedDictionary<int, XlsxBookCell>>();
     readonly SortedDictionary<int, double> widths = new SortedDictionary<int, double>();
     readonly SortedDictionary<int, double> heights = new SortedDictionary<int, double>();
@@ -226,6 +238,7 @@ public sealed class XlsxBookSheet
 
     public int RowCount { get { return rows.Count == 0 ? 0 : rows.Keys.Max() + 1; } }
     internal bool HasNotes { get { return notes.Count > 0; } }
+    internal bool HasVml { get { return notes.Count > 0 || ScrollBars.Count > 0; } }     // a legacy drawing: notes, scroll bars
 
     XlsxBookCell Cell(int row, int col)
     {
@@ -461,12 +474,16 @@ public sealed class XlsxBookSheet
         return sb.ToString();
     }
 
-    // the legacy (VML) drawing Excel shows notes with: one hidden text box per note, sized to its text
+    // the legacy (VML) drawing: one hidden text box per note, sized to its text, and the sheet's scroll bars
     internal string VmlXml(int sheetNo)
     {
         var sb = new StringBuilder("<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\">");
         sb.Append("<o:shapelayout v:ext=\"edit\"><o:idmap v:ext=\"edit\" data=\"" + sheetNo + "\"/></o:shapelayout>");
-        sb.Append("<v:shapetype id=\"_x0000_t202\" coordsize=\"21600,21600\" o:spt=\"202\" path=\"m,l,21600r21600,l21600,xe\"><v:stroke joinstyle=\"miter\"/><v:path gradientshapeok=\"t\" o:connecttype=\"rect\"/></v:shapetype>");
+        if (notes.Count > 0)
+            sb.Append("<v:shapetype id=\"_x0000_t202\" coordsize=\"21600,21600\" o:spt=\"202\" path=\"m,l,21600r21600,l21600,xe\"><v:stroke joinstyle=\"miter\"/><v:path gradientshapeok=\"t\" o:connecttype=\"rect\"/></v:shapetype>");
+        if (ScrollBars.Count > 0)
+            sb.Append("<v:shapetype id=\"_x0000_t201\" coordsize=\"21600,21600\" o:spt=\"201\" path=\"m,l,21600r21600,l21600,xe\"><v:stroke joinstyle=\"miter\"/>" +
+                      "<v:path shadowok=\"f\" o:extrusionok=\"f\" strokeok=\"f\" fillok=\"f\" o:connecttype=\"rect\"/><o:lock v:ext=\"edit\" shapetype=\"t\"/></v:shapetype>");
         int k = 0;
         foreach (var n in notes)
         {
@@ -478,6 +495,16 @@ public sealed class XlsxBookSheet
                       "<v:shadow on=\"t\" color=\"black\" obscured=\"t\"/><v:path o:connecttype=\"none\"/><v:textbox style=\"mso-direction-alt:auto\"><div style=\"text-align:left\"></div></v:textbox>" +
                       "<x:ClientData ObjectType=\"Note\"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>" + (col + 1) + ", 15, " + row + ", 2, " + (col + 1 + wCols) + ", 15, " + (row + hRows) + ", 2</x:Anchor>" +
                       "<x:AutoFill>False</x:AutoFill><x:Row>" + row + "</x:Row><x:Column>" + col + "</x:Column></x:ClientData></v:shape>");
+        }
+        foreach (var c in ScrollBars)
+        {
+            // Excel places it by the anchor (cells and pixel offsets); the style's points are for readers that do not
+            // (48 pt a column and 15 pt a row: the defaults)
+            sb.Append("<v:shape id=\"_x0000_s" + (sheetNo * 1024 + 1 + k++) + "\" type=\"#_x0000_t201\" style=\"position:absolute;margin-left:" + (c.Col * 48) + "pt;margin-top:" + (c.Row * 15) +
+                      "pt;width:" + (Math.Max(1, c.ToCol - c.Col) * 48) + "pt;height:" + (Math.Max(1, c.ToRow - c.Row) * 15) + "pt;z-index:" + k + ";mso-wrap-style:tight\" stroked=\"f\" strokecolor=\"windowText [64]\" o:insetmode=\"auto\">" +
+                      "<o:lock v:ext=\"edit\" rotation=\"t\"/><x:ClientData ObjectType=\"Scroll\"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>" + c.Col + ", 0, " + c.Row + ", 0, " + c.ToCol + ", 0, " + c.ToRow + ", 0</x:Anchor>" +
+                      "<x:PrintObject>False</x:PrintObject><x:AutoLine>False</x:AutoLine><x:FmlaLink>" + XlsxBook.Escape(c.Link) + "</x:FmlaLink><x:Val>" + c.Value + "</x:Val><x:Min>" + c.Min + "</x:Min><x:Max>" + c.Max +
+                      "</x:Max><x:Inc>" + c.Step + "</x:Inc><x:Page>" + c.Page + "</x:Page><x:Dx>15</x:Dx>" + (c.Horizontal ? "<x:Horiz/>" : "") + "</x:ClientData></v:shape>");
         }
         sb.Append("</xml>");
         return sb.ToString();
@@ -581,7 +608,7 @@ public sealed class XlsxBook
                 var ct = new StringBuilder();
                 ct.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">");
                 ct.Append("<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/>");
-                if (Sheets.Any(s => s.HasNotes)) ct.Append("<Default Extension=\"vml\" ContentType=\"application/vnd.openxmlformats-officedocument.vmlDrawing\"/>");
+                if (Sheets.Any(s => s.HasVml)) ct.Append("<Default Extension=\"vml\" ContentType=\"application/vnd.openxmlformats-officedocument.vmlDrawing\"/>");
                 ct.Append("<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>");
                 Put(zip, "_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
                     "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>");
@@ -627,16 +654,20 @@ public sealed class XlsxBook
                         Put(zip, "xl/drawings/_rels/drawing" + drawingNo + ".xml.rels", drels.ToString());
                         ct.Append("<Override PartName=\"/xl/drawings/drawing" + drawingNo + ".xml\" ContentType=\"application/vnd.openxmlformats-officedocument.drawing+xml\"/>");
                     }
-                    if (s.HasNotes)
+                    if (s.HasVml)
                     {
+                        // the legacy drawing (notes, scroll bars), and the comments part when there are notes
                         commentNo++;
                         vmlRel = next++;
-                        int cRel = next++;
                         srels.Append("<Relationship Id=\"rId" + vmlRel + "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing\" Target=\"../drawings/vmlDrawing" + commentNo + ".vml\"/>");
-                        srels.Append("<Relationship Id=\"rId" + cRel + "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments\" Target=\"../comments" + commentNo + ".xml\"/>");
                         Put(zip, "xl/drawings/vmlDrawing" + commentNo + ".vml", s.VmlXml(i + 1));
-                        Put(zip, "xl/comments" + commentNo + ".xml", s.CommentsXml());
-                        ct.Append("<Override PartName=\"/xl/comments" + commentNo + ".xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml\"/>");
+                        if (s.HasNotes)
+                        {
+                            int cRel = next++;
+                            srels.Append("<Relationship Id=\"rId" + cRel + "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments\" Target=\"../comments" + commentNo + ".xml\"/>");
+                            Put(zip, "xl/comments" + commentNo + ".xml", s.CommentsXml());
+                            ct.Append("<Override PartName=\"/xl/comments" + commentNo + ".xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml\"/>");
+                        }
                     }
                     if (srels.Length > 0)
                         Put(zip, "xl/worksheets/_rels/sheet" + (i + 1) + ".xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" + srels + "</Relationships>");

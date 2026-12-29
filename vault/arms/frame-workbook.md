@@ -221,6 +221,15 @@ The whole picture, CAESAR and STAAD included, with the commands for each job:
 >   joint labels; the axis triad.
 > - **Controls:** Direction (Iso, Plan, Front along +Y, Side along -X, Custom with Azimuth / Elevation), Highlight
 >   frame, Joint labels, Supports, Pinned ends, Links.
+> - **Zoom (2026-12-29, draft: not yet opened in Excel):** dragged, not typed.
+>   - **Zoom** has a slider under it (1 to 50; the cell takes a typed number too).
+>   - **Two sliders** lie along the picture's bottom and right edges and move it left / right and up / down.
+>   - **The whole model** is drawn small under the Zoom block, with an orange box on it: what the picture shows.
+>   - **Centre on joint** puts a joint at the picture's middle; the sliders then move from there.
+>   - A frame that leaves the picture is cut at its edge. At zoom 1 the picture is the whole model, whatever the sliders
+>     say.
+>   - The sliders are Excel's scroll bars, each linked to a cell: no macro. How it is built:
+>     [[vault/arms/workbook-kit|workbook-kit]].
 > - **Figures:** the highlighted frame (joints, length, section), frames drawn, rows not drawn (a joint not on Joints,
 >   or a frame from a joint to itself; amber), steel and pipe length, extents X Y Z.
 > - **Not shown:** insertion points and offsets. Room for 200 more frames, joints and links than the model had;

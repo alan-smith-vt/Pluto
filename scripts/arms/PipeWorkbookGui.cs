@@ -503,12 +503,10 @@ static class PipeWorkbookGui
         // from where that row put the node, Gc how far the From node's Coords entry is from where the pipe reaches it
         // (cM: its Coords row; length units, final positions). CAESAR draws such a gap and says nothing under 1 in (44E above)
         "gT", "gF", "Gp", "cM", "Gc",
-        // shown in the 3D view: an end of the element lies inside the view's limits (last, so no column above moves)
-        "In",
     };
 
     // the 3D View sheet's rows (0-based): the Zoom block under the toggles, then the figures
-    const int ZoomRow = 13, FigRow = ZoomRow + WbPlot.ZoomRows + 1;
+    const int ZoomRow = 13, FigRow = ZoomRow + WbPlot.ZoomRows;
 
     // PlotCalc through the kit (WbCalc): its last row for a model of n elements, and references to its columns by key
     static readonly WbCalc CalcSheet = new WbCalc(Calc, CalcCols);
@@ -659,11 +657,9 @@ static class PipeWorkbookGui
         for (int j = 0; j <= 5; j++)
         {
             string x = "([P" + j + "x]+[o2x])", y = "([P" + j + "y]+[o2y])", z = "([P" + j + "z]+[o2z])";
-            f["U" + j] = "IFERROR(IF([In]," + WbPlot.U(x, y, z) + ",\"\"),\"\")";
-            f["V" + j] = "IFERROR(IF([In]," + WbPlot.V(x, y, z) + ",\"\"),\"\")";
+            f["U" + j] = "IFERROR(" + WbPlot.U(x, y, z) + ",\"\")";
+            f["V" + j] = "IFERROR(" + WbPlot.V(x, y, z) + ",\"\")";
         }
-        // an element outside the view's limits has no projection, so nothing of it is drawn and the picture fits the rest
-        f["In"] = "IFERROR(IF([OK],OR(" + WbPlot.InBox("[X1f]", "[Y1f]", "[Z1f]") + "," + WbPlot.InBox("[X2f]", "[Y2f]", "[Z2f]") + "),FALSE),FALSE)";
         var first = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             { "Sc", "IFERROR(" + E("sec") + "&\"\",\"\")" },
@@ -720,12 +716,11 @@ static class PipeWorkbookGui
         param("pl_d2in", diaToIn.ToString("R", CultureInfo.InvariantCulture), "the job's diameter unit -> inches");
         string us = string.Join(",", Enumerable.Range(0, 6).Select(j => "$" + col["U" + j] + "$2:$" + col["U" + j] + "$" + last).ToArray());
         string vsr = string.Join(",", Enumerable.Range(0, 6).Select(j => "$" + col["V" + j] + "$2:$" + col["V" + j] + "$" + last).ToArray());
-        // the window: the elements inside the limits, centred on the node the view names, enlarged by its zoom
-        pl.Limits(vs, ZoomRow + 3);
-        param("pl_cen", "N(" + vs + "!$C$" + (ZoomRow + 3).ToString(CultureInfo.InvariantCulture) + ")", "the node the view centres on (0: none)");
+        // the window: the whole drawing, or zoomed about the node the view names (else the middle), moved by the sliders
+        param("pl_cen", "N(" + vs + "!$C$" + (ZoomRow + 4).ToString(CultureInfo.InvariantCulture) + ")", "the node the view centres on (0: none)");
         string toC = "$" + col["To"] + "$2:$" + col["To"] + "$" + last, frC = "$" + col["Fr"] + "$2:$" + col["Fr"] + "$" + last;
         Func<string, string, string> atCen = (far, near) => "IF(pl_cen=0,NA(),IFERROR(INDEX($" + col[far] + "$2:$" + col[far] + "$" + last + ",MATCH(pl_cen," + toC + ",0))+0,INDEX($" + col[near] + "$2:$" + col[near] + "$" + last + ",MATCH(pl_cen," + frC + ",0))))";
-        pl.Window(us, vsr, vs + "!$C$" + (ZoomRow + 2).ToString(CultureInfo.InvariantCulture), atCen("U5", "U0"), atCen("V5", "V0"));
+        pl.Window(us, vsr, vs, ZoomRow, atCen("U5", "U0"), atCen("V5", "V0"));
         param("pl_hl", "TRIM(" + vs + "!$C$10&\"\")", "highlighted element");
         param("pl_lab", "LOWER(TRIM(" + vs + "!$C$11&\"\"))=\"yes\"", "node numbers shown");
         param("pl_shr", "LOWER(TRIM(" + vs + "!$C$12&\"\"))<>\"no\"", "restraints shown");
@@ -751,6 +746,9 @@ static class PipeWorkbookGui
                 string u = calcR + col["U" + pj] + cr, v = calcR + col["V" + pj] + cr;
                 pts.SetFormula(row, 0, "IF(ISNUMBER(" + u + ")," + WbPlot.Pu(u) + (j == 0 ? "+0.001" : "") + ",0)", 0);
                 pts.SetFormula(row, 1, "IF(ISNUMBER(" + v + ")," + WbPlot.Pv(v) + ",NA())", 0);
+                // the whole-model picture's line: this point on the whole drawing
+                pts.SetFormula(row, WbPlot.OvCol, WbPlot.Ou("A" + xr), 0);
+                pts.SetFormula(row, WbPlot.OvCol + 1, WbPlot.Ov("B" + xr), 0);
                 string hl = "AND(pl_hl<>\"\"," + calcR + col["Id"] + cr + "=pl_hl)";
                 pts.SetFormula(row, 2, "IF(" + hl + ",A" + xr + ",0)", 0);
                 pts.SetFormula(row, 3, "IF(" + hl + ",B" + xr + ",NA())", 0);
@@ -791,7 +789,7 @@ static class PipeWorkbookGui
             pts.SetFormula(row, 22, "IF(AND(pl_lab,ISNUMBER(" + u5 + "))," + calcR + col["To"] + cr + "&\"\",\"\")", 0);
             pts.SetFormula(row, 23, "IF(AND(" + sl + "=1,ISNUMBER(" + u0 + "))," + WbPlot.Pu(u0) + ",0)", 0);
             pts.SetFormula(row, 24, "IF(AND(" + sl + "=1,ISNUMBER(" + v0 + "))," + WbPlot.Pv(v0) + ",NA())", 0);
-            pts.SetFormula(row, 25, "IF(AND(pl_lab," + sl + "=1,ISNUMBER(" + u0 + "))," + calcR + col["Fr"] + cr + "&\"\",\"\")", 0);
+            pts.SetFormula(row, 25, "IF(AND(pl_lab," + sl + "=1)," + calcR + col["Fr"] + cr + "&\"\",\"\")", 0);
         }
         // the frame (a square around the drawing, so both axes take the same scale) and the axis triad
         WbPlot.Square(pts);
@@ -805,8 +803,8 @@ static class PipeWorkbookGui
         view.Set(11, 1, "Restraints", t.Label); view.Set(11, 2, "yes", t.Value);
         foreach (string a in new[] { "C11", "C12" })
             view.Validate(a, new XlsxValidation { Type = "list", Formula1 = LYesNo, PromptTitle = a == "C11" ? "Node numbers" : "Restraints", Prompt = a == "C11" ? "yes: label the nodes (Excel 2013 and later)." : "yes: draw the restraints as markers." });
-        WbPlot.Zoom(t, view, ZoomRow, "Centre on node", "A node number: the picture is centred on it. Blank: on the middle of what is drawn.", null, lenUnit,
-                    "the elements with an end inside them, and their restraints and node numbers");
+        string P = Pts + "!";
+        WbPlot.Zoom(t, view, vs, pts, P, ZoomRow, lastPt, "Centre on node", "A node number: zoomed, the picture is centred on it, and the sliders move from there. Blank: the middle of the model.", null);
         view.Set(FigRow, 1, "Figures", t.Section); view.Style(FigRow, 2, t.Section);
         string X2 = calcR + "$" + col["X2"] + "$2:$" + col["X2"] + "$" + last;
         Func<string, string, string> ext = (a1, a2) => "MAX(" + calcR + "$" + col[a1] + "$2:$" + col[a1] + "$" + last + "," + calcR + "$" + col[a2] + "$2:$" + col[a2] + "$" + last + ")-MIN(" +
@@ -815,8 +813,7 @@ static class PipeWorkbookGui
         {
             new[] { "Highlighted", "IF(pl_hl=\"\",\"-\",INDEX(" + colR("Fr") + ",MATCH(pl_hl," + colR("Id") + ",0))&\"-\"&INDEX(" + colR("To") + ",MATCH(pl_hl," + colR("Id") + ",0))&\", \"&TEXT(INDEX(" +
                     colR("L") + ",MATCH(pl_hl," + colR("Id") + ",0)),\"0.###\")&\" " + lenUnit + ", \"&INDEX(" + colR("Ty") + ",MATCH(pl_hl," + colR("Id") + ",0)))" },
-            new[] { "Elements drawn", "COUNTIF(" + colR("In") + ",TRUE)" },
-            new[] { "Outside the limits", "COUNT(" + X2 + ")-COUNTIF(" + colR("In") + ",TRUE)" },
+            new[] { "Elements drawn", "COUNT(" + X2 + ")" },
             new[] { "Rows not drawn", "MAX(0,COUNTA(Elements!$" + _elCol["from"] + ":$" + _elCol["from"] + ")+COUNTA(Elements!$" + _elCol["to"] + ":$" + _elCol["to"] + ")-2-2*COUNT(" + X2 + "))/2" },
             new[] { "Pipe length (" + lenUnit + ")", "SUM(" + calcR + "$" + col["L"] + "$2:$" + col["L"] + "$" + last + ")" },
             new[] { "Extent X (" + lenUnit + ")", ext("X1f", "X2f") },
@@ -824,7 +821,7 @@ static class PipeWorkbookGui
             new[] { "Extent Z (" + lenUnit + ")", ext("Z1f", "Z2f") },
         };
         for (int i = 0; i < figs.Length; i++) { view.Set(FigRow + 1 + i, 1, figs[i][0], t.Label); view.SetFormula(FigRow + 1 + i, 2, "IFERROR(" + figs[i][1] + ",\"-\")", t.Stat); }
-        string notDrawn = "C" + (FigRow + 1 + 3 + 1).ToString(CultureInfo.InvariantCulture);     // Rows not drawn: the fourth figure
+        string notDrawn = "C" + (FigRow + 1 + 2 + 1).ToString(CultureInfo.InvariantCulture);     // Rows not drawn: the third figure
         view.Conditional(notDrawn, "AND(ISNUMBER(" + notDrawn + ")," + notDrawn + ">0)", t.Amber);
         int keyRow = FigRow + 1 + figs.Length + 1;
         view.Set(keyRow, 1, "Key", t.Section); view.Style(keyRow, 2, t.Section);
@@ -838,14 +835,12 @@ static class PipeWorkbookGui
         int noteRow = keyRow + 1 + legend.Length + 1;
         view.Set(noteRow, 1, "Bends are drawn with their radius (a name - LR, SR, 3D, 5D, or one CAESAR wrote - from the section's OD). A CAESAR code that is no radius is drawn as a corner. " +
                         "Nodes placed on a bend's curve, and elements past the first " + cap + " rows, are not drawn. Rows not drawn: their From / To are missing or not numbers. " +
-                        "Zoom: an element that leaves the picture is cut at its edge.", t.Small);
+                        "Zoomed, an element that leaves the picture is cut at its edge.", t.Small);
         view.Merge("B" + (noteRow + 1).ToString(CultureInfo.InvariantCulture) + ":C" + (noteRow + 9).ToString(CultureInfo.InvariantCulture));
 
         // a square chart with no title, legend or axes: its plot area is square, and the frame makes both scales the
         // same. (A manual plot-area layout would fix the square exactly, but LibreOffice then drops line segments.)
-        var ch = new XlsxChart { Col = 4, Row = 1, WidthCm = 19, HeightCm = 19, Legend = false };
-        WbPlot.Axes(ch);
-        string P = Pts + "!";
+        var ch = WbPlot.Picture();
         Func<string, int, int, string> rng = (c, r0, r1) => P + "$" + c + "$" + r0 + ":$" + c + "$" + r1;
         ch.Series.Add(new XlsxChartSeries { Name = "Pipe", X = rng("A", 2, lastPt), Y = rng("B", 2, lastPt), Line = "1F4E79", LineWidth = 2.25 });
         ch.Series.Add(new XlsxChartSeries { Name = "Rigid / valve / flange", X = rng("E", 2, lastPt), Y = rng("F", 2, lastPt), Line = "37474F", LineWidth = 6 });

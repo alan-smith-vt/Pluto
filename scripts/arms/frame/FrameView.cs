@@ -10,14 +10,13 @@ using System.Linq;
 // and Excel over them), fixed and other supports from Joints' Restraint, links (dashed, or a
 // diamond for a one-joint link), joint labels, the frame square and the axis triad. Z is up (SAP).
 //   PlotCalc (hidden)  a frame block, row = the Frames row: its joints' rows on Joints, length, kind (pipe: a Pipe section
-//                      or Kind PIPE / DUCT), pins, the projected ends, shown (a joint inside the limits); and a joint
-//                      block, row = the Joints row: coordinates, projection, restraint, inside the limits. Then the
-//                      named parameters (WbPlot).
+//                      or Kind PIPE / DUCT), pins, the projected ends; and a joint block, row = the Joints row:
+//                      coordinates, projection, restraint. Then the named parameters (WbPlot).
 //   PlotPts (hidden)   the chart's series: each frame drawn J to I with a gap row after it (WbPlot's rule), pins, links,
-//                      supports, labels, the frame and the triad.
-// Zoom (2026-12-29): a Zoom block on the view sheet (WbPlot.Zoom). The limits X / Y / Z keep the frames with a joint inside
-// them, and the joints, supports and links inside; the picture fits those joints; Centre on puts a joint at its middle;
-// Zoom enlarges about that. The chart's axes are fixed, so a frame that leaves the picture is cut at its edge.
+//                      supports, labels, the frame and the triad; the whole-model picture's line and box.
+// Zoom (2026-12-29, WbPlot.Zoom): a Zoom cell with a slider, Centre on joint, the whole model with the window drawn on it
+// as an orange box, and two sliders along the picture's edges. The picture's axes are fixed, so a frame that leaves the
+// window is cut at its edge.
 // Above Most frames the view is a note only (the formulas would make the workbook slow). C# 5 (prefix Frame).
 
 static class FrameView
@@ -25,11 +24,11 @@ static class FrameView
     internal const string View = "3D View", Calc = "PlotCalc", Pts = "PlotPts";
     internal const int Most = 8000;
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    // the view sheet's rows (0-based): the Zoom block under the toggles, then the figures
+    const int ZoomRow = 15, FigRow = ZoomRow + WbPlot.ZoomRows;
 
     // PlotCalc: the frame block, a gap, the joint block
-    static readonly string[] Cols = { "Fr", "mI", "mJ", "OK", "L", "Kd", "mR", "pI", "pJ", "UI", "VI", "UJ", "VJ", "Sh", "", "Jt", "JX", "JY", "JZ", "JU", "JV", "Rs", "Fx", "Ji", "Ui", "Vi" };
-    // the view sheet's rows (0-based): the Zoom block, then the figures
-    const int ZoomRow = 15, FigRow = ZoomRow + WbPlot.ZoomRows + 1;
+    static readonly string[] Cols = { "Fr", "mI", "mJ", "OK", "L", "Kd", "mR", "pI", "pJ", "UI", "VI", "UJ", "VJ", "", "Jt", "JX", "JY", "JZ", "JU", "JV", "Rs", "Fx" };
 
     static string In(string sheet, string c) { return "INDEX(" + sheet + "!$" + c + ":$" + c + ",ROW())"; }
 
@@ -73,8 +72,6 @@ static class FrameView
             { "pJ", "IF([mR]>0,OR(" + yes("L") + "," + yes("M") + "),FALSE)" },
             { "UI", "IF([OK],INDEX([JU^],[mI]),\"\")" }, { "VI", "IF([OK],INDEX([JV^],[mI]),\"\")" },
             { "UJ", "IF([OK],INDEX([JU^],[mJ]),\"\")" }, { "VJ", "IF([OK],INDEX([JV^],[mJ]),\"\")" },
-            // shown: a joint of it lies inside the limits
-            { "Sh", "IF([OK],OR(INDEX([Ji^],[mI]),INDEX([Ji^],[mJ])),FALSE)" },
         };
         Func<string, string> coord = c => "IF([Jt]=\"\",\"\",IFERROR(" + In(J, c) + "+0,\"\"))";
         string have = "AND(ISNUMBER([JX]),ISNUMBER([JY]),ISNUMBER([JZ]))";
@@ -87,9 +84,6 @@ static class FrameView
             { "JV", "IF(" + have + "," + WbPlot.V("[JX]", "[JY]", "[JZ]") + ",\"\")" },
             { "Rs", "IFERROR(UPPER(TRIM(" + In(J, "F") + "&\"\")),\"\")" },
             { "Fx", "OR(" + rs + "=\"FIXED\",AND(" + string.Join(",", new[] { "U1", "U2", "U3", "R1", "R2", "R3" }.Select(d => "ISNUMBER(SEARCH(\"" + d + "\"," + rs + "))").ToArray()) + "))" },
-            // inside the limits, and its projection when it is: the picture fits these
-            { "Ji", "IF(" + have + "," + WbPlot.InBox("[JX]", "[JY]", "[JZ]") + ",FALSE)" },
-            { "Ui", "IF([Ji],[JU],\"\")" }, { "Vi", "IF([Ji],[JV],\"\")" },
         };
         for (int row = 2; row <= last; row++)
         {
@@ -101,12 +95,11 @@ static class FrameView
         var pl = new WbPlot(b, calc, Calc, Cols.Length + 1);
         pl.Param("pl_zup", "TRUE", "Z is up (SAP)");
         pl.Angles(vs, viewList, azList, elList);
-        // the window: the joints inside the limits, centred on the joint the view names, enlarged by its zoom
-        pl.Limits(vs, ZoomRow + 3);
-        pl.Param("pl_cen", "TRIM(" + vs + "!$C$" + (ZoomRow + 3).ToString(Inv) + "&\"\")", "the joint the view centres on");
+        // the window: the whole drawing, or zoomed about the joint the view names (else the middle), moved by the sliders
+        pl.Param("pl_cen", "TRIM(" + vs + "!$C$" + (ZoomRow + 4).ToString(Inv) + "&\"\")", "the joint the view centres on");
         string jt1 = "$" + col["Jt"] + "$1:$" + col["Jt"] + "$" + lastJ.ToString(Inv);
         Func<string, string> atCen = k => "IF(pl_cen=\"\",NA(),INDEX($" + col[k] + "$1:$" + col[k] + "$" + lastJ.ToString(Inv) + ",MATCH(pl_cen," + jt1 + ",0)))";
-        pl.Window(range("Ui", lastJ), range("Vi", lastJ), vs + "!$C$" + (ZoomRow + 2).ToString(Inv), atCen("JU"), atCen("JV"));
+        pl.Window(range("JU", lastJ), range("JV", lastJ), vs, ZoomRow, atCen("JU"), atCen("JV"));
         pl.Param("pl_hl", "TRIM(" + vs + "!$C$10&\"\")", "highlighted frame");
         pl.Param("pl_lab", "LOWER(TRIM(" + vs + "!$C$11&\"\"))=\"yes\"", "joint labels shown");
         pl.Param("pl_shr", "LOWER(TRIM(" + vs + "!$C$12&\"\"))<>\"no\"", "supports shown");
@@ -124,7 +117,7 @@ static class FrameView
         for (int e = 0; e < capF; e++)
         {
             int cr = e + 2;
-            string ok = at("Sh", cr), kd = at("Kd", cr);
+            string ok = at("OK", cr), kd = at("Kd", cr);
             for (int j = 0; j < 2; j++)
             {
                 // each frame drawn from J back to I, its first point moved by 0.1 % of the half window (WbPlot's rule)
@@ -137,6 +130,10 @@ static class FrameView
                 string hl = "AND(" + ok + ",pl_hl<>\"\"," + at("Fr", cr) + "=pl_hl)";
                 pts.SetFormula(row, 4, "IF(" + hl + "," + u + ",0)", 0);
                 pts.SetFormula(row, 5, "IF(" + hl + "," + v + ",NA())", 0);
+                // the whole-model picture's line: this point, steel or pipe, on the whole drawing
+                string xr = (row + 1).ToString(Inv);
+                pts.SetFormula(row, WbPlot.OvCol, WbPlot.Ou("IF(ISNUMBER(B" + xr + "),A" + xr + ",C" + xr + ")"), 0);
+                pts.SetFormula(row, WbPlot.OvCol + 1, WbPlot.Ov("IFERROR(B" + xr + ",D" + xr + ")"), 0);
             }
             // pins: 8 % in from the end they are at
             for (int j = 0; j < 2; j++)
@@ -150,15 +147,12 @@ static class FrameView
         int lastSeg = 1 + capF * 3, lastPin = 1 + capF * 2;
         // links: row = 3 per link (I, J, a gap); a one-joint link is a marker at its joint
         string lk = XlsxBook.SheetRef(FrameWorkbook.SLinks) + "!", ju = c0 + "$" + col["JU"] + "$1:$" + col["JU"] + "$" + lastJ, jv = c0 + "$" + col["JV"] + "$1:$" + col["JV"] + "$" + lastJ;
-        string ji = c0 + "$" + col["Ji"] + "$1:$" + col["Ji"] + "$" + lastJ;
         for (int k = 0; k < capL; k++)
         {
             string lr = (k + 2).ToString(Inv), ci = lk + "$C$" + lr, cj = lk + "$D$" + lr;
             Func<string, string, string> pu = (cell, fallback) => "IFERROR(" + WbPlot.Pu("INDEX(" + ju + ",MATCH(" + cell + "," + J + "!$B:$B,0))") + "," + fallback + ")";
             Func<string, string, string> pv = (cell, fallback) => "IFERROR(" + WbPlot.Pv("INDEX(" + jv + ",MATCH(" + cell + "," + J + "!$B:$B,0))") + "," + fallback + ")";
-            // a link is drawn when a joint of it lies inside the limits
-            Func<string, string> inl = cell => "IFERROR(INDEX(" + ji + ",MATCH(" + cell + "," + J + "!$B:$B,0)),FALSE)";
-            string two = "AND(pl_lnk," + ci + "&\"\"<>\"\"," + cj + "&\"\"<>\"\",OR(" + inl(ci) + "," + inl(cj) + "))", one = "AND(pl_lnk," + ci + "&\"\"<>\"\"," + cj + "&\"\"=\"\"," + inl(ci) + ")";
+            string two = "AND(pl_lnk," + ci + "&\"\"<>\"\"," + cj + "&\"\"<>\"\")", one = "AND(pl_lnk," + ci + "&\"\"<>\"\"," + cj + "&\"\"=\"\")";
             int row = 1 + k * 3;
             pts.SetFormula(row, 10, "IF(" + two + "," + pu(cj, "0") + ",0)", 0);
             pts.SetFormula(row, 11, "IF(" + two + "," + pv(cj, "NA()") + ",NA())", 0);
@@ -172,7 +166,7 @@ static class FrameView
         for (int cr = 2; cr <= lastJ; cr++)
         {
             int row = cr - 1;
-            string u = at("JU", cr), v = at("JV", cr), num = at("Ji", cr);
+            string u = at("JU", cr), v = at("JV", cr), num = "ISNUMBER(" + u + ")";
             string fx = "AND(pl_shr," + num + "," + at("Fx", cr) + ")", sp = "AND(pl_shr," + num + "," + at("Rs", cr) + "<>\"\",NOT(" + at("Fx", cr) + "))", lb = "AND(pl_lab," + num + ")";
             pts.SetFormula(row, 15, "IF(" + fx + "," + WbPlot.Pu(u) + ",0)", 0); pts.SetFormula(row, 16, "IF(" + fx + "," + WbPlot.Pv(v) + ",NA())", 0);
             pts.SetFormula(row, 17, "IF(" + sp + "," + WbPlot.Pu(u) + ",0)", 0); pts.SetFormula(row, 18, "IF(" + sp + "," + WbPlot.Pv(v) + ",NA())", 0);
@@ -193,18 +187,18 @@ static class FrameView
             view.Set(10 + i, 1, toggles[i][0], t.Label); view.Set(10 + i, 2, toggles[i][1], t.Value);
             view.Validate("C" + (11 + i).ToString(Inv), new XlsxValidation { Type = "list", Formula1 = yesNo, PromptTitle = toggles[i][0], Prompt = toggles[i][2] });
         }
-        WbPlot.Zoom(t, view, ZoomRow, "Centre on joint", "A joint's label: the picture is centred on it. Blank: on the middle of what is drawn.", J + "!$B$2:$B$" + refRows.ToString(Inv), lenUnit,
-                    "the frames with a joint inside them, and the joints, supports and links inside");
+        string P = Pts + "!";
+        WbPlot.Zoom(t, view, vs, pts, P, ZoomRow, lastSeg, "Centre on joint", "A joint's label: zoomed, the picture is centred on it, and the sliders move from there. Blank: the middle of the model.",
+                    J + "!$B$2:$B$" + refRows.ToString(Inv));
         view.Set(FigRow, 1, "Figures", t.Section); view.Style(FigRow, 2, t.Section);
         Func<string, string> cr2 = k => c0 + range(k, k[0] == 'J' && k != "Jt" ? lastJ : lastF);
-        string fr = cr2("Fr"), okR = cr2("OK"), lR = cr2("L"), kdR = cr2("Kd"), shR = cr2("Sh");
+        string fr = cr2("Fr"), okR = cr2("OK"), lR = cr2("L"), kdR = cr2("Kd");
         Func<string, string> ext = k => "MAX(" + cr2(k) + ")-MIN(" + cr2(k) + ")";
         Func<string, string> pick = k => "INDEX(" + c0 + range(k, lastF) + ",MATCH(pl_hl," + fr + ",0))";
         string[][] figs =
         {
             new[] { "Highlighted", "IF(pl_hl=\"\",\"-\",INDEX(" + F + "!$C$2:$C$" + lastF + ",MATCH(pl_hl," + fr + ",0))&\"-\"&INDEX(" + F + "!$D$2:$D$" + lastF + ",MATCH(pl_hl," + fr + ",0))&\", \"&TEXT(" + pick("L") + ",\"0.###\")&\" " + lenUnit + ", \"&INDEX(" + F + "!$F$2:$F$" + lastF + ",MATCH(pl_hl," + fr + ",0)))" },
-            new[] { "Frames drawn", "COUNTIF(" + shR + ",TRUE)" },
-            new[] { "Outside the limits", "COUNTIF(" + okR + ",TRUE)-COUNTIF(" + shR + ",TRUE)" },
+            new[] { "Frames drawn", "COUNTIF(" + okR + ",TRUE)" },
             new[] { "Rows not drawn", "COUNTIF(" + fr + ",\"?*\")-COUNTIF(" + okR + ",TRUE)" },
             new[] { "Steel length (" + lenUnit + ")", "SUMIFS(" + lR + "," + kdR + ",0," + okR + ",TRUE)" },
             new[] { "Pipe length (" + lenUnit + ")", "SUMIFS(" + lR + "," + kdR + ",1," + okR + ",TRUE)" },
@@ -213,7 +207,7 @@ static class FrameView
             new[] { "Extent Z (" + lenUnit + ")", ext("JZ") },
         };
         for (int i = 0; i < figs.Length; i++) { view.Set(FigRow + 1 + i, 1, figs[i][0], t.Label); view.SetFormula(FigRow + 1 + i, 2, "IFERROR(" + figs[i][1] + ",\"-\")", t.Stat); }
-        string notDrawn = "C" + (FigRow + 1 + 3 + 1).ToString(Inv);          // Rows not drawn: the fourth figure
+        string notDrawn = "C" + (FigRow + 1 + 2 + 1).ToString(Inv);          // Rows not drawn: the third figure
         view.Conditional(notDrawn, "AND(ISNUMBER(" + notDrawn + ")," + notDrawn + ">0)", t.Amber);
         int keyRow = FigRow + 1 + figs.Length + 1;
         view.Set(keyRow, 1, "Key", t.Section); view.Style(keyRow, 2, t.Section);
@@ -228,12 +222,10 @@ static class FrameView
         int noteRow = keyRow + 1 + 9 + 1;                                  // after the key's nine rows
         view.Set(noteRow, 1, "Frames are drawn joint to joint: insertion points and offsets are not shown. Rows not drawn: a joint not on Joints (or without X Y Z), " +
                         "or a frame from a joint to itself. Frames past the first " + capF.ToString(Inv) + " rows, joints past " + capJ.ToString(Inv) + " and links past " + capL.ToString(Inv) +
-                        " are not drawn: Refresh the workbook to follow a model that grew. Zoom: a frame that leaves the picture is cut at its edge.", t.Small);
+                        " are not drawn: Refresh the workbook to follow a model that grew. Zoomed, a frame that leaves the picture is cut at its edge.", t.Small);
         view.Merge("B" + (noteRow + 1).ToString(Inv) + ":C" + (noteRow + 9).ToString(Inv));
 
-        var ch = new XlsxChart { Col = 4, Row = 1, WidthCm = 19, HeightCm = 19, Legend = false };
-        WbPlot.Axes(ch);
-        string P = Pts + "!";
+        var ch = WbPlot.Picture();
         Func<string, int, int, string> rng = (c, r0, r1) => P + "$" + c + "$" + r0 + ":$" + c + "$" + r1;
         ch.Series.Add(new XlsxChartSeries { Name = "Steel", X = rng("A", 2, lastSeg), Y = rng("B", 2, lastSeg), Line = "546E7A", LineWidth = 2.25 });
         ch.Series.Add(new XlsxChartSeries { Name = "Pipe", X = rng("C", 2, lastSeg), Y = rng("D", 2, lastSeg), Line = "1565C0", LineWidth = 2.75 });
