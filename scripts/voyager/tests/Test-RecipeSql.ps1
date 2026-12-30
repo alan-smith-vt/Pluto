@@ -75,6 +75,22 @@ Throws "bad db" { & $B ($recipe.Replace('"db": "CDB", "table"', '"db": "XDB", "t
 $rel["G_BAD"] = "not-a-guid"; Throws "malformed GUID" { & $B ($recipe.Replace('"G_D"', '"G_BAD"')) } "not a GUID"
 Check "quote in LIKE escaped" ((& $B ($recipe.Replace('K[0-9]%', "K'1"))).Sql -match "LIKE 'K''1'")
 
+Check "filter is a 0/1 column, not in the WHERE" ($q.KeepColumn -and $q.Sql -match "CASE WHEN .* LIKE 'K\[0-9\]%' THEN 1 ELSE 0 END AS $($q.KeepColumn)" -and ($q.Sql -split "(?m)^WHERE ")[1] -notmatch "LIKE")
+Check "no filter: no keep column, TOP stays in the SQL" $(
+    $nf = [Voyager.RecipeSql]::Build(($recipe -replace ',\s*"where": \[.*\]', ''), $rel, $iid, "TPLANT", 5); -not $nf.KeepColumn -and $nf.Sql -like "SELECT TOP 5 *")
+Throws "misspelled anchor key" { & $B ($recipe.Replace('"liveMask"', '"livemask"')) } "anchor: unknown key 'livemask' (did you mean 'liveMask'?)"
+Throws "misspelled node key" { & $B ($recipe.Replace('"otherClass"', '"otherClas"')) } "node 'n4': unknown key 'otherClas' (did you mean 'otherClass'?)"
+Throws "misspelled top-level key" { & $B ($recipe.Replace('"where"', '"wheres"')) } "recipe: unknown key 'wheres' (did you mean 'where'?)"
+Throws "misspelled filter key" { & $B ($recipe.Replace('"like"', '"Like"')) } "where: unknown key 'Like' (did you mean 'like'?)"
+Throws "column key of another kind" { & $B ($recipe.Replace('"table": "TableB"', '"table": "TableB", "dispid": 1')) } "column 'Code': key 'dispid' does not go with"
+Throws "column without a node" { & $B ($recipe.Replace('"name": "Code", "node": "n1"', '"name": "Code"')) } "column 'Code': node missing"
+Throws "misspelled node key on a column" { & $B ($recipe.Replace('"name": "Code", "node"', '"name": "Code", "Node"')) } "column 'Code': unknown key 'Node' (did you mean 'node'?)"
+Check "_comment keys are allowed" ([bool](& $B ($recipe.Replace('{ "class"', '{ "_comment": "x", "class"'))).Sql)
+Check "the example recipe builds" $(
+    $er = New-Object 'System.Collections.Generic.Dictionary[string,string]'; foreach ($k in "A", "B", "C", "D") { $er["G_EXAMPLE_$k"] = $G[$k] }
+    $ei = New-Object 'System.Collections.Generic.Dictionary[string,string]'; $ei["IID_EXAMPLE_A"] = $G.IA; $ei["IID_EXAMPLE_B"] = $G.IB
+    [bool][Voyager.RecipeSql]::Build((Get-Content (Join-Path $crate "recipes\example.example.json") -Raw), $er, $ei, "TPLANT", 0).Sql)
+
 # ---- 2/3. synthetic plant --------------------------------------------------------------------------------
 $db = $true
 try { & "C:\Program Files\Microsoft SQL Server\150\Tools\Binn\SqlLocalDB.exe" start MSSQLLocalDB | Out-Null; [Voyager.SqlExplorer]::Scalar("SELECT 1") | Out-Null }
@@ -139,7 +155,9 @@ JOIN ${m}CoreRelationOrigin wb ON wb.oid = b.oid AND wb.relationType = '$($G.D)'
 WHERE b.classid = $($C.start) AND b.persistentFlag & 1024 = 0 AND nm.relationName LIKE 'K[0-9]%'
 "@
     function Rows($t) { @($t | ForEach-Object { $r = $_; ($q.Columns | ForEach-Object { [string]$r[$_] }) -join '|' } | Sort-Object) }
-    $got = Rows ([Voyager.SqlExplorer]::QueryReadOnly($q.Sql))
+    $all = @([Voyager.SqlExplorer]::QueryReadOnly($q.Sql) | ForEach-Object { $_ })
+    Check "the SQL returns the filtered-out item too, marked 0" ($all.Count -eq 4 -and @($all | Where-Object { $_[$q.KeepColumn] -eq 0 }).Count -eq 1)
+    $got = Rows ($all | Where-Object { $_[$q.KeepColumn] -eq 1 })
     $want = Rows ([Voyager.SqlExplorer]::QueryReadOnly($ref))
     Check "recipe rows = reference rows ($($got.Count) / $($want.Count))" ($got.Count -eq $want.Count -and (($got -join "`n") -eq ($want -join "`n")))
     Check "3 items kept (required hop, live flag, LIKE; no fan-out)" ($got.Count -eq 3)
@@ -157,14 +175,17 @@ WHERE b.classid = $($C.start) AND b.persistentFlag & 1024 = 0 AND nm.relationNam
     Check "CSV numbers invariant, round trip" ($r1.V1 -eq "0.31" -and $r1.Z1 -eq "3.5" -and $r1.Code -eq "8")
     $cnt = [Voyager.SqlExplorer]::QueryReadOnly($q.CountSql).Rows[0]
     Check "-Count: rows 3, distinct 3, V1 non-null 2, Code non-null 2" ($cnt["rows"] -eq 3 -and $cnt["distinct Oid"] -eq 3 -and $cnt["V1"] -eq 2 -and $cnt["Code"] -eq 2)
-    $qt = [Voyager.RecipeSql]::Build($recipe, $rel, $iid, "TPLANT", 2)
-    Check "-Top 2" ([Voyager.SqlExplorer]::QueryReadOnly($qt.Sql).Rows.Count -eq 2)
+    $topOut = Join-Path $tmp "top.csv"
+    foreach ($n in 2, 3) {   # 3 = every kept row: a TOP in the SQL could have spent one on the filtered-out item
+        $null = & (Join-Path $tmp "Export-Recipe.ps1") -Recipe items -Top $n -Out $topOut 6>&1
+        $tr = @(Import-Csv $topOut); Check "-Top $n gives $n kept rows" ($tr.Count -eq $n -and @($tr | Where-Object { $_.Label -notlike "K*" }).Count -eq 0)
+    }
 
     # -Trace: start, 6 nodes, all joins, filter value + filter applied = 10 steps
     function TraceCounts($qq) { for ($i = 0; $i -lt $qq.TraceSql.Count; $i++) { $t = @([Voyager.SqlExplorer]::QueryReadOnly($qq.TraceSql[$i]))[0]; ,@([long]$t["rows"], [long]$t["reached"]) } }
     $tc = @(TraceCounts $q)
     Check "trace: 10 steps, labels match" ($q.TraceSql.Count -eq 10 -and $q.TraceLabels.Count -eq 10 -and $q.TraceLabels[4] -like "node n4 (in from n3, class 505)*")
-    Check "trace: live start 5, required n6 drops to 4, filter to 3" ($tc[0][0] -eq 5 -and $tc[1][0] -eq 5 -and $tc[6][0] -eq 4 -and $tc[9][0] -eq 3)
+    Check "trace: live start 5, required n6 drops to 4, filter to 3" ($tc[0][0] -eq 5 -and $tc[1][0] -eq 5 -and $tc[6][0] -eq 4 -and $tc[9][0] -eq 3 -and $tc[9][1] -eq 3)
     Check "trace: every node reached on the healthy recipe" (@($tc | Where-Object { $_[1] -eq 0 }).Count -eq 0)
     $broken = [Voyager.RecipeSql]::Build($recipe.Replace('"from": "n3",  "dir": "in"', '"from": "n3",  "dir": "out"'), $rel, $iid, "TPLANT", 0)
     $tb = @(TraceCounts $broken)

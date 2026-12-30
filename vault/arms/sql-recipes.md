@@ -30,6 +30,8 @@ Placeholders: `recipes/example.example.json`, `iids.example.json`, `relations.ex
 
 When a recipe returns fewer rows than expected (or none), `-Trace` runs one count per step, cumulatively: the start class, each node in recipe order, all column joins, then each filter (first the filtered value present before it, then the filter applied). Columns: rows, distinct start ids, and reached = rows where that step's node (or value) is present. A LEFT JOIN never drops rows, so a node that finds nothing shows as reached 0 with rows unchanged; a required node drops rows. The first step with 0 rows or 0 reached is marked. `-Trace -ShowSql` prints each step's SQL.
 
+**The `where` filters are applied after the query, not in its `WHERE`.** A LIKE with a leading `%` in the WHERE made one recipe run past the timeout; the same recipe without it took 10 s. So the SQL returns every row of the start class with a 0/1 column for the filters (`recipe__keep`, not written to the CSV), and the runner drops the rows with 0 and prints `n rows read, m pass the filters`. `-Count` and `-Trace` count the filtered rows with `CASE` for the same reason. `-Top n` gives n rows that pass, so with a filter it takes as long as the full run.
+
 The CSV has the recipe's columns in order, the id column first, with invariant numbers (`R` round trip). The runner warns when ids repeat, which means a hop or lookup fans out.
 
 ## Recipe format
@@ -50,6 +52,8 @@ The CSV has the recipe's columns in order, the id column first, with invariant n
 - **Hop:** `dir: out` follows edges from the node (the new node is `oidTarget`); `in` follows edges into it (the new node is the edge's `oid`). `rel` filters by relation alias; `otherClass` keeps only edges whose new node has that classid. The filter is applied inside the hop, so a class-filtered LEFT JOIN never fans out. Hops are LEFT JOINs; `required` makes one an inner join (presence as a filter).
 - **byName:** joins a table by the previous hop's `relationName` (a name-matched cross-database link). `collate: true` adds `COLLATE DATABASE_DEFAULT` when the two databases' collations differ (Msg 468, or a silently empty join).
 - **Columns:** `field` = the node's `oid` or its edge's `relationName`; `table` = a physical table keyed on the node (one join per table and node); `eav` = `double` / `bstr` attribute by interface alias and dispid. One grouped pivot is made per table, node and interface, so a node never fans out on attribute rows.
+- **Every column needs its `node`** (`"anchor"` for the start object). It has no default: a forgotten node used to read the table by the start object's oid and give an empty column.
+- **Unknown keys stop the build**, with a suggestion: `anchor: unknown key 'livemask' (did you mean 'liveMask'?)`. Keys are case-sensitive. A key that belongs to another kind of entry (`dispid` on a `table` column) stops it too. Keys starting with `_` are comments. A wrong output name or a wrong `dispid` is still valid to the builder; only the comparison below finds those.
 - **Safety:** every table, column and name must be a plain identifier; GUIDs and ids are format-checked; LIKE patterns are quoted. A missing alias or role stops the build before any SQL runs. No literal SQL is accepted.
 
 ## Tests
@@ -57,6 +61,7 @@ The CSV has the recipe's columns in order, the id column first, with invariant n
 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\voyager\tests\Test-RecipeSql.ps1` builds a made-up two-database plant in SQL Server LocalDB. The checks:
 - the recipe's rows equal a hand-written query of the same chain, row for row
 - the required hop, the live flag and the LIKE filter each drop their member
+- the filtered-out member comes back marked 0, and `-Top` counts only kept rows
 - a junk edge of another class does not fan out
 - an item whose lookup has no values keeps its row
 - a multi-part attribute value ships raw

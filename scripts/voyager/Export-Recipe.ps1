@@ -64,6 +64,13 @@ if ($Trace) {
 } else {
     if (-not $Out) { $Out = $(if ($Top -gt 0) { "C:\Temp\${name}_top.csv" } else { "C:\Temp\$name.csv" }) }
     $rows = @(Invoke-Sql $q.Sql)
+    if ($q.KeepColumn) {
+        # the recipe's filters come back as a 0/1 column (RecipeSql.cs says why they are not in the WHERE)
+        $read = $rows.Count
+        $rows = @(foreach ($r in $rows) { if ([int]$r[$q.KeepColumn] -eq 1) { $r } })
+        Write-Host ("{0} rows read, {1} pass the filters" -f $read, $rows.Count)
+        if ($Top -gt 0 -and $rows.Count -gt $Top) { $rows = @($rows[0..($Top - 1)]) }
+    }
     $inv = [Globalization.CultureInfo]::InvariantCulture
     $w = New-Object IO.StreamWriter($Out, $false, (New-Object Text.UTF8Encoding($false)))
     try {
