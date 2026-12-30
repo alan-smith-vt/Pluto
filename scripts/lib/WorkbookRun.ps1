@@ -5,7 +5,8 @@
 #   Run-Menu <runner> <steps> <more> <ends>
 #                                -Menu: asks for a number until Q, each choice the runner again in a process of its
 #                                own. Reads $inPath, $outBase. Sets $script:menuRan
-#   Show-Viewer                  -View: the viewer opened on the model and served until Enter. Reads $repoRoot, $binFile
+#   Show-Viewer                  -View: the viewer opened on the model and served until Enter, as a step of the
+#                                run's report (Console.ps1: Write-Step; a save followed is a short block of its own). Reads $repoRoot, $binFile
 #                                and $scFile (the model's two files), $inPath, $kind, $NoOpen, $ViewSeconds, $ViewPort and
 #                                $script:builtFrom (Input-State when the input was read); calls the runner's Update-View
 #                                (the two files written again; sets $script:viewBuilt) and Innermost. Sets
@@ -17,35 +18,59 @@
 # workbook's two until 2026-12-29) are neither written nor deleted.
 function Write-Menu($run) {
     $script:menuFile = $null
-    if (-not $run.OwnMenu) { Say "menu" ("no launcher written: the Start sheet's link opens {0}, the project's own menu (-MenuLauncher)" -f $run.MenuCmd); return }
+    if (-not $run.OwnMenu) {
+        Say "menu" ("no launcher written: the Start sheet's link opens {0}, the project's own menu (-MenuLauncher)" -f $run.MenuCmd)
+        Write-Step "Launcher" ("none of its own: the Start sheet's link opens {0}, the project's menu" -f $run.MenuCmd) "same"
+        return
+    }
     if ($run.ForeignMenu()) {
         Say "warn" ("{0} is not this runner's writing (another file of the menu's name): it is left as it is, and the menu is not written. Rename it, then run -Launchers" -f [IO.Path]::Combine($run.Folder, $run.MenuCmd))
+        Write-Step "Launcher" ("not written: {0} is another file of that name" -f $run.MenuCmd) "wait"
         return
     }
     $script:menuFile = @($run.WriteLaunchers())[0]
     Say "write" ("{0}: the workbook's menu ({1}); double-click it, or use the Start sheet's link" -f $script:menuFile, $script:MenuWhat)
+    Write-Step "Launcher" ("written  {0}" -f $run.MenuCmd) "ok"
+    Add-Next ("Double-click {0} for the workbook's menu ({1}), or use the link on its Start sheet." -f $run.MenuCmd, $script:MenuWhat)
 }
 
 # The workbook's menu (-Menu), what its launcher runs: it asks for a number until Q. Each choice is the runner again, in
 # a process of its own (so nothing loads here), with that step's switches, the menu's -In and -Out and $more (what the
-# menu was given, for every step). $steps: @(number, title, switches) each, numbered from 1; $ends: what to say of a
-# step's exit code that is neither 0 nor an error (code -> text). Sets $script:menuRan, a JSON object per step run
+# menu was given, for every step). $steps: @(number, title, switches, what it does) each, numbered from 1; $ends: what
+# to say of a step's exit code that is neither 0 nor 1 (code -> text). Sets $script:menuRan, a JSON object per step run
 # ({"choice":..,"code":..}). Its lines go to the window, and nothing is returned (a caller that took its value would
 # take the steps' reports with it, and they would no longer show as they come).
+# Laid out as CalcFlow's menu is (2026-12-30): the choice in colour, its name, what it does; a step closes with a
+# block of its own (DONE, WAITING FOR YOU, STOPPED), so the menu adds nothing to that and waits for Enter.
 function Run-Menu([string]$runner, $steps, $more, $ends) {
     $ps = (Get-Process -Id $PID).Path
     $piped = $false
     try { $piped = [Console]::IsInputRedirected } catch { }
+    $hue = (-not $env:NO_COLOR)
     $script:menuRan = @()
+    # (a step knows it was chosen from the menu: what it says to do next names the menu's choices)
+    $env:PLUTO_MENU = "1"
     while ($true) {
         Write-Host ""
-        Write-Host (Paint ("Pluto  {0}" -f [IO.Path]::GetFileName($inPath)) "1")
-        Write-Host ("  in    " + [IO.Path]::GetDirectoryName($inPath))
+        if ($hue) {
+            Write-Host ("Pluto  " + [IO.Path]::GetFileName($inPath)) -ForegroundColor White
+            Write-Host ("  in  " + [IO.Path]::GetDirectoryName($inPath)) -ForegroundColor DarkGray
+        } else {
+            Write-Host ("Pluto  " + [IO.Path]::GetFileName($inPath))
+            Write-Host ("  in  " + [IO.Path]::GetDirectoryName($inPath))
+        }
         Write-Host ""
-        foreach ($m in $steps) { Write-Host ("  {0}  {1}" -f $m[0], $m[1]) }
-        Write-Host "  Q  Quit"
+        foreach ($m in $steps) {
+            $what = $(if ($m.Count -gt 3) { [string]$m[3] } else { "" })
+            if ($hue) {
+                Write-Host ("  {0}  " -f $m[0]) -NoNewline -ForegroundColor Cyan
+                Write-Host ("{0,-30}" -f $m[1]) -NoNewline -ForegroundColor White
+                Write-Host $what -ForegroundColor DarkGray
+            } else { Write-Host (("  {0}  {1,-30}{2}" -f $m[0], $m[1], $what).TrimEnd()) }
+        }
+        if ($hue) { Write-Host "  Q  " -NoNewline -ForegroundColor Cyan; Write-Host "Quit" -ForegroundColor White } else { Write-Host "  Q  Quit" }
         Write-Host ""
-        Write-Host -NoNewline ("Choose 1 to {0}, or Q, then Enter: " -f $steps[$steps.Count - 1][0])
+        Write-Host -NoNewline ("Type a number (1 to {0}) or Q, then Enter: " -f $steps[$steps.Count - 1][0])
         $answer = [Console]::In.ReadLine()
         if ($null -eq $answer) { Write-Host ""; break }       # the input ended: no one to choose
         if ($piped) { Write-Host $answer }                     # (a piped answer does not show by itself)
@@ -55,7 +80,6 @@ function Run-Menu([string]$runner, $steps, $more, $ends) {
         foreach ($m in $steps) { if ($m[0] -eq $answer) { $pick = $m } }
         if (-not $pick) { if ($answer) { Write-Host (Paint ("""{0}"" is not on the menu." -f $answer) "33") }; continue }
         Write-Host ""
-        Write-Host (Paint ("{0}  {1}" -f $pick[0], $pick[1]) "1")
         $stepArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $runner, "-In", $inPath, "-Out", $outBase) + $pick[2] + $more
         # the step takes this window: its report shows as it comes, and it asks its own questions here. With the
         # menu's input piped there is no one to ask, and the step gets an input that has ended
@@ -65,11 +89,23 @@ function Run-Menu([string]$runner, $steps, $more, $ends) {
             $code = $LASTEXITCODE
         } catch { Write-Host (Paint ("The step did not start: {0}" -f $_.Exception.Message) "31") }
         $script:menuRan += ("{""choice"":" + (Q $pick[0]) + ",""code"":" + $code + "}")
-        Write-Host ""
-        # how the step ended, by its exit code; what it did is in its own report, above
-        if ($code -eq 0) { Write-Host (Paint ("Finished without an error: {0}." -f $pick[1]) "32") }
-        elseif ($ends -and $ends.ContainsKey($code)) { Write-Host (Paint $ends[$code] "33") }
-        else { Write-Host (Paint ("Stopped with an error (exit code {1}): {0}. Its lines above say why." -f $pick[1], $code) "31") }
+        # how the step ended is in its own closing block, above. A step whose report is read by a program (the
+        # output piped: no block) is said here, by its exit code; so is an end the step itself did not report
+        if (-not $script:Tidy) {
+            Write-Host ""
+            if ($code -eq 0) { Write-Host (Paint ("Finished without an error: {0}." -f $pick[1]) "32") }
+            elseif ($ends -and $ends.ContainsKey($code)) { Write-Host (Paint $ends[$code] "33") }
+            else { Write-Host (Paint ("Stopped with an error (exit code {1}): {0}. Its lines above say why." -f $pick[1], $code) "31") }
+        }
+        elseif ($code -ne 0 -and $code -ne 1 -and -not ($ends -and $ends.ContainsKey($code))) {
+            Write-Host ""
+            Write-Host (Paint ("{0}: stopped (exit code {1})." -f $pick[1], $code) "31")
+        }
+        if (-not $piped) {
+            Write-Host ""
+            if ($hue) { Write-Host "Press Enter to go back to the menu. " -NoNewline -ForegroundColor DarkGray } else { Write-Host "Press Enter to go back to the menu. " -NoNewline }
+            if ($null -eq [Console]::In.ReadLine()) { break }
+        }
     }
 }
 
@@ -180,6 +216,8 @@ function Show-Viewer {
             foreach ($target in @($index, $folder)) { try { Start-Process -FilePath $target } catch { Say "view" ("{0} did not open: open it yourself" -f $target) "33" } }
         }
         Say "view" ("In the viewer, Choose files... and pick {0} and {1} together, in the model's folder: {2}" -f $binName, $scName, $folder)
+        Write-Step "3D viewer" $(if ($NoOpen) { "not served, and not opened (-NoOpen)" } else { "opened as a file: it cannot be served on this machine" }) "wait" @(
+            $why, ("In the viewer, Choose files... and pick {0} and {1} together, in {2}" -f $binName, $scName, $folder))
         $script:viewJson = "{""served"":false,""url"":null,""why"":" + (Q $why) + ",""viewer"":" + (Q $index) + "}"
         return
     }
@@ -200,6 +238,10 @@ function Show-Viewer {
         if ($limit -gt 0) { Say "view" ("This run serves it for {0} s, then stops." -f $limit) }
         else { Say "view" "This window serves it: press Enter here to stop. (The viewer keeps what it shows, and can no longer reload.)" }
         if ($follow) { Say "view" ("It follows {0}: save the workbook, and the viewer shows the model as saved a few seconds later." -f [IO.Path]::GetFileName($inPath)) }
+        Write-Step "3D viewer" $(if ($NoOpen) { "served, and nothing opened (-NoOpen): open its address in a browser" } else { "open in your browser, with {0}" -f $binName }) "ok" @(
+            $url,
+            $(if ($limit -gt 0) { "Served for {0} s, then it stops." -f $limit } else { "This window serves it: press Enter here to stop." }),
+            $(if ($follow) { "It follows {0}: save the workbook, and the viewer shows the model a few seconds later." -f [IO.Path]::GetFileName($inPath) } else { "" }))
         # (keys typed before this line are not an answer to it)
         if ($window) { try { while ([Console]::KeyAvailable) { $null = [Console]::ReadKey($true) } } catch { } }
         $clock = [Diagnostics.Stopwatch]::StartNew(); $answered = 0
@@ -220,6 +262,7 @@ function Show-Viewer {
                 elseif (($looked - $seenAt) -ge 0.6) {
                     $built = $state; $seen = $null
                     Say "view" ("{0} -- {1} saved: the viewer's files are written again" -f [DateTime]::Now.ToString("HH:mm:ss"), [IO.Path]::GetFileName($inPath))
+                    Start-Rebuild ("{0}  {1} saved" -f [DateTime]::Now.ToString("HH:mm:ss"), [IO.Path]::GetFileName($inPath)) ", or the viewer's Checks"
                     Update-View
                     if ($script:viewBuilt) { $updates++ }
                 }
@@ -232,6 +275,9 @@ function Show-Viewer {
             }
         }
         Say "view" ("No longer served ({0} request{1} answered{2})." -f $answered, $(if ($answered -eq 1) { "" } else { "s" }), $(if ($updates -gt 0) { "; the viewer's files written again {0} time{1}" -f $updates, $(if ($updates -eq 1) { "" } else { "s" }) } else { "" }))
+        # (the run's own closing block follows: a build made again closed in one line, this one in full)
+        $script:Compact = $false
+        Add-Tell ("The viewer is no longer served ({0} request{1} answered{2})." -f $answered, $(if ($answered -eq 1) { "" } else { "s" }), $(if ($updates -gt 0) { "; its files written again {0} time{1}" -f $updates, $(if ($updates -eq 1) { "" } else { "s" }) } else { "" }))
         $script:viewJson = "{""served"":true,""url"":" + (Q $url) + ",""port"":" + $script:servedPort + ",""requests"":" + $answered + ",""follows"":" + $(if ($follow) { "true" } else { "false" }) + ",""updates"":" + $updates + "}"
     } finally {
         try { $listener.Stop() } catch { }

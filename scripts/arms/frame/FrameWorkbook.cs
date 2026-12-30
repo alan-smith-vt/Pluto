@@ -1163,7 +1163,7 @@ public static class FrameWorkbook
             catch (InvalidOperationException ex) { x.Err(SheetOf(o, sheet) + ": " + Id(o) + " " + o.Label + " is gone from the sheet, but " + ex.Message.Replace("FrameS2k: ", "")); }
         }
         if (x.Errors.Count > 0)
-            throw new InvalidOperationException("FrameWorkbook: " + Path.GetFileName(path) + ": " + x.Errors.Count + " problem(s): " + string.Join("; ", x.Errors.Take(40).ToArray()));
+            throw new WbProblems("FrameWorkbook: " + Path.GetFileName(path) + ": " + x.Errors.Count + " problem(s): " + string.Join("; ", x.Errors.Take(40).ToArray()), Path.GetFileName(path), x.Errors);
         res.Warnings.AddRange(x.Warnings);
         res.Model = m;
         res.ModelHash = FrameModelJson.Hash(m);

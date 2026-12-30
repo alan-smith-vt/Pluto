@@ -1251,7 +1251,8 @@ public static class PipeWorkbook
             catch (Exception ex) { x.Err(ex.Message.Replace("CaesarNeutralWriter: ", "")); }
         }
         if (x.Errors.Count > 0)
-            throw new InvalidOperationException("PipeWorkbook: " + Path.GetFileName(path) + ": " + x.Errors.Count + " problem(s): " + string.Join("; ", x.Errors.Take(25).ToArray()) + (x.Errors.Count > 25 ? "; ..." : ""));
+            throw new WbProblems("PipeWorkbook: " + Path.GetFileName(path) + ": " + x.Errors.Count + " problem(s): " + string.Join("; ", x.Errors.Take(25).ToArray()) + (x.Errors.Count > 25 ? "; ..." : ""),
+                                 Path.GetFileName(path), x.Errors);
         res.Warnings.AddRange(x.Warnings);
         res.Model = m;
         res.ModelHash = Hash(m);

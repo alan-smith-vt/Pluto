@@ -69,15 +69,17 @@ powershell.exe ... -File scripts\caesar\Build-Pipe.ps1 -In "<project dir>\job.ci
 - **`-Set "span=25;dT=250"`** overrides a `.toml`'s `[parameters]` values, as numbers or expressions.
 - **`-ModelId`**: default `pipe/<name>`.
 - **Output:**
-  - **Two forms of the same report** (`scripts/lib/Console.ps1`, shared with `Build-Frame.ps1`):
-    - **tidy,** for a person at a console: a short head, file names for paths (their folder said once), each message
-      wrapped under its tag (`build`, `read`, `wrote`, `checks`, `review`, `warn` ...), the notices in one block, a
-      check's errors in red and warnings in yellow, the preview as one line, and a one-line summary at the end;
+  - **Two forms of the report** (`scripts/lib/Console.ps1`, shared with `Build-Frame.ps1`;
+    [[vault/arms/runner-console|runner-console]]):
+    - **tidy,** for a person at a console, laid out as CalcFlow's since 2026-12-30: a title, one numbered line a step
+      (the input, the `.cii`, the checks with their errors in red and warnings in yellow, the viewer files), and a
+      closing block (DONE, or STOPPED with its list, then what to do). The working lines are in `<base>.build.log`,
+      and on the screen with `-Detail`;
     - **plain,** for a program reading the output (redirected or piped): the `[step   ] text` lines and `RESULT {json}`
-      described below.
+      described below. Not changed.
 
-    `PLUTO_CONSOLE=plain` or `=tidy` forces one; `NO_COLOR` turns the colour off. The tidy form shows the tags below
-    without brackets.
+    `PLUTO_CONSOLE=plain` or `=tidy` forces one; `NO_COLOR` turns the colour off. The tags below are the plain form's
+    and the log's.
   - In the plain form, progress lines start with `[step]`.
   - `-Cii` adds `[notice ]` lines (a restraint code no CAESAR-written file has shown yet, and the writer's own changes to the file: `order-bend`, `coords-placing`), `[checks ]` lines (CAESAR's errors and warnings, [[vault/arms/caesar-checks|caesar-checks]]) and a `[review ]` line (whether it is the model you previewed).
   - The last line is `RESULT {json}`: paths, counts and warnings.

@@ -359,15 +359,17 @@ The whole picture, CAESAR and STAAD included, with the commands for each job:
 >
 >   | Choice | Step | The runner's switches |
 >   |---|---|---|
->   | 1 | Write the STAAD model (.std) | `-Std` |
+>   | 1 | Write the STAAD model | `-Std` |
 >   | 2 | Write it and run STAAD | `-Std -RunStaad` |
->   | 3 | Write the SAP2000 file (.s2k) | `-S2k -Preview` |
+>   | 3 | Write the SAP2000 file | `-S2k -Preview` |
 >   | 4 | Write it and open SAP2000 | `-S2k -Preview -Open` |
 >   | 5 | Write the viewer files | `-Preview` |
->   | 6 | Write them and open the 3D viewer | `-View` |
+>   | 6 | View the model in 3D | `-View` |
 >
 >   - Each choice is the runner again in a process of its own, with the menu's `-In` and `-Out`. Its report shows in
 >     the window, and its own questions are asked there (`-Std`'s "Write over `<name>.std`?").
+>   - Laid out as CalcFlow's menu since 2026-12-30: each choice with what it does; a step closes with a block of its
+>     own (DONE, WAITING FOR YOU, STOPPED), and the menu waits for Enter ([[vault/arms/runner-console|runner-console]]).
 >   - The menu then says how the step ended, by its exit code, and comes back.
 >   - Q ends it with exit code 0. So does the end of a piped input, where a step that needs a yes ends with exit
 >     code 3 and nothing written.
@@ -433,16 +435,16 @@ The whole picture, CAESAR and STAAD included, with the commands for each job:
 >   SAP export it came from) writes `<name>_edit.*`. Outputs inside the repo are refused.
 > - `-Probe <folder>` and `-ProbeCheck <export> [-ProbeFile <probe>]`: see the SAP probe below. `-StdProbe <folder>`: the STAAD probe
 >   ([[vault/format/frame-to-staad|frame-to-staad]]).
-> - **The console report has two forms** of the same messages (`scripts/lib/Console.ps1`, shared with
->   `Build-Pipe.ps1`):
->   - **tidy,** for a person at a console: a short head, file names for paths (their folder said once), each message
->     wrapped under its tag (`read`, `wrote`, `warn`, `refuse` …), the notices gathered in a block per phase, colour
->     by severity, and a one-line summary at the end;
+> - **The console report has two forms** (`scripts/lib/Console.ps1`, shared with `Build-Pipe.ps1`;
+>   [[vault/arms/runner-console|runner-console]]):
+>   - **tidy,** for a person at a console, laid out as CalcFlow's since 2026-12-30: a title, one numbered line a
+>     step, and a closing block (DONE, WAITING FOR YOU, STOPPED with its list, what to do). The working lines are in
+>     `<base>.build.log`, and on the screen with `-Detail`;
 >   - **plain,** for a program reading the output (redirected or piped): one `[step   ] text` line per message and a
->     last line `RESULT {json}`.
+>     last line `RESULT {json}`. Not changed.
 >
 >   `PLUTO_CONSOLE=plain` or `=tidy` forces one; `NO_COLOR` turns the colour off. The notes here name the plain tags
->   (`[refuse]`, `[split]`, `[merge]`): the tidy form shows them without brackets.
+>   (`[refuse]`, `[split]`, `[merge]`): they are the log's lines.
 > - **Development only:** `PLUTO_DLL=<a prebuilt pluto.dll>` loads that assembly instead of compiling. This is how the
 >   runner is exercised under pwsh 7 on Linux. `-Preview` there needs mono's `System.Web.Extensions` loaded first (the
 >   sidecar merge uses .NET Framework's serializer); a failed preview leaves no temporary files.

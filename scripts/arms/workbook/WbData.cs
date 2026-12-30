@@ -355,3 +355,17 @@ public static class WbRefresh
         }
     }
 }
+
+// what a workbook's read found wrong, as a list (2026-12-30): the message is the one line it always was ("<Workbook>:
+// <file>: n problem(s): a; b; c"), and the runner's console lists Items one by one, each "where: what".
+public sealed class WbProblems : InvalidOperationException
+{
+    public readonly string File;
+    public readonly List<string> Items;
+
+    public WbProblems(string message, string file, IEnumerable<string> items) : base(message)
+    {
+        File = file ?? "";
+        Items = new List<string>(items);
+    }
+}

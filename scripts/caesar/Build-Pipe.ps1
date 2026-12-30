@@ -51,10 +51,12 @@
 #         -Compare <file>  the model against another (.cii, .toml, .xlsx or .pipe.json) by meaning: elements, node
 #                   positions (CAESAR's rules), restraints, SIFs, loads, carried data -- e.g. CAESAR's own re-export
 #   -Menu           -In <x>.xlsx: the workbook's menu, what its launcher "<x>.cmd" runs. It asks for a number until Q:
-#                     1  Write the CAESAR II file (.cii)      -Cii -Preview
+#                     1  Write the CAESAR II file             -Cii -Preview
 #                     2  Write the viewer files               -Preview
-#                     3  Write them and open the 3D viewer    -View
+#                     3  View the model in 3D                 -View
 #                     Q  Quit
+#                   (laid out as CalcFlow's menu: each choice with what it does; a step closes with its own block,
+#                   and the menu waits for Enter before it comes back)
 #                   Each choice is this runner again in a process of its own, with that step's switches and the menu's
 #                   -In and -Out (and -ModelId, -Force, -NoOpen, -ViewSeconds, -ViewPort when given): its report shows
 #                   in the window, and the menu says how it ended (its exit code) and comes back. Q, or the end of a
@@ -81,13 +83,16 @@
 #                   ending in \ or / means <folder>\<name>; a trailing .cii / .xlsx is dropped. Outputs inside this
 #                   repo are refused: project outputs never land in Pluto.
 #   -ModelId        the viewer model id with -Preview (default pipe/<name>)
+#   -Detail         the tidy report with its working lines on the screen as well (they are in the log either way)
 # Beside the outputs, <base>.build.json records what was written from what (file and model fingerprints): it is how
 # the runner knows its own .cii and the model you previewed.
 #
-# The console report (scripts\lib\Console.ps1) has two forms of the same messages:
-#   tidy    for a person at a console: a short head, file names for paths (their folder said once), each message wrapped
-#           under its tag, the notices gathered in a block, the checks' errors and warnings in colour where the console
-#           takes it (NO_COLOR turns it off), and a one-line summary at the end
+# The console report (scripts\lib\Console.ps1) has two forms:
+#   tidy    for a person at a console, laid out as CalcFlow's is (2026-12-30): a title; one numbered line a step (the
+#           input read, each file written, the checks, the viewer) with its warnings under it; and a closing block,
+#           DONE or STOPPED, with what is wrong item by item (a workbook's cells), the notes, and what to do next. The
+#           working lines (those of the plain form) go to <base>.build.log beside the outputs, and to the screen as
+#           well with -Detail. A save built again (-Watch, -View) is a short block of its own.
 #   plain   for a program reading the output (redirected or piped): one line per message, "[step   ] text", and a last
 #           line "RESULT {json}" ({"error": "..."} with exit code 1 when the input does not build or a file cannot be
 #           written; with -Watch, one RESULT line per build)
@@ -118,7 +123,8 @@ param(
     [switch]$View,
     [switch]$NoOpen,
     [int]$ViewSeconds = 0,
-    [int]$ViewPort = 0
+    [int]$ViewPort = 0,
+    [switch]$Detail
 )
 $ErrorActionPreference = "Stop"
 # the console report (scripts\lib\Console.ps1): Say, Lines, Head, Result, Summary, Fail, Q; this runner's own steps
@@ -126,6 +132,7 @@ $ErrorActionPreference = "Stop"
 # what the workbook runners share (scripts\lib\WorkbookRun.ps1): Write-Menu, Run-Menu, Show-Viewer
 . (Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) "lib") "WorkbookRun.ps1")
 $script:MenuWhat = "CAESAR II, the 3D viewer"
+if ($Detail) { $script:ShowWork = $true; $env:PLUTO_DETAIL = "1" }
 $script:NoteTitle = "in the .cii, to check in CAESAR after the import"
 $script:Tags["checks"] = @("checks", "", "checks"); $script:Tags["review"] = @("review", "", "checks")
 $script:Tags["preview"] = @("preview", "", "out"); $script:Tags["open"] = @("open", "", "out")
@@ -239,9 +246,9 @@ if (-not $ModelId) { $ModelId = "pipe/" + $jobName }
 # ---- -Menu: the workbook's menu. Each choice is this runner again, in a process of its own (so nothing loads here) ----
 if ($Menu) {
     $menuSteps = @(
-        @("1", "Write the CAESAR II file (.cii)", @("-Cii", "-Preview")),
-        @("2", "Write the viewer files", @("-Preview")),
-        @("3", "Write them and open the 3D viewer", @("-View")))
+        @("1", "Write the CAESAR II file", @("-Cii", "-Preview"), ("{0}.cii for CAESAR II, and the viewer files with it" -f [IO.Path]::GetFileName($outBase))),
+        @("2", "Write the viewer files", @("-Preview"), ("{0}.bin and .features.json, for Pluto's viewer" -f [IO.Path]::GetFileName($outBase))),
+        @("3", "View the model in 3D", @("-View"), "opens the viewer with it; each save then shows there"))
     # what the menu was given goes to every step
     $more = @()
     if ($PSBoundParameters.ContainsKey("ModelId")) { $more += @("-ModelId", $ModelId) }
@@ -249,6 +256,7 @@ if ($Menu) {
     if ($NoOpen) { $more += "-NoOpen" }
     if ($ViewSeconds -gt 0) { $more += @("-ViewSeconds", [string]$ViewSeconds) }
     if ($ViewPort -gt 0) { $more += @("-ViewPort", [string]$ViewPort) }
+    if ($Detail) { $more += "-Detail" }
     Run-Menu $PSCommandPath $menuSteps $more $null
     if (-not $script:Tidy) { Write-Output ("RESULT {""kind"":""menu"",""xlsx"":" + (Q $inPath) + ",""steps"":[" + ($script:menuRan -join ",") + "]}") }
     exit 0
@@ -263,35 +271,43 @@ if ($Xlsx) { $outs += $xlsxFile }
 if ($Json) { $outs += $jsonFile }
 if ($Preview) { $outs += ($outBase + ".bin + .features.json (model id " + $ModelId + ")" + $(if ($View) { ", shown in Pluto's viewer" } else { "" })) }
 Set-ReportDirs $outBase $inPath
-if ($script:Tidy) {
-    $kinds = @{ xlsx = "a pipe workbook"; toml = "a .toml config"; cii = "a CAESAR .cii"; json = "a .pipe.json model"; new = "the template" }
-    $names = @($outs | ForEach-Object { ((Short $_) -replace ' \(model id .*$', '') -replace ' \(over itself.*\)$', ' (over itself)' })
-    $title = "Build-Pipe  {0}  ->  {1}" -f $(if ($inPath) { "{0} ({1})" -f [IO.Path]::GetFileName($inPath), $kinds[$kind] } else { "the template" }), $(if ($names.Count) { $names -join ", " } else { "a report only" })
-    $more = @(Folder-Lines $outBase $inPath)
-    if ($Set) { $more += ("set   " + $Set) }
-    if ($Compare) { $more += ("with  " + $Compare) }
-    Head $title $more
-}
-else {
-    Say "check" ("{0} ({1}) -> {2}" -f $(if ($inPath) { $inPath } else { "the template" }), $kind, $(if ($outs.Count) { $outs -join ", " } else { "no files (a report only)" }))
-    if ($Set) { Say "check" ("-Set {0}" -f $Set) }
-}
+# the run's name (its title), and its log: <base>.build.log beside what it writes. A run that writes no file keeps no
+# log, so its working lines are shown
+$what = @()
+if ($NewWorkbook) { $what += "New workbook" }
+if ($Refresh) { $what += "Refresh the workbook" }
+if ($Launchers) { $what += "Launcher" }
+if ($Xlsx) { $what += "Workbook" }
+if ($Cii) { $what += "CAESAR II file" }
+if ($Json) { $what += "Model file" }
+if ($View) { $what += "3D viewer" } elseif ($Preview) { $what += "Viewer files" }
+if ($Compare) { $what += "Compare" }
+if ($what.Count -eq 0) { $what += "Check" }
+$writes = [bool]($Cii -or $Json -or $Preview -or $Xlsx -or $NewWorkbook -or $Refresh)
+Start-Run ($what -join ", ") ([IO.Path]::GetDirectoryName($outBase)) $(if ($writes) { $outBase } else { "" }) -ShowWork:(-not $writes -and -not $Launchers)
+if ($kind -eq "xlsx") { $script:FixDo = @("Correct that in {0}, save it, then run this again." -f [IO.Path]::GetFileName($inPath)) }
+Say "check" ("{0} ({1}) -> {2}" -f $(if ($inPath) { $inPath } else { "the template" }), $kind, $(if ($outs.Count) { $outs -join ", " } else { "no files (a report only)" }))
+if ($Set) { Say "check" ("-Set {0}" -f $Set) }
 
 # ---- load: the C# batch ----
 $sw = [Diagnostics.Stopwatch]::StartNew()
+Write-Wait "compiling Pluto's code ..."
 if ($env:PLUTO_DLL) { Add-Type -Path $env:PLUTO_DLL; Say "load" ("{0} (PLUTO_DLL: a prebuilt assembly, for development)" -f $env:PLUTO_DLL) }
 else {
     . (Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) "lib") "Config.ps1")
     Say "load" ("scripts\lib + scripts\arms compiled ({0:0.0}s)" -f $sw.Elapsed.TotalSeconds)
 }
+Clear-Wait
 
 # ---- -NewWorkbook: the template, written once ----
 if ($NewWorkbook) {
     try {
+        Begin-Step "Workbook"
+        $xlsxName = [IO.Path]::GetFileName($xlsxFile); $bakLine = ""
         $go = Confirm-Workbook $xlsxFile $stampFile
         if ($go -eq "force") { Say "warn" ("-Force: replacing {0}, which {1}" -f $xlsxFile, $script:workbookWhy); $go = "backup" }
-        if ($go -eq "keep") { Say "keep" ("{0}: kept as it is; nothing written" -f $xlsxFile); Result ("{""kind"":""new"",""xlsx"":null,""kept"":" + (Q $xlsxFile) + "}") "nothing written"; exit 0 }
-        if ($go -eq "backup") { [IO.File]::Copy($xlsxFile, $xlsxFile + ".bak", $true); Say "write" ("{0}.bak: the workbook as it was" -f $xlsxFile) }
+        if ($go -eq "keep") { Say "keep" ("{0}: kept as it is; nothing written" -f $xlsxFile); Write-Step "Workbook" ("kept as it is: {0}" -f $xlsxName) "same"; Result ("{""kind"":""new"",""xlsx"":null,""kept"":" + (Q $xlsxFile) + "}") "nothing written"; exit 0 }
+        if ($go -eq "backup") { [IO.File]::Copy($xlsxFile, $xlsxFile + ".bak", $true); Say "write" ("{0}.bak: the workbook as it was" -f $xlsxFile); $bakLine = "the workbook as it was: {0}.bak" -f $xlsxName }
         $model = [PipeWorkbook]::Template()
         $seedText = $null
         if ($Seed) { $seedText = [CaesarPipeImport]::ApplySeed($model, (Full $Seed), $true); Say "seed" $seedText }
@@ -299,10 +315,13 @@ if ($NewWorkbook) {
         [PipeWorkbook]::Write($model, $xlsxFile, "the Pluto template" + $(if ($Seed) { " + seed " + [IO.Path]::GetFileName($Seed) } else { "" }), $run)
         Set-StampXlsx $xlsxFile $stampFile "pluto-pipe-build" ([DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"))
         Say "write" ("{0}: a {1}-element template to edit in Excel; then Build-Pipe.ps1 -In ""{0}"" -Preview" -f $xlsxFile, $model.Elements.Count)
+        Write-Step "Workbook" ("written  {0}: a {1}-element template" -f $xlsxName, $model.Elements.Count) "ok" @($seedText, $bakLine)
+        Add-Next ("Open {0} in Excel and make it your line: its Start sheet says how." -f $xlsxName)
         Write-Menu $run
         Result ("{""kind"":""new"",""xlsx"":" + (Q $xlsxFile) + ",""seed"":" + (Q $seedText) + "}") "the template workbook written"
         exit 0
     } catch {
+        Note-Problems $_
         $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
         Fail $e.Message
     }
@@ -316,6 +335,7 @@ if ($Launchers) {
         Result ("{""kind"":""launchers"",""xlsx"":" + (Q $inPath) + ",""launcher"":" + (Q $script:menuFile) + ",""menu"":" + (Q $run.MenuCmd) + "}") $(if ($script:menuFile) { "the menu's launcher written" } else { "no launcher written" })
         exit 0
     } catch {
+        Note-Problems $_
         $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
         Fail $e.Message
     }
@@ -324,6 +344,7 @@ if ($Launchers) {
 # ---- -Refresh: the workbook read (edits and all), then written over itself in this version's layout ----
 if ($Refresh) {
     try {
+        Begin-Step "Workbook"
         $wb = [PipeWorkbook]::Read($inPath)
         Lines "read" $wb.Summary()
         foreach ($w in $wb.Warnings) { Say "warn" $w }
@@ -337,10 +358,12 @@ if ($Refresh) {
         try { [IO.File]::Replace($tmp, $xlsxFile, $bak) }
         catch { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue; throw ("cannot replace {0} ({1}). Close it in Excel and run again." -f $xlsxFile, $_.Exception.Message) }
         Say "write" ("{0}: refreshed to this version's layout ({1} elements); the previous file is {2}" -f $xlsxFile, $wb.Model.Elements.Count, $bak)
+        Write-Step "Workbook" ("refreshed  {0} to this version's layout ({1} elements)" -f [IO.Path]::GetFileName($xlsxFile), $wb.Model.Elements.Count) "ok" (@($notes) + @("the previous file is kept: {0}" -f [IO.Path]::GetFileName($bak)))
         Write-Menu $run
         Result ("{""kind"":""refresh"",""xlsx"":" + (Q $xlsxFile) + ",""backup"":" + (Q $bak) + ",""elements"":" + $wb.Model.Elements.Count + "}") "the workbook refreshed"
         exit 0
     } catch {
+        Note-Problems $_
         $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
         Fail $e.Message
     }
@@ -381,6 +404,7 @@ function Check-Target($model, $base) {
     if ($base) { $b = [CaesarCompare]::Compare($base, "the base", $target, "it", 0.01); if ($b.Differences -eq 0) { return } }
     if ($Force) { Say "warn" ("-Force: replacing {0}, changed outside this runner ({1} difference(s) from this model)" -f $ciiFile, $c.Differences); return }
     Lines "target" $c.Summary(5)
+    foreach ($l in @(($c.Summary(5) -split "`r?`n") | Select-Object -Skip 1)) { if ($l -notmatch ':\s*$') { Hold-Item $l } }
     throw ("{0} was changed since this runner wrote it (by CAESAR or by hand) and differs from this model in {1} way(s), listed above. Make the workbook again from it (-In {2} -Xlsx), write elsewhere (-Out), or -Force to replace it." -f $ciiFile, $c.Differences, [IO.Path]::GetFileName($ciiFile))
 }
 
@@ -400,8 +424,11 @@ function Update-View {
     $script:viewBuilt = $false
     try { Build-Once; $script:viewBuilt = $true }
     catch {
-        Say "error" (Innermost $_)
-        Say "view" "The viewer keeps the model of the last save that built. Correct the workbook and save it again."
+        $msg = Innermost $_
+        if (-not (Stop-Build $_ $msg "The viewer keeps the model of the last save that built. Correct the workbook and save it again.")) {
+            Say "error" $msg
+            Say "view" "The viewer keeps the model of the last save that built. Correct the workbook and save it again."
+        }
     }
     finally {
         $script:viewUpdate = $false
@@ -415,7 +442,11 @@ function Build-Once {
     # (the input as it is when it is read: -View holds the workbook against this, and a save since is built again)
     if (-not $script:viewUpdate) { $script:builtFrom = Input-State }
     Reset-Report
+    if ($script:TellFirst) { Add-Tell $script:TellFirst; $script:TellFirst = $null }
     $all = [Diagnostics.Stopwatch]::StartNew()
+    # the input's step: what was read, its warnings under it
+    $inStep = @{ xlsx = "Workbook"; toml = "Config"; cii = "CAESAR job"; json = "Model file" }[$kind]
+    Begin-Step $inStep
     # the workbook question first, before any file is written
     $xlsxGo = $(if ($Xlsx) { Confirm-Workbook $xlsxFile $stampFile } else { $null })
     if ($xlsxGo -eq "force") { Say "warn" ("-Force: replacing {0}, which {1}" -f $xlsxFile, $script:workbookWhy); $xlsxGo = "backup" }
@@ -430,6 +461,8 @@ function Build-Once {
         $r.build = $b.ToJson()
         $csv = $b.NodesCsv()
         if ($Seed) { $r.seed = [CaesarPipeImport]::ApplySeed($model, (Full $Seed), $true); Say "seed" $r.seed }
+        Write-StepFrom $inStep "built" $b.Summary() "ok"
+        if ($r.seed) { Write-Sub $r.seed }
     } elseif ($kind -eq "cii") {
         $imp = [CaesarPipeImport]::FromCii($inPath)
         $model = $imp.Model
@@ -437,6 +470,7 @@ function Build-Once {
         Lines "import" $imp.Summary()
         foreach ($w in $imp.Warnings) { Say "warn" ("reader: " + $w); $script:buildWarnings.Add("reader: " + $w) }
         $r.build = $imp.ToJson()
+        Write-StepFrom $inStep "read" $imp.Summary() "ok"
     } elseif ($kind -eq "xlsx") {
         $wb = [PipeWorkbook]::Read($inPath)
         $model = $wb.Model
@@ -444,19 +478,24 @@ function Build-Once {
         Lines "read" $wb.Summary()
         foreach ($w in $wb.Warnings) { Say "warn" $w; $script:buildWarnings.Add($w) }
         $r.build = $wb.ToJson()
+        Write-StepFrom $inStep "read" $wb.Summary() "ok"
     } else {
         $model = [PipeModelJson]::Read([IO.File]::ReadAllText($inPath))
         Say "read" ("{0}: {1} elements, {2} restraints" -f $inPath, $model.Elements.Count, $model.Restraints.Count)
+        Write-Step $inStep ("read  {0}: {1} elements, {2} restraints" -f [IO.Path]::GetFileName($inPath), $model.Elements.Count, $model.Restraints.Count) "ok"
     }
     $modelHash = [PipeWorkbook]::Hash($model)
     $inSha = FileSha $inPath
     $now = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
     if ($Cii) {
+        Begin-Step "CAESAR II file"
         Check-Target $model $base
         $bytes = [CaesarNeutralWriter]::ToBytes($model)
         [IO.File]::WriteAllBytes($ciiFile, $bytes)
         Say "write" ("{0} ({1:0.0}s): import it in CAESAR II (File > Import > CAESAR II Neutral File)" -f $ciiFile, $script:sw.Elapsed.TotalSeconds)
         if ($csv) { [IO.File]::WriteAllText($csvFile, $csv, (New-Object Text.UTF8Encoding($false))); Say "write" ("{0}: node numbers by run and position" -f $csvFile) }
+        Write-Step "CAESAR II file" ("written  {0}" -f [IO.Path]::GetFileName($ciiFile)) "ok" @($(if ($csv) { "node numbers by run and position: {0}" -f [IO.Path]::GetFileName($csvFile) } else { "" }))
+        Add-Next ("In CAESAR II: File > Import > CAESAR II Neutral File, then {0}." -f [IO.Path]::GetFileName($ciiFile))
         $r.notices = @([CaesarNeutralWriter]::Notices($model))
         foreach ($n in $r.notices) { Say "notice" $n }
         # the checks the preview's Checks panel lists, so the direct path catches what CAESAR's error checker would stop on
@@ -464,9 +503,17 @@ function Build-Once {
         $gW = $null
         try { $gW = [CaesarGeometry]::Build($cmW) } catch { }
         $checks = [PipeReview]::Check($model, $gW, $cmW)
-        foreach ($c in $checks) { if ($c.Level -eq "error" -or $c.Level -eq "warning") { Say "checks" ($c.Level + ": " + $c.Text) $(if ($c.Level -eq "error") { "31" } else { "33" }) } }
+        $nErr = 0; $nWarn = 0
+        foreach ($c in $checks) {
+            if ($c.Level -eq "error" -or $c.Level -eq "warning") {
+                Say "checks" ($c.Level + ": " + $c.Text) $(if ($c.Level -eq "error") { "31" } else { "33" })
+                if ($c.Level -eq "error") { $nErr++; Hold-Sub ("error: " + $c.Text) "!" "Red" } else { $nWarn++; Hold-Sub $c.Text "!" "Yellow" }
+            }
+        }
         $r.checks = [PipeReview]::Summary($checks)
         Say "checks" $r.checks
+        # (what CAESAR's error checker would stop on, and its warnings: the .cii is written either way)
+        Write-Step "Checks" $r.checks $(if ($nErr -gt 0) { "stop" } elseif ($nWarn -gt 0) { "wait" } else { "ok" })
         $st = Read-Stamp
         if ($st -and $st.preview -and $st.preview.model) {
             $when = $st.preview.written
@@ -474,31 +521,38 @@ function Build-Once {
             if ($st.preview.model -eq $modelHash) { $r.review = "the model is the one previewed at " + $when }
             else { $r.review = "the model CHANGED since the preview of " + $when + ": preview it again before CAESAR imports it" }
         } else { $r.review = "no preview of this model was made (-Preview shows it in the viewer first)" }
-        if (-not $Preview) { Say "review" $r.review $(if ($r.review -like "*CHANGED*") { "33" } else { "" }) }
+        if (-not $Preview) { Say "review" $r.review $(if ($r.review -like "*CHANGED*") { "33" } else { "" }); Add-Tell ($r.review.Substring(0, 1).ToUpperInvariant() + $r.review.Substring(1) + ".") }
         Write-Stamp ("{""sha256"":" + (Q (Sha $bytes)) + ",""model"":" + (Q $modelHash) + ",""input"":" + (Q $inPath) + ",""inputSha256"":" + (Q $inSha) + ",""written"":" + (Q $now) + "}") $null
     }
-    if ($Xlsx -and $xlsxGo -eq "keep") { Say "keep" ("{0}: kept as it is; nothing written over it" -f $xlsxFile) }
+    if ($Xlsx -and $xlsxGo -eq "keep") { Say "keep" ("{0}: kept as it is; nothing written over it" -f $xlsxFile); Write-Step "Workbook" ("kept as it is: nothing written over {0}" -f [IO.Path]::GetFileName($xlsxFile)) "same" }
     elseif ($Xlsx) {
-        if ($xlsxGo -eq "backup") { [IO.File]::Copy($xlsxFile, $xlsxFile + ".bak", $true); Say "write" ("{0}.bak: the workbook as it was" -f $xlsxFile) }
+        Begin-Step "Workbook"
+        $bakLine = ""
+        if ($xlsxGo -eq "backup") { [IO.File]::Copy($xlsxFile, $xlsxFile + ".bak", $true); Say "write" ("{0}.bak: the workbook as it was" -f $xlsxFile); $bakLine = "the workbook as it was: {0}.bak" -f [IO.Path]::GetFileName($xlsxFile) }
         $run = [PipeWorkbookRun]::For($xlsxFile, $repoRoot, $inPath)
         [PipeWorkbook]::Write($model, $xlsxFile, [IO.Path]::GetFileName($inPath), $run)
         Set-StampXlsx $xlsxFile $stampFile "pluto-pipe-build" $now
         Say "write" ("{0}: the model as a workbook to edit (open it on its Start sheet)" -f $xlsxFile)
+        Write-Step "Workbook" ("written  {0}" -f [IO.Path]::GetFileName($xlsxFile)) "ok" @($bakLine)
+        Add-Next ("Open {0} in Excel, on its Start sheet, and edit the model there." -f [IO.Path]::GetFileName($xlsxFile))
         Write-Menu $run
     }
     if ($Json) {
         [IO.File]::WriteAllText($jsonFile, [PipeModelJson]::Write($model), (New-Object Text.UTF8Encoding($false)))
         Say "write" ("{0}: the whole model" -f $jsonFile)
+        Write-Step "Model file" ("written  {0}" -f [IO.Path]::GetFileName($jsonFile)) "ok"
     }
     if ($Compare) {
         $cmpPath = Full $Compare
         $other = Model-Of $cmpPath
         $c = [CaesarCompare]::Compare($model, [IO.Path]::GetFileName($inPath), $other, [IO.Path]::GetFileName($cmpPath), 0.01)
         Lines "compare" $c.Summary(25)
+        Write-StepFrom "Compare" "" $c.Summary(25) $(if ($c.Differences -gt 0) { "wait" } else { "ok" }) 12
         $r.compare = $c.ToJson()
     }
     if ($Preview) {
         # the model as CAESAR would read it, exported to temporary names (the sidecar's own groups merged in), then moved
+        Begin-Step "Viewer files"
         $script:sw.Reset(); $script:sw.Start()
         $tmp = $outBase + ".~new"
         $sidecar = $outBase + ".features.json"
@@ -513,9 +567,9 @@ function Build-Once {
         $p = [CaesarToPluto]::Export($cm, ($outBase + ".cii"), $null, $tmp, $ModelId, (New-Object CaesarOptions), $pv)
         Move-Item -LiteralPath ($tmp + ".bin") -Destination ($outBase + ".bin") -Force
         Move-Item -LiteralPath ($tmp + ".features.json") -Destination $sidecar -Force
-        if ($script:Tidy) {
-            # the exporter's headline only: its line-by-line account is in the plain form, and in the viewer's own panels
-            $headline = (@(($p.Summary() -split "`r?`n") | Where-Object { $_.Trim() })[0]) -replace '^\s*CaesarToPluto:\s*', ''
+        # the exporter's headline, for a person; its line-by-line account for the log and for a program
+        $headline = (@(($p.Summary() -split "`r?`n") | Where-Object { $_.Trim() })[0]) -replace '^\s*CaesarToPluto:\s*', ''
+        if ($script:Tidy -and -not $script:Laid) {
             Say "write" ("{0}.bin + .features.json: the viewer preview ({1:0.0}s): {2}" -f $outBase, $script:sw.Elapsed.TotalSeconds, $headline)
         }
         else {
@@ -523,10 +577,15 @@ function Build-Once {
             Say "preview" ("done ({0:0.0}s)" -f $script:sw.Elapsed.TotalSeconds)
         }
         foreach ($w in $p.Warnings) { Say "warn" $w }
-        if (-not $View) { Say "open" ("{0}.bin TOGETHER with {0}.features.json in the viewer (drop both, or index.html?bin=<url>&features=<url>); Auto-reload follows every rebuild" -f $outBase) }
+        Write-Step "Viewer files" ("written  {0} + {1}" -f [IO.Path]::GetFileName($binFile), [IO.Path]::GetFileName($scFile)) "ok" @($headline)
+        if (-not $View) {
+            Say "open" ("{0}.bin TOGETHER with {0}.features.json in the viewer (drop both, or index.html?bin=<url>&features=<url>); Auto-reload follows every rebuild" -f $outBase)
+            if ($env:PLUTO_MENU -eq "1") { Add-Next "To see the model: the menu's choice 3 opens Pluto's viewer with it." }
+            elseif (-not $Watch) { Add-Next "To see the model: run this again with -View, which opens Pluto's viewer with it." }
+        }
         $r.preview = $p.ToJson().Replace((ConvertTo-Json -InputObject $tmp -Compress).Trim('"'), (ConvertTo-Json -InputObject $outBase -Compress).Trim('"'))
         Write-Stamp $null ("{""model"":" + (Q $modelHash) + ",""input"":" + (Q $inPath) + ",""inputSha256"":" + (Q $inSha) + ",""written"":" + (Q $now) + "}")
-        if ($Cii) { Say "review" "the .cii and this preview show the same model" ; $r.review = "the .cii and the preview are the same model" }
+        if ($Cii) { Say "review" "the .cii and this preview show the same model" ; $r.review = "the .cii and the preview are the same model"; Add-Tell "The .cii and the viewer files show the same model." }
     }
     # the viewer last: every file is written by now, and it stays until Enter (its time is not the build's)
     $took = $all.Elapsed.TotalSeconds
@@ -560,12 +619,15 @@ function Build-Once {
 function Innermost($err) { $e = $err.Exception; while ($e.InnerException) { $e = $e.InnerException }; return $e.Message }
 
 if (-not $Watch) {
-    try { Build-Once } catch { Fail (Innermost $_) }
+    try { Build-Once } catch { Note-Problems $_; Fail (Innermost $_) }
     exit 0
 }
 
 # ---- -Watch: rebuild on every save; a save that does not build leaves the last good outputs ----
 Say "watch" ("watching {0}: every save rebuilds {1} (Ctrl+C stops)" -f $inPath, ($outs -join ", "))
+# (laid out: the first build in full, said to be watched; each save after it a short block of its own)
+$script:TellFirst = "Watching {0}: each save builds again. Ctrl+C stops." -f [IO.Path]::GetFileName($inPath)
+$builds = 0
 $last = $null
 while ($true) {
     $fi = New-Object IO.FileInfo($inPath)
@@ -577,11 +639,15 @@ while ($true) {
         if ($sig2 -eq $sig) {
             $last = $sig
             Say "watch" ("{0} -- {1} saved, rebuilding" -f [DateTime]::Now.ToString("HH:mm:ss"), [IO.Path]::GetFileName($inPath))
+            if ($builds -gt 0) { Start-Rebuild ("{0}  {1} saved" -f [DateTime]::Now.ToString("HH:mm:ss"), [IO.Path]::GetFileName($inPath)) }
+            $builds++
             try { Build-Once }
             catch {
                 $msg = Innermost $_
-                Say "error" $msg
-                Say "watch" "the last good outputs stay; fix the input and save again"
+                if (-not (Stop-Build $_ $msg "The last good outputs stay. Correct the input and save it again.")) {
+                    Say "error" $msg
+                    Say "watch" "the last good outputs stay; fix the input and save again"
+                }
                 if (-not $script:Tidy) { Write-Output ("RESULT {""error"":" + (Q $msg) + "}") }
             }
         }

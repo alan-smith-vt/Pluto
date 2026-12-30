@@ -86,13 +86,15 @@
 #                   by default) and -ViewPort <n> takes that port, not a free one.
 #                     ... -File scripts\frame\Build-Frame.ps1 -In "<project dir>\rack.xlsx" -View
 #   -Menu           -In <x>.xlsx: the workbook's menu, what its launcher "<x>.cmd" runs. It asks for a number until Q:
-#                     1  Write the STAAD model (.std)         -Std
+#                     1  Write the STAAD model                -Std
 #                     2  Write it and run STAAD               -Std -RunStaad
-#                     3  Write the SAP2000 file (.s2k)        -S2k -Preview
+#                     3  Write the SAP2000 file               -S2k -Preview
 #                     4  Write it and open SAP2000            -S2k -Preview -Open
 #                     5  Write the viewer files               -Preview
-#                     6  Write them and open the 3D viewer    -View
+#                     6  View the model in 3D                 -View
 #                     Q  Quit
+#                   (laid out as CalcFlow's menu: each choice with what it does; a step closes with its own block,
+#                   and the menu waits for Enter before it comes back)
 #                   Each choice is this runner again in a process of its own, with that step's switches and the menu's
 #                   -In and -Out (and -SapLibrary, -ModelId, -Staad..., -Force, -NoOpen, -ViewSeconds, -ViewPort when
 #                   given): its report shows in the window, its questions (-Std's "Write over <name>.std?") are asked
@@ -159,12 +161,15 @@
 #   -ProbeCheck <export> compares SAP's export with the probe it came from (-ProbeFile, default probe-v22.s2k beside
 #                        the export) field by field and writes <export>.check.md: what SAP kept, changed, dropped or
 #                        added, and the tables it wrote that the probe did not.
-# The console report (scripts\lib\Console.ps1) has two forms of the same messages:
-#   tidy    for a person at a console: a short head, file names for paths (their folder said once), each message wrapped
-#           under its tag, the notices gathered in a block per phase (one said twice shows once), colour by severity
-#           where the console takes it (NO_COLOR turns it off), and a one-line summary at the end
-#   plain   for a program reading the output (redirected or piped): one line per message, "[step   ] text", and a last
-#           line "RESULT {json}" ({"error": "..."} with exit code 1)
+# The console report (scripts\lib\Console.ps1) has two forms:
+#   tidy    for a person at a console, laid out as CalcFlow's is (2026-12-30): a title; one numbered line a step (the
+#           input read, the model, each file written, STAAD's run, SAP2000, the viewer) with its warnings under it; and
+#           a closing block, DONE, WAITING FOR YOU or STOPPED, with what is wrong item by item (a workbook's cells,
+#           what STAAD cannot take), the notes, and what to do next. The working lines (those of the plain form) go to
+#           <base>.build.log beside the outputs, and to the screen as well with -Detail. A save built again (-Watch,
+#           -View) is a short block of its own. The probes are not laid out.
+#   plain   for a program reading the output (redirected or piped; CalcFlow reads this one): one line per message,
+#           "[step   ] text", and a last line "RESULT {json}" ({"error": "..."} with exit code 1). Not changed.
 # PLUTO_CONSOLE=plain or =tidy forces one.
 #   powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\frame\Build-Frame.ps1 -In "<project dir>\rack.s2k" -Xlsx
 #   powershell.exe ... -File scripts\frame\Build-Frame.ps1 -In "<project dir>\rack.xlsx" -Preview -Watch
@@ -196,6 +201,7 @@ param(
     [switch]$NoOpen,
     [int]$ViewSeconds = 0,
     [int]$ViewPort = 0,
+    [switch]$Detail,
     [string]$Units,
     [string]$SapVersion,
     [string]$SapLibrary,
@@ -219,6 +225,7 @@ $ErrorActionPreference = "Stop"
 # what the workbook runners share (scripts\lib\WorkbookRun.ps1): Write-Menu, Run-Menu, Show-Viewer
 . (Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) "lib") "WorkbookRun.ps1")
 $script:MenuWhat = "STAAD, SAP2000, the 3D viewer"
+if ($Detail) { $script:ShowWork = $true; $env:PLUTO_DETAIL = "1" }
 $script:NotePhases = @(@("std read", "reading the .std"), @("std", "writing the .std"), @("design", "the STAAD design"), @("check model", "seeding the check model"))
 function Full([string]$p) { return (Resolve-Path -LiteralPath $p).ProviderPath }
 # every input is opened shared: Excel keeps an open workbook locked for writing, and a plain OpenRead / ReadAllBytes
@@ -392,25 +399,40 @@ if ($S2k -or $Std -or $Json -or $Preview -or $Xlsx -or $NewWorkbook -or $Menu) {
 }
 $outs = @(); if ($S2k) { $outs += $s2kFile }; if ($Std) { $outs += $stdFile }; if ($Xlsx) { $outs += ($outBase + ".xlsx") }; if ($Json) { $outs += $jsonFile }; if ($Preview) { $outs += $binFile; $outs += $scFile }
 if ($inPath) { Set-ReportDirs $outBase $inPath }
+# the run's name (its title), and its log: <base>.build.log beside what it writes. A run that writes no file keeps no
+# log, so its working lines are shown. The probes are not laid out: their lines show as they always did.
+if (($inPath -or $NewWorkbook) -and -not $Menu) {
+    $what = @()
+    if ($NewWorkbook) { $what += "New workbook" }
+    if ($Refresh) { $what += "Refresh the workbook" }
+    if ($Launchers) { $what += "Launcher" }
+    if ($Xlsx) { $what += "Workbook" }
+    if ($S2k) { $what += "SAP2000 file" }
+    if ($Open) { $what += "open in SAP2000" }
+    if ($Std) { $what += "STAAD model" }
+    if ($RunStaad) { $what += "STAAD analysis" }
+    if ($Json) { $what += "Model file" }
+    if ($View) { $what += "3D viewer" } elseif ($Preview) { $what += "Viewer files" }
+    if ($what.Count -eq 0) { $what += "Check" }
+    $writes = [bool]($S2k -or $Std -or $Json -or $Preview -or $Xlsx -or $NewWorkbook -or $Refresh)
+    $logBase = $(if (-not $writes) { "" } elseif ($Refresh) { $inPath.Substring(0, $inPath.Length - 5) } else { $outBase })
+    $runDir = $(if ($Refresh -or $Launchers -or -not $outBase) { [IO.Path]::GetDirectoryName($inPath) } else { [IO.Path]::GetDirectoryName($outBase) })
+    Start-Run ($what -join ", ") $runDir $logBase -ShowWork:(-not $writes -and -not $Launchers)
+    if ($kind -eq "xlsx") { $script:FixDo = @("Correct that in {0}, save it, then run this again." -f [IO.Path]::GetFileName($inPath)) }
+}
 if ($inPath -and -not $Refresh -and -not $Menu) {
-    if ($script:Tidy) {
-        $kinds = @{ s2k = "a SAP2000 .s2k"; xlsx = "a frame workbook"; json = "a .frame.json model"; std = "a STAAD .std"; pipe = "a CAESAR model" }
-        $names = @($outs | ForEach-Object { [IO.Path]::GetFileName($_) })
-        $title = "Build-Frame  {0} ({1})  ->  {2}" -f [IO.Path]::GetFileName($inPath), $kinds[$kind], $(if ($names.Count) { $names -join ", " } else { "a report only" })
-        Head $title (Folder-Lines $outBase $inPath)
-    }
-    else { Say "check" ("{0} ({1}) -> {2}" -f $inPath, $kind, $(if ($outs.Count) { $outs -join ", " } else { "no files (a report only)" })) }
+    Say "check" ("{0} ({1}) -> {2}" -f $inPath, $kind, $(if ($outs.Count) { $outs -join ", " } else { "no files (a report only)" }))
 }
 
 # ---- -Menu: the workbook's menu. Each choice is this runner again, in a process of its own (so nothing loads here) ----
 if ($Menu) {
     $menuSteps = @(
-        @("1", "Write the STAAD model (.std)", @("-Std")),
-        @("2", "Write it and run STAAD", @("-Std", "-RunStaad")),
-        @("3", "Write the SAP2000 file (.s2k)", @("-S2k", "-Preview")),
-        @("4", "Write it and open SAP2000", @("-S2k", "-Preview", "-Open")),
-        @("5", "Write the viewer files", @("-Preview")),
-        @("6", "Write them and open the 3D viewer", @("-View")))
+        @("1", "Write the STAAD model", @("-Std"), ("{0}.std for STAAD.Pro (asks before it writes over one)" -f [IO.Path]::GetFileName($outBase))),
+        @("2", "Write it and run STAAD", @("-Std", "-RunStaad"), "then STAAD's analysis on it, waited for"),
+        @("3", "Write the SAP2000 file", @("-S2k", "-Preview"), ("{0}.s2k for SAP2000 to import, and the viewer files" -f [IO.Path]::GetFileName($outBase))),
+        @("4", "Write it and open SAP2000", @("-S2k", "-Preview", "-Open"), "then a SAP2000 of its own imports it"),
+        @("5", "Write the viewer files", @("-Preview"), ("{0}.bin and .features.json, for Pluto's viewer" -f [IO.Path]::GetFileName($outBase))),
+        @("6", "View the model in 3D", @("-View"), "opens the viewer with it; each save then shows there"))
     # what the menu was given goes to every step
     $more = @()
     if ($SapLibrary) { $more += @("-SapLibrary", $SapLibrary) }
@@ -422,6 +444,7 @@ if ($Menu) {
     if ($NoOpen) { $more += "-NoOpen" }
     if ($ViewSeconds -gt 0) { $more += @("-ViewSeconds", [string]$ViewSeconds) }
     if ($ViewPort -gt 0) { $more += @("-ViewPort", [string]$ViewPort) }
+    if ($Detail) { $more += "-Detail" }
     Run-Menu $PSCommandPath $menuSteps $more @{ 3 = ("Not written: {0} needs your yes, and there is no window to ask in." -f [IO.Path]::GetFileName($stdFile)) }
     if (-not $script:Tidy) { Write-Output ("RESULT {""kind"":""menu"",""xlsx"":" + (Q $inPath) + ",""steps"":[" + ($script:menuRan -join ",") + "]}") }
     exit 0
@@ -429,11 +452,13 @@ if ($Menu) {
 
 # ---- load: the C# batch ----
 $sw = [Diagnostics.Stopwatch]::StartNew()
+Write-Wait "compiling Pluto's code ..."
 if ($env:PLUTO_DLL) { Add-Type -Path $env:PLUTO_DLL; Say "load" ("{0} (PLUTO_DLL: a prebuilt assembly, for development)" -f $env:PLUTO_DLL) }
 else {
     . (Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) "lib") "Config.ps1")
     Say "load" ("scripts\lib + scripts\arms compiled ({0:0.0}s)" -f $sw.Elapsed.TotalSeconds)
 }
+Clear-Wait
 
 # ---- -Probe, -ProbeCheck ----
 try {
@@ -463,24 +488,28 @@ try {
         Result ("{""kind"":""probecheck"",""report"":" + (Q $report) + "}") "the report written"
         exit 0
     }
-} catch { Fail (Innermost $_) }
+} catch { Note-Problems $_; Fail (Innermost $_) }
 
 # ---- -NewWorkbook: an empty model's workbook, written once ----
 if ($NewWorkbook) {
     try {
+        Begin-Step "Workbook"
+        $xlsxName = [IO.Path]::GetFileName($xlsxFile); $bakLine = ""
         $go = Confirm-Workbook $xlsxFile $stampFile
         if ($go -eq "force") { Say "warn" ("-Force: replacing {0}, which {1}" -f $xlsxFile, $script:workbookWhy); $go = "backup" }
-        if ($go -eq "keep") { Say "keep" ("{0}: kept as it is; nothing written" -f $xlsxFile); Result ("{""kind"":""new"",""xlsx"":null,""kept"":" + (Q $xlsxFile) + "}") "nothing written"; exit 0 }
-        if ($go -eq "backup") { [IO.File]::Copy($xlsxFile, $xlsxFile + ".bak", $true); Say "write" ("{0}.bak: the workbook as it was" -f $xlsxFile) }
+        if ($go -eq "keep") { Say "keep" ("{0}: kept as it is; nothing written" -f $xlsxFile); Write-Step "Workbook" ("kept as it is: {0}" -f $xlsxName) "same"; Result ("{""kind"":""new"",""xlsx"":null,""kept"":" + (Q $xlsxFile) + "}") "nothing written"; exit 0 }
+        if ($go -eq "backup") { [IO.File]::Copy($xlsxFile, $xlsxFile + ".bak", $true); Say "write" ("{0}.bak: the workbook as it was" -f $xlsxFile); $bakLine = "the workbook as it was: {0}.bak" -f $xlsxName }
         $model = [FrameWorkbook]::Template($Units, $SapVersion)
         $run = [FrameWorkbookRun]::For($xlsxFile, $repoRoot, $null, $MenuLauncher)
         [FrameWorkbook]::Write($model, $xlsxFile, "a new model", $run)
         Set-StampXlsx $xlsxFile $stampFile "pluto-frame-build" ([DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"))
         Say "write" ("{0}: an empty frame model ({1}) to edit in Excel; then Build-Frame.ps1 -In ""{0}"" -View" -f $xlsxFile, $model.Units)
+        Write-Step "Workbook" ("written  {0}: an empty frame model ({1})" -f $xlsxName, $model.Units) "ok" @($bakLine)
+        Add-Next ("Open {0} in Excel and type the model in: its Start sheet says how." -f $xlsxName)
         Write-Menu $run
         Result ("{""kind"":""new"",""xlsx"":" + (Q $xlsxFile) + ",""units"":" + (Q $model.Units) + ",""launcher"":" + (Q $script:menuFile) + ",""menu"":" + (Q $run.MenuCmd) + "}") "an empty workbook written"
         exit 0
-    } catch { Fail (Innermost $_) }
+    } catch { Note-Problems $_; Fail (Innermost $_) }
 }
 
 # ---- -Launchers: the workbook's launcher (its menu) again, the workbook itself left as it is ----
@@ -492,7 +521,7 @@ if ($Launchers) {
         if (-not $run.OwnMenu) { Say "menu" ("the workbook is untouched: its Start sheet's link is as it was written. -Refresh -MenuLauncher ""{0}"" points it at {0}" -f $run.MenuCmd) }
         Result ("{""kind"":""launchers"",""xlsx"":" + (Q $inPath) + ",""launcher"":" + (Q $script:menuFile) + ",""menu"":" + (Q $run.MenuCmd) + "}") $(if ($script:menuFile) { "the menu's launcher written" } else { "no launcher written" })
         exit 0
-    } catch { Fail (Innermost $_) }
+    } catch { Note-Problems $_; Fail (Innermost $_) }
 }
 
 # ---- -Refresh: the workbook read (edits and all), then written over itself in this version's layout ----
@@ -500,6 +529,7 @@ if ($Refresh) {
     try {
         # the layout comes from the hidden base and the typed cells, so a workbook whose sheets do not build (yet)
         # refreshes too: its problems are said, and its new checks then show where they are
+        Begin-Step "Workbook"
         try {
             $wb = [FrameWorkbook]::Read($inPath)
             Say "read" $wb.Summary()
@@ -518,10 +548,11 @@ if ($Refresh) {
         try { [IO.File]::Replace($tmp, $inPath, $bak) }
         catch { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue; throw ("cannot replace {0} ({1}). Close it in Excel and run again." -f $inPath, $_.Exception.Message) }
         Say "write" ("{0}: refreshed to this version's layout; the previous file is {1}" -f $inPath, $bak)
+        Write-Step "Workbook" ("refreshed  {0} to this version's layout" -f [IO.Path]::GetFileName($inPath)) "ok" (@($notes) + @("the previous file is kept: {0}" -f [IO.Path]::GetFileName($bak)))
         Write-Menu $run
         Result ("{""kind"":""refresh"",""xlsx"":" + (Q $inPath) + ",""backup"":" + (Q $bak) + ",""launcher"":" + (Q $script:menuFile) + ",""menu"":" + (Q $run.MenuCmd) + "}") "the workbook refreshed"
         exit 0
-    } catch { Fail (Innermost $_) }
+    } catch { Note-Problems $_; Fail (Innermost $_) }
 }
 
 function Read-Stamp {
@@ -551,7 +582,11 @@ function Check-Target([byte[]]$bytes, $model) {
     if ($Force) { Say "warn" ("-Force: replacing {0}, changed outside this runner" -f $s2kFile); return }
     $a = [Text.Encoding]::GetEncoding(28591).GetString($old) -split "`r?`n"; $b = [Text.Encoding]::GetEncoding(28591).GetString($bytes) -split "`r?`n"
     $only = @(Compare-Object -ReferenceObject $a -DifferenceObject $b | Where-Object { $_.InputObject.Trim().Length -gt 0 } | Select-Object -First 6)
-    foreach ($d in $only) { Say "target" ("{0} {1}" -f $(if ($d.SideIndicator -eq "<=") { "only in the file:" } else { "only in this model:" }), $d.InputObject.Trim()) }
+    foreach ($d in $only) {
+        $line = "{0} {1}" -f $(if ($d.SideIndicator -eq "<=") { "only in the file:" } else { "only in this model:" }), $d.InputObject.Trim()
+        Say "target" $line
+        Hold-Item $line
+    }
     throw ("{0} was changed since this runner wrote it (by SAP or by hand); the first differences are listed above. Make the workbook again from it (-In {1} -Xlsx), write elsewhere (-Out), or -Force to replace it." -f $s2kFile, [IO.Path]::GetFileName($s2kFile))
 }
 
@@ -612,8 +647,11 @@ function Update-View {
     $script:viewBuilt = $false
     try { Build-Once; $script:viewBuilt = $true }
     catch {
-        Say "error" (BuildError $_)
-        Say "view" "The viewer keeps the model of the last save that built. Correct the workbook and save it again."
+        $msg = BuildError $_
+        if (-not (Stop-Build $_ $msg "The viewer keeps the model of the last save that built. Correct the workbook and save it again.")) {
+            Say "error" $msg
+            Say "view" "The viewer keeps the model of the last save that built. Correct the workbook and save it again."
+        }
     }
     finally {
         $script:viewUpdate = $false
@@ -636,13 +674,18 @@ function Build-Once {
     $identical = $null
     $warnings = @()
     $menuJson = ""
+    if ($script:TellFirst) { Add-Tell $script:TellFirst; $script:TellFirst = $null }
+    # the input's step: what was read, its warnings under it
+    $inName = [IO.Path]::GetFileName($inPath)
+    $inStep = @{ s2k = "SAP2000 file"; pipe = "CAESAR model"; std = "STAAD model"; xlsx = "Workbook"; json = "Model file" }[$kind]
+    Begin-Step $inStep
     if ($kind -eq "s2k") {
         $bytes = ReadShared $inPath
         $doc = [S2kDoc]::Parse($bytes)
         $model = [FrameS2k]::Read($doc)
         $identical = [S2kDoc]::SameBytes($bytes, [FrameS2k]::ToBytes($model))
-        if ($identical) { Say "read" ("{0}: read losslessly (written back byte for byte)" -f $inPath) }
-        else { Say "warn" ("{0}: written back, it is NOT the same bytes; outputs keep the model, check them before use" -f $inPath) }
+        if ($identical) { Say "read" ("{0}: read losslessly (written back byte for byte)" -f $inPath); Write-Step $inStep ("read  {0}, exactly: written back, it is the same bytes" -f $inName) "ok" }
+        else { Say "warn" ("{0}: written back, it is NOT the same bytes; outputs keep the model, check them before use" -f $inPath); Write-Step $inStep ("read  {0}, not exactly" -f $inName) "wait" }
     } elseif ($kind -eq "pipe") {
         $script:step = "seeding the check model from " + [IO.Path]::GetFileName($inPath)
         $rw = New-Object 'System.Collections.Generic.List[string]'
@@ -661,6 +704,8 @@ function Build-Once {
         foreach ($w in $sw2) { Say "warn" ("check model: " + $w); $warnings += ("check model: " + $w) }
         foreach ($n in $sn2) { Say "notice" ("check model: " + $n) }
         Say "seed" ("the structural check model of the pipe (seeded once: edit it in its frame workbook, -Xlsx)")
+        Write-Step $inStep ("read  {0}: {1} elements, {2} restraints, {3} hangers" -f $inName, $pipe.Elements.Count, $pipe.Restraints.Count, $pipe.Hangers.Count) "ok" @(
+            "the structural check model of the pipe, seeded once: edit it in its frame workbook (-Xlsx)")
     } elseif ($kind -eq "std") {
         $script:step = "reading the STAAD .std " + [IO.Path]::GetFileName($inPath)
         $rn = New-Object 'System.Collections.Generic.List[string]'
@@ -689,16 +734,23 @@ function Build-Once {
             foreach ($d in @($diff)) { if ($d) { Say "warn" ("written back: " + $d) } }
             Say "warn" ("{0}: written back with -Std, the model is NOT the file's (the first differences are listed above); check the outputs before use" -f $inPath)
         }
+        if ($identical) { Write-Step $inStep ("read  {0}, exactly: written back, it is the file's model to its digits" -f $inName) "ok" }
+        else { Write-Step $inStep ("read  {0}, not exactly" -f $inName) "wait" }
         foreach ($n in $rn) { Say "notice" ("std read: " + $n) }
     } elseif ($kind -eq "xlsx") {
         $wb = [FrameWorkbook]::Read($inPath)
         $model = $wb.Model
         Say "read" ("{0}: {1}" -f $inPath, $wb.Summary())
         foreach ($w in $wb.Warnings) { Say "warn" $w; $warnings += $w }
+        Write-Step $inStep ("read  {0}" -f $inName) "ok"          # (what it holds is the next line's to say)
     } else {
         $model = [FrameModelJson]::Read((ReadSharedText $inPath))
         Say "read" ("{0}: the frame model" -f $inPath)
+        Write-Step $inStep ("read  {0}" -f $inName) "ok"
     }
+    # the model's step: what it holds, and what was done to it on the way (a master merged, a starter design, frames split)
+    Begin-Step "Model"
+    $modelSubs = @()
     if ($Merge) {
         # the file's model wins; the master (the workbook it was written from) fills in what that program has no place for
         $script:step = "merging the master " + [IO.Path]::GetFileName($mergePath)
@@ -707,6 +759,7 @@ function Build-Once {
         $mn = New-Object 'System.Collections.Generic.List[string]'
         $model = [FrameMerge]::Merge($model, $master, $kind, $mn)
         foreach ($n in $mn) { Say "merge" ($n -replace '^merge: ', '') }
+        $modelSubs += ("merged with the master {0}: the file's model, the master's {1} added" -f [IO.Path]::GetFileName($mergePath), $(if ($kind -eq "s2k") { "STAAD data" } else { "SAP-only data" }))
         Say "merge" ("{0} with {1}: the file's model, the master's {2} added" -f [IO.Path]::GetFileName($inPath), [IO.Path]::GetFileName($mergePath), $(if ($kind -eq "s2k") { "STAAD data" } else { "SAP-only data" }))
     }
     # STAAD's design (StaadDesign) rides in the model: a frame's parameters on the frame, the sets, rows by list and run
@@ -726,6 +779,7 @@ function Build-Once {
             $starter = [StaadDesign]::Template($model, [FrameStd]::StaadUnits($model))
             [void]$starter.Store($model)
             Say "design" ("a starter STAAD design: set 1 (AISC UNIFIED 2016, LRFD, {0}), Pluto's prints and CHECK CODE ALL{1}" -f $starter.Units, $(if ($Xlsx) { "; type each frame's parameters on its Frames row" } else { " (this run only: -Xlsx keeps it in a workbook)" }))
+            $modelSubs += "a starter STAAD design: set 1 (AISC UNIFIED 2016, LRFD), Pluto's prints and CHECK CODE ALL"
         }
     }
     if ($Xlsx) {
@@ -737,31 +791,33 @@ function Build-Once {
         $held = New-Object 'System.Collections.Generic.List[string]'
         $model = [FrameMesh]::SplitAtJoints($model, $split, $unsplit, $held)
         foreach ($k in $split.Keys) { Say "split" ("frame {0} into {1}, at the joint(s) SAP's automatic mesh joins it to (SAP analyses it so already)" -f $k, ($split[$k] -join " ")) }
+        if ($split.Keys.Count -gt 0) { $modelSubs += ("{0} frame(s) split at the joints SAP's automatic mesh joins them to, as SAP analyses them: {1}" -f $split.Keys.Count, ((@($split.Keys) | Select-Object -First 12) -join ", ")) }
         foreach ($k in $unsplit.Keys) { Say "warn" ("frame {0}: SAP's automatic mesh joins it to joints along its length, and it is not split: {1}" -f $k, $unsplit[$k]); $warnings += ("frame " + $k + " not split") }
         if ($held.Count -gt 0) { Say "warn" ("split at joints held to ground, so the frames are held there, in SAP as in the workbook: {0}. A seeded support point meant to sit on the steel is still held: free it on the Joints sheet" -f ($held -join "; ")) }
     }
     $counts = "{0} joints, {1} frames, {2} sections, {3} materials, {4} link properties, {5} links, {6} groups, {7} load patterns, {8} loads, {9} cases, {10} combinations; units {11}" -f `
         $model.Joints.Count, $model.Frames.Count, $model.Sections.Count, $model.Materials.Count, $model.LinkProps.Count, $model.Links.Count, $model.Groups.Count, `
         $model.Patterns.Count, $model.Loads.Count, $model.Cases.Count, $model.Combos.Count, $model.Units
-    if ($script:Tidy) {
-        # the counts that are not zero
-        $has = @()
-        foreach ($c in @(@($model.Joints.Count, "joint"), @($model.Frames.Count, "frame"), @($model.Sections.Count, "section"), @($model.Materials.Count, "material"), @($model.LinkProps.Count, "link property"),
-                         @($model.Links.Count, "link"), @($model.Groups.Count, "group"), @($model.Patterns.Count, "load pattern"), @($model.Loads.Count, "load"), @($model.Cases.Count, "case"), @($model.Combos.Count, "combination"))) {
-            if ($c[0] -gt 0) { $has += ("{0} {1}" -f $c[0], $(if ($c[0] -eq 1) { $c[1] } elseif ($c[1].EndsWith("y")) { $c[1].Substring(0, $c[1].Length - 1) + "ies" } else { $c[1] + "s" })) }
-        }
-        Say "model" (($has -join ", ") + "; units " + $model.Units)
+    # the counts that are not zero, for a person
+    $has = @()
+    foreach ($c in @(@($model.Joints.Count, "joint"), @($model.Frames.Count, "frame"), @($model.Sections.Count, "section"), @($model.Materials.Count, "material"), @($model.LinkProps.Count, "link property"),
+                     @($model.Links.Count, "link"), @($model.Groups.Count, "group"), @($model.Patterns.Count, "load pattern"), @($model.Loads.Count, "load"), @($model.Cases.Count, "case"), @($model.Combos.Count, "combination"))) {
+        if ($c[0] -gt 0) { $has += ("{0} {1}" -f $c[0], $(if ($c[0] -eq 1) { $c[1] } elseif ($c[1].EndsWith("y")) { $c[1].Substring(0, $c[1].Length - 1) + "ies" } else { $c[1] + "s" })) }
     }
+    if ($script:Tidy) { Say "model" (($has -join ", ") + "; units " + $model.Units) }
     else { Say "model" $counts }
+    Write-Step "Model" (($has -join ", ") + "; units " + $model.Units) "ok" $modelSubs
     $notes = New-Object 'System.Collections.Generic.List[string]'
     if ($S2k) {
         # catalog sections: their library files, as SAP will look for them (a missing one becomes a section of all ones)
+        Begin-Step "SAP2000 file"
         $script:step = "checking catalog sections against SAP's section library"
         $lib = $(if ($SapLibrary) { [IO.Path]::GetFullPath($SapLibrary) } else { [FrameSapLibrary]::Folder($model.Version) })
         if ($SapLibrary -and -not (Test-Path -LiteralPath $lib -PathType Container)) { throw (New-Object InvalidOperationException(("-SapLibrary {0}: no such folder" -f $SapLibrary))) }
         $libRefused = [FrameSapLibrary]::Check($model, $lib, $notes)
         if ($libRefused.Count -gt 0) {
             foreach ($i in $libRefused) { Say "refuse" $i }
+            $script:StopDo = $(if ($kind -eq "xlsx") { @("Change that in {0}, save it, then run this again." -f [IO.Path]::GetFileName($inPath)) } else { @() })
             throw (New-Object InvalidOperationException(("SAP: the {0} catalog section(s) above would not come into SAP as written; {1} is not written" -f $libRefused.Count, $s2kFile)))
         }
     }
@@ -778,17 +834,22 @@ function Build-Once {
         Check-Target $bytes $model
         [IO.File]::WriteAllBytes($s2kFile, $bytes)
         Say "write" ("{0}: for SAP2000 (File > Import > SAP2000 .s2k)" -f $s2kFile)
+        Write-Step "SAP2000 file" ("written  {0}" -f [IO.Path]::GetFileName($s2kFile)) "ok"
+        if (-not $Open) { Add-Next ("In SAP2000: File > Import > SAP2000 .s2k Text File, then {0}." -f [IO.Path]::GetFileName($s2kFile)) }
         Write-Stamp ("{""sha256"":" + (Q (FileSha $s2kFile)) + ",""model"":" + (Q $hash) + ",""input"":" + (Q $inPath) + ",""inputSha256"":" + (Q $inSha) + ",""written"":" + (Q $now) + "}") $null
     }
     $stdNotes = New-Object 'System.Collections.Generic.List[string]'
     $stdGo = ""
     if ($Std) {
+        Begin-Step "STAAD model"
+        $stdName = [IO.Path]::GetFileName($stdFile)
         $script:step = "writing the STAAD .std"
         try { $text = [FrameStd]::ToText($model, [IO.Path]::GetFileName($inPath), $stdNotes) }
         catch {
             $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
             if ($e -isnot [FrameStdRefusal]) { throw }
             foreach ($i in $e.Items) { Say "refuse" $i }
+            $script:StopDo = $(if ($kind -eq "xlsx") { @("Change that in {0}, save it, then run this again." -f [IO.Path]::GetFileName($inPath)) } else { @() })
             throw (New-Object InvalidOperationException(("STAAD: the {0} item(s) above cannot be written exactly; {1} is not written" -f $e.Items.Count, $stdFile)))
         }
         foreach ($n in $stdNotes) { Say "notice" ("std: " + $n) }
@@ -798,6 +859,7 @@ function Build-Once {
         # tells whether the results beside it (.anl) are still its own (CalcFlow's Run all runs STAAD by it)
         if ($stdGo -eq "same") {
             Say "write" ("{0}: unchanged, left as it is" -f $stdFile)
+            Write-Step "STAAD model" ("up to date  {0} is this model already, and is left as it is" -f $stdName) "same"
             # (the stamp follows the workbook as it is saved now; whether the file is this runner's own writing stays as it was)
             $st1 = Read-Stamp
             $ownNow = -not ($st1 -and $st1.std -and $st1.std.PSObject.Properties["own"] -and $st1.std.own -eq $false -and $st1.std.sha256 -eq (FileSha $stdFile))
@@ -805,38 +867,54 @@ function Build-Once {
         }
         elseif ($stdGo -eq "keep") {
             Say "keep" ("{0}: kept as it is, at your word. The workbook's changes are not in it" -f $stdFile)
+            Write-Step "STAAD model" ("kept as it is, at your word: the workbook's changes are not in {0}" -f $stdName) "wait"
         }
         else {
+            $copyLine = ""
             if ($script:stdCopy) {
                 $copy = [IO.Path]::Combine([IO.Path]::GetDirectoryName($stdFile), ([IO.Path]::GetFileNameWithoutExtension($stdFile) + " (before " + [DateTime]::Now.ToString("yyyy-MM-dd HHmmss") + ").std"))
                 [IO.File]::Copy($stdFile, $copy, $true)
                 Say "write" ("{0}: the model as it was" -f $copy)
+                $copyLine = "the model as it was: {0}" -f [IO.Path]::GetFileName($copy)
             }
             [IO.File]::WriteAllBytes($stdFile, $bytes)
             Say "write" ("{0}: for STAAD.Pro (File > Open)" -f $stdFile)
+            Write-Step "STAAD model" ("written  {0}" -f $stdName) "ok" @($copyLine)
             Write-Stamp $null $null ("{""sha256"":" + (Q (FileSha $stdFile)) + ",""model"":" + (Q $hash) + ",""input"":" + (Q $inPath) + ",""inputSha256"":" + (Q $inSha) + ",""written"":" + (Q $now) + ",""own"":true}")
         }
+    }
+    if ($Std -and -not $RunStaad -and $stdGo -ne "keep") {
+        if ($env:PLUTO_MENU -eq "1") { Add-Next ("Open {0} in STAAD.Pro (File > Open), or let the menu's choice 2 run STAAD on it." -f [IO.Path]::GetFileName($stdFile)) }
+        else { Add-Next ("Open {0} in STAAD.Pro (File > Open), or run this again with -RunStaad." -f [IO.Path]::GetFileName($stdFile)) }
     }
     if ($Open) {
         # the SAP controller in a process of its own (its Add-Type batch holds SAP2000v1.dll), on a SAP of its own
         $runSap = [IO.Path]::Combine($repoRoot, "scripts", "sap", "Run-Sap.ps1")
         $ps = [IO.Path]::Combine($env:SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+        Begin-Step "SAP2000"
         Say "open" ("SAP2000: importing {0} in a SAP of its own ..." -f $s2kFile)
+        Write-Wait "SAP2000 is importing the file, in a window of its own ..."
         $lines = @(& $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $runSap -Open $s2kFile -Stamp -NewInstance -KeepOpen 2>&1 | ForEach-Object { "$_" })
-        foreach ($l in $lines) { if ($l -notlike "RESULT *") { if ($script:Tidy) { Line "sap" $l "" "90" } else { Write-Output ("   sap: " + $l) } } }
+        Clear-Wait
+        foreach ($l in $lines) { if ($l -notlike "RESULT *") { if ($script:Tidy -and $script:Laid) { Say "sap" $l } elseif ($script:Tidy) { Line "sap" $l "" "90" } else { Write-Output ("   sap: " + $l) } } }
         $last = $lines | Where-Object { $_ -like "RESULT *" } | Select-Object -Last 1
         if (-not $last) { throw "SAP2000: Run-Sap.ps1 gave no result (see its lines above)" }
         $sr = $last.Substring(7) | ConvertFrom-Json
         if ($sr.error) { throw ("SAP2000: " + $sr.error) }
         $want = @{ joints = $model.Joints.Count; frames = $model.Frames.Count; links = $model.Links.Count }
         $miss = @($want.Keys | Where-Object { $sr.counts.$_ -ne $want[$_] } | ForEach-Object { "{0}: SAP {1}, the model {2}" -f $_, $sr.counts.$_, $want[$_] })
-        if ($miss.Count -gt 0) { Say "warn" ("SAP2000 holds other counts than the model: {0}. A table SAP did not read? Check its import log." -f ($miss -join "; ")) }
-        else { Say "open" ("SAP2000 {0} holds the model ({1} joints, {2} frames, {3} links): {4}" -f $sr.version, $want.joints, $want.frames, $want.links, $sr.held) }
+        if ($miss.Count -gt 0) { Say "warn" ("SAP2000 holds other counts than the model: {0}. A table SAP did not read? Check its import log." -f ($miss -join "; ")); Write-Step "SAP2000" ("{0} is open with the file, but holds other counts than the model" -f $sr.version) "wait" }
+        else {
+            Say "open" ("SAP2000 {0} holds the model ({1} joints, {2} frames, {3} links): {4}" -f $sr.version, $want.joints, $want.frames, $want.links, $sr.held)
+            Write-Step "SAP2000" ("open  SAP2000 {0} holds the model: {1} joints, {2} frames, {3} links" -f $sr.version, $want.joints, $want.frames, $want.links) "ok" @([string]$sr.held)
+        }
     }
-    if ($Xlsx -and $xlsxGo -eq "keep") { Say "keep" ("{0}: kept as it is; nothing written over it" -f ($outBase + ".xlsx")) }
+    if ($Xlsx -and $xlsxGo -eq "keep") { Say "keep" ("{0}: kept as it is; nothing written over it" -f ($outBase + ".xlsx")); Write-Step "Workbook" ("kept as it is: nothing written over {0}" -f [IO.Path]::GetFileName($outBase + ".xlsx")) "same" }
     elseif ($Xlsx) {
+        Begin-Step "Workbook"
         $xf = $outBase + ".xlsx"
-        if ($xlsxGo -eq "backup") { [IO.File]::Copy($xf, $xf + ".bak", $true); Say "write" ("{0}.bak: the workbook as it was" -f $xf) }
+        $xlsxSubs = @()
+        if ($xlsxGo -eq "backup") { [IO.File]::Copy($xf, $xf + ".bak", $true); Say "write" ("{0}.bak: the workbook as it was" -f $xf); $xlsxSubs += ("the workbook as it was: {0}.bak" -f [IO.Path]::GetFileName($xf)) }
         $run = [FrameWorkbookRun]::For($xf, $repoRoot, $inPath, $MenuLauncher)
         [FrameWorkbook]::Write($model, $xf, [IO.Path]::GetFileName($inPath), $run)
         Set-StampXlsx $xf $stampFile "pluto-frame-build" $now
@@ -847,14 +925,18 @@ function Build-Once {
             Write-Stamp $null $null ("{""sha256"":" + (Q $inSha) + ",""model"":" + (Q $hash) + ",""input"":" + (Q $xf) + ",""inputSha256"":" + (Q (FileSha $xf)) + ",""written"":" + (Q $now) + ",""own"":false}")
             Say "notice" ("{0} is this workbook's model as it stands: it is left alone until the workbook changes, and is then written over only on a yes" -f [IO.Path]::GetFileName($stdFile))
         }
+        Write-Step "Workbook" ("written  {0}" -f [IO.Path]::GetFileName($xf)) "ok" $xlsxSubs
+        Add-Next ("Open {0} in Excel, on its Start sheet, and edit the model there." -f [IO.Path]::GetFileName($xf))
         Write-Menu $run
         $menuJson = ",""launcher"":" + (Q $script:menuFile) + ",""menu"":" + (Q $run.MenuCmd)
     }
     if ($Json) {
         [IO.File]::WriteAllText($jsonFile, [FrameModelJson]::Write($model), (New-Object Text.UTF8Encoding($false)))
         Say "write" ("{0}: the whole model" -f $jsonFile)
+        Write-Step "Model file" ("written  {0}" -f [IO.Path]::GetFileName($jsonFile)) "ok"
     }
     if ($Preview) {
+        Begin-Step "Viewer files"
         $script:step = "building the viewer preview"
         # the very document -S2k writes, exported to temporary names (the sidecar's user layer merged in), then moved
         $tmp = $outBase + ".~new"
@@ -867,23 +949,34 @@ function Build-Once {
         foreach ($n in $notes) { $null = $pv.AddMessage("notice", "s2k-write", $n) }
         $mid = $(if ($ModelId) { $ModelId } else { "sap/" + [IO.Path]::GetFileName($outBase) })
         $outlines = [IO.Path]::ChangeExtension($inPath, ".outlines.txt")
+        # (the exporter prints two counts of its own to the console: laid out, they go with the working lines)
+        $conOut = [Console]::Out; $conTook = $null
+        if ($script:Tidy -and $script:Laid) { $conTook = New-Object IO.StringWriter; [Console]::SetOut($conTook) }
         try {
             $px = [SapToPluto]::Export($doc, $null, $outlines, $tmp, $mid, $false, $pv)
             Move-Item -LiteralPath ($tmp + ".bin") -Destination $binFile -Force
             Move-Item -LiteralPath ($tmp + ".features.json") -Destination $scFile -Force
         } finally {
+            if ($conTook) { [Console]::SetOut($conOut); foreach ($l in ($conTook.ToString() -split "`r?`n")) { if ($l.Trim()) { Say "preview" $l.Trim() } } }
             # a preview that failed leaves no temporary files (the last good preview stays)
             foreach ($f in @(($tmp + ".bin"), ($tmp + ".features.json"))) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
         }
         foreach ($w in $px.Warnings) { Say "warn" $w }
         Say "write" ("{0} + .features.json: the viewer preview ({1} supports, {2} links, {3} loads; {4} frames released, {5} turned; {6:0.0}s)" -f `
             $binFile, $px.Supports, $px.Links, $px.Loads, $px.FramesReleased, $px.FramesTurned, $script:sw.Elapsed.TotalSeconds)
+        Write-Step "Viewer files" ("written  {0} + {1}" -f [IO.Path]::GetFileName($binFile), [IO.Path]::GetFileName($scFile)) "ok" @(
+            ("{0} supports, {1} links, {2} loads; {3} frames released, {4} turned" -f $px.Supports, $px.Links, $px.Loads, $px.FramesReleased, $px.FramesTurned))
+        if (-not $View) {
+            if ($env:PLUTO_MENU -eq "1") { Add-Next "To see the model: the menu's choice 6 opens Pluto's viewer with it." }
+            elseif (-not $Watch) { Add-Next "To see the model: run this again with -View, which opens Pluto's viewer with it." }
+        }
         Write-Stamp $null ("{""model"":" + (Q $hash) + ",""input"":" + (Q $inPath) + ",""inputSha256"":" + (Q $inSha) + ",""written"":" + (Q $now) + "}")
     }
     $staadJson = "null"; $staadTail = ""
-    if ($RunStaad -and $stdGo -eq "keep") { Say "staad" "STAAD is not run: the model was not written" }
+    if ($RunStaad -and $stdGo -eq "keep") { Say "staad" "STAAD is not run: the model was not written"; Write-Step "STAAD analysis" "not run: the model was not written" "off" }
     elseif ($RunStaad) {
         # STAAD's engine on the .std just written, waited for (StaadEngine); every other output is written by now
+        Begin-Step "STAAD analysis"
         $script:step = "running STAAD"
         $prog = $(if ($StaadProgram) { $StaadProgram } else { $env:PLUTO_STAAD })
         $engine = [StaadEngine]::Find($prog)
@@ -893,14 +986,16 @@ function Build-Once {
         }
         $opts = $(if ($StaadOptions) { $StaadOptions } else { [StaadEngine]::DefaultOptions })
         Say "staad" ("running STAAD.Pro's analysis: ""{0}"" {1} (its own window shows the run; stopped if not ended after {2}) ..." -f $engine, [StaadEngine]::Arguments($stdFile, $opts), [StaadEngine]::Span($StaadSeconds))
+        Write-Wait "STAAD is running, in a window of its own ..."
         $sr = [StaadEngine]::Run($engine, $opts, $stdFile, $StaadSeconds)
+        Clear-Wait
         $v = $sr.Verdict
         if ($v) {
             $shown = 8
-            foreach ($l in @($v.ErrorLines | Select-Object -First $shown)) { Say "staad" ("  " + $l) "31" }
-            if ($v.Errors -gt $shown) { Say "staad" ("  ... and {0} more error line(s) in the .anl" -f ($v.Errors - $shown)) "31" }
-            foreach ($l in @($v.WarningLines | Select-Object -First $shown)) { Say "staad" ("  " + $l) "33" }
-            if ($v.Warnings -gt $shown) { Say "staad" ("  ... and {0} more warning line(s) in the .anl" -f ($v.Warnings - $shown)) "33" }
+            foreach ($l in @($v.ErrorLines | Select-Object -First $shown)) { Say "staad" ("  " + $l) "31"; Hold-Sub $l.Trim() "!" "Red" }
+            if ($v.Errors -gt $shown) { Say "staad" ("  ... and {0} more error line(s) in the .anl" -f ($v.Errors - $shown)) "31"; Hold-Sub ("and {0} more error line(s) in the .anl" -f ($v.Errors - $shown)) "!" "Red" }
+            foreach ($l in @($v.WarningLines | Select-Object -First $shown)) { Say "staad" ("  " + $l) "33"; Hold-Sub $l.Trim() "!" "Yellow" }
+            if ($v.Warnings -gt $shown) { Say "staad" ("  ... and {0} more warning line(s) in the .anl" -f ($v.Warnings - $shown)) "33"; Hold-Sub ("and {0} more warning line(s) in the .anl" -f ($v.Warnings - $shown)) "!" "Yellow" }
         }
         if (-not $sr.Ok) {
             $at = $(if ($sr.Anl) { " See {0}." -f $sr.Anl } else { "" })
@@ -909,6 +1004,8 @@ function Build-Once {
         }
         Say "staad" ("STAAD {0} ({1:0} s): {2}" -f $sr.Message, $sr.Seconds, $sr.Anl) "32"
         Say "staad" ("its results in Pluto's viewer: scripts\staad\Run-StaadFrame.ps1 -Anl ""{0}""" -f $sr.Anl)
+        Write-Step "STAAD analysis" ("done  {0:0} s: {1}" -f $sr.Seconds, $sr.Message) $(if ($v -and $v.Warnings -gt 0) { "wait" } else { "ok" }) @(("its results: {0}" -f [IO.Path]::GetFileName($sr.Anl)))
+        Add-Next ("To see STAAD's results in Pluto's viewer: scripts\staad\Run-StaadFrame.ps1 -Anl ""{0}""" -f $sr.Anl)
         $staadJson = "{""ok"":true,""ended"":true,""errors"":" + $v.Errors + ",""warnings"":" + $v.Warnings + ",""anl"":" + (Q $sr.Anl) + ",""program"":" + (Q $engine) + ",""seconds"":" + ([Math]::Round($sr.Seconds, 1)).ToString([Globalization.CultureInfo]::InvariantCulture) + "}"
         $staadTail = "; STAAD " + $sr.Message
     }
@@ -929,7 +1026,7 @@ function Build-Once {
     $res += ",""bin"":" + $(if ($Preview) { Q $binFile } else { "null" }) + ",""sidecar"":" + $(if ($Preview) { Q $scFile } else { "null" })
     $res += ",""staad"":" + $staadJson + ",""view"":" + $script:viewJson + $menuJson
     $res += ",""notices"":" + ($notes.Count + $stdNotes.Count) + ",""counts"":" + (Q $counts) + "}"
-    $nOut = $outs.Count - $(if ($Xlsx -and $xlsxGo -eq "keep") { 1 } else { 0 })
+    $nOut = $outs.Count - $(if ($Xlsx -and $xlsxGo -eq "keep") { 1 } else { 0 }) - $(if ($Std -and ($stdGo -eq "same" -or $stdGo -eq "keep")) { 1 } else { 0 })
     $first = $(if ($outs.Count -eq 0) { "a report only: no file asked for" } elseif ($nOut -eq 0) { "nothing written" } else { "{0} file{1} written" -f $nOut, $(if ($nOut -eq 1) { "" } else { "s" }) })
     Result ($res.Substring(7)) $first ((", {0:0.0} s" -f $took) + $staadTail)
 }
@@ -940,10 +1037,19 @@ if (-not $Watch) {
         if ($script:needsYes) {
             # nothing was written: the caller asks, and runs this again with -Force on a yes
             $msg = Innermost $_
+            if ($script:Tidy -and $script:Laid) {
+                Add-Log ("[ask    ] " + $msg)
+                Write-Step "STAAD model" "WAITING" "wait"
+                $why = $msg -replace ' Writing over it needs your yes: run this in a window to be asked, or say yes beforehand with -Force\.', ''
+                Close-Run "waiting" ("writing over {0} needs your yes" -f [IO.Path]::GetFileName($stdFile)) @($why, "There is no window here to ask in. Nothing was written.") $null @(
+                    "Run this from the workbook's menu, or in a window of your own: it asks there.", "Or say yes beforehand: add -Force.")
+                exit 3
+            }
             Say "ask" $msg
             if ($script:Tidy) { Flush-Notes } else { Write-Output ("RESULT {""needsYes"":true,""std"":" + (Q $stdFile) + ",""copy"":" + $(if ($script:stdCopy) { "true" } else { "false" }) + ",""why"":" + (Q $msg) + "}") }
             exit 3
         }
+        Note-Problems $_
         Fail (BuildError $_)
     }
     exit 0
@@ -951,6 +1057,9 @@ if (-not $Watch) {
 
 # ---- -Watch: rebuild on every save; a save that does not build leaves the last good outputs ----
 Say "watch" ("watching {0}: every save rebuilds {1} (Ctrl+C stops)" -f $inPath, ($outs -join ", "))
+# (laid out: the first build in full, said to be watched; each save after it a short block of its own)
+$script:TellFirst = "Watching {0}: each save builds again. Ctrl+C stops." -f [IO.Path]::GetFileName($inPath)
+$builds = 0
 $last = $null
 while ($true) {
     $fi = New-Object IO.FileInfo($inPath)
@@ -962,11 +1071,15 @@ while ($true) {
         if ($sig2 -eq $sig) {
             $last = $sig
             Say "watch" ("{0} -- {1} saved, rebuilding" -f [DateTime]::Now.ToString("HH:mm:ss"), [IO.Path]::GetFileName($inPath))
+            if ($builds -gt 0) { Start-Rebuild ("{0}  {1} saved" -f [DateTime]::Now.ToString("HH:mm:ss"), [IO.Path]::GetFileName($inPath)) }
+            $builds++
             try { Build-Once }
             catch {
                 $msg = BuildError $_
-                Say "error" $msg
-                Say "watch" "the last good outputs stay; fix the input and save again"
+                if (-not (Stop-Build $_ $msg "The last good outputs stay. Correct the input and save it again.")) {
+                    Say "error" $msg
+                    Say "watch" "the last good outputs stay; fix the input and save again"
+                }
                 if (-not $script:Tidy) { Write-Output ("RESULT {""error"":" + (Q $msg) + "}") }
             }
         }
