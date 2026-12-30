@@ -14,6 +14,23 @@ self-contained bridge: `scripts/arms/SteelToPluto.cs` (CSV → members →
 per-member orientation were already in `RawViewerWriter.SectionDef.IShape` and
 `beamGeometry.js`.
 
+## Rooms to one viewer model (the usual way in)
+
+`scripts/steel/Build-SteelRooms.ps1` (Windows PowerShell 5.1) takes the steel CSV and writes one viewer model of the rooms asked for, with joints, hinges and open ends: the steel an analysis export would get. No ducts, no SAP, nothing moved or culled.
+
+```powershell
+.\Build-SteelRooms.ps1 -Room 'R101'                  # C:\Temp\steel.csv -> C:\Temp\steel-rooms\steel_R101.bin + .features.json
+.\Build-SteelRooms.ps1 -Room 'R101', 'R20*'          # several rooms, one model
+.\Build-SteelRooms.ps1 -Room 'R101' -Refresh         # run the steel recipe first ([[vault/arms/sql-recipes|sql-recipes]])
+```
+
+- **Rooms:** `R101` takes `R101` and shared values such as `R101/R102`, not `R101A`. `R101*` takes every room starting with `R101`, itself included; `*` works only at the end. A member matching two requests is in the model once. Quote the rooms.
+- A request that finds nothing stops the run. The report lists the Room values each request found, with counts.
+- **Groups:** `Room: <value>` (shared steel has its own row), `Steel: <section>` coloured shallow to deep, `End: ...` glyphs, `Flag: OPEN_NEAR`. Hover shows section, joints, releases, `MemberOid`, room and CP.
+- **Open ends at the edge of the rooms:** steel outside the rooms is not in the model, so a member framing into it shows an open end (pinned or fixed).
+- `-Snap contact` (default) or `centreline`: how ends connect, see the steel model section below.
+- Code: `scripts/arms/SteelRoomView.cs`; test `scripts/arms/tests/Test-SteelRoomView.ps1`.
+
 ## 1. CSV shape
 
 One **row per member** (not per joint, unlike the pipe file). `Export-Csv

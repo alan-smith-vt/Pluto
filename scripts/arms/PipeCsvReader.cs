@@ -334,22 +334,28 @@ public class PipeCsvReader
         return RoomMatchOne(rowRoom, filter);
     }
 
+    // a filter ending in * takes every room that starts with the rest ("R1*": R1, R1A, R12)
     static bool RoomMatchOne(string rowRoom, string filter)
     {
-        if (Eq(rowRoom.Trim(), filter)) return true;
+        if (RoomEq(rowRoom.Trim(), filter)) return true;
         var toks = rowRoom.Split(new[] { '/', ',', ';' });
         string first = toks.Length > 0 ? toks[0].Trim() : "";
         for (int i = 0; i < toks.Length; i++)
         {
             string t = toks[i].Trim();
             if (t.Length == 0) continue;
-            if (Eq(t, filter)) return true;
+            if (RoomEq(t, filter)) return true;
             if (i == 0 || t.Length >= first.Length) continue;
             int dash = first.LastIndexOf('-');
-            if (dash >= 0 && Eq(first.Substring(0, dash + 1) + t, filter)) return true;
-            if (Eq(first.Substring(0, first.Length - t.Length) + t, filter)) return true;
+            if (dash >= 0 && RoomEq(first.Substring(0, dash + 1) + t, filter)) return true;
+            if (RoomEq(first.Substring(0, first.Length - t.Length) + t, filter)) return true;
         }
         return false;
+    }
+    static bool RoomEq(string room, string filter)
+    {
+        return filter.Length > 1 && filter[filter.Length - 1] == '*'
+            ? room.StartsWith(filter.Substring(0, filter.Length - 1), StringComparison.OrdinalIgnoreCase) : Eq(room, filter);
     }
     static bool Eq(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
 

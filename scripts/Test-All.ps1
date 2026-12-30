@@ -17,6 +17,7 @@ $suites = @(
     @("core-import",     "ps",     "scripts\lib\tests\Test-PlutoImport.ps1",         @(),                     $false),
     @("sidecar-look",    "ps",     "scripts\lib\sidecar\Test-FeaturesSidecarLook.ps1", @(),                   $false),
     @("steel-model",     "ps",     "scripts\arms\tests\Test-SteelModel.ps1",         @(),                     $false),
+    @("steel-rooms",     "ps",     "scripts\arms\tests\Test-SteelRoomView.ps1",      @(),                     $false),
     @("duct-orient",     "ps",     "scripts\duct\tests\Test-DuctOrient.ps1",         @(),                     $false),
     @("duct-supports",   "ps",     "scripts\duct\tests\Test-DuctSupports.ps1",       @(),                     $false),
     @("duct-bridge",     "ps",     "scripts\duct\tests\Test-NavBridge.ps1",          @(),                     $false),
