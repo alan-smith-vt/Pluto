@@ -47,6 +47,7 @@ public class SteelMember
     public Vec3 LocalY;           // world coords; ValidY says whether the CSV gave one
     public bool ValidY;
     public string SectionName;
+    public string Shape = "W";    // W | T | BOX | PIPE, from the name (SteelGeom.ReadShape)
     public double D, Bf, Tf, Tw;  // meters; NaN = unknown -> UNSIZED
     public string MemberOid;
     public string Room;
@@ -60,6 +61,10 @@ public class SteelToPluto
     public int RowsRead, RowsKept, MembersBuilt, Unsized, OrientMissing, OrientBad, DimConflicts, ZeroLength;
     public int CpOffCentroid, CpUnmapped;
     public string RoomFilter;
+    // false (default): WT and HSS rows are left out, so a CSV that holds them gives the duct model, the combined view and
+    // SAP the same W steel as before (they draw and size every row as a W); true: SteelRoomView
+    public bool AllShapes;
+    public int ShapeSkipped;
     // true: the room filter uses the duct rule (PipeCsvReader.RoomPrefixMatch: a code keeps its variants), as the
     // clean duct model's steel does (2026-11-04); false (default): RoomMatch, equality and '/' tokens, as before
     public bool RoomPrefix;
@@ -77,7 +82,7 @@ public class SteelToPluto
             "orient: missing={6} badVector={7}  dimConflicts={8}  cp: offCentroid={9} unmapped={10}",
             string.IsNullOrEmpty(RoomFilter) ? "(all)" : RoomFilter,
             RowsRead, RowsKept, MembersBuilt, Unsized, ZeroLength, OrientMissing, OrientBad, DimConflicts,
-            CpOffCentroid, CpUnmapped);
+            CpOffCentroid, CpUnmapped) + (ShapeSkipped > 0 ? "  WT/HSS left out=" + ShapeSkipped : "");
     }
 
     public List<SteelMember> Build(string csvPath)
@@ -88,7 +93,7 @@ public class SteelToPluto
     public List<SteelMember> Build(string csvPath, string room)
     {
         RowsRead = RowsKept = MembersBuilt = Unsized = OrientMissing = OrientBad = DimConflicts = ZeroLength = 0;
-        CpOffCentroid = CpUnmapped = 0;
+        CpOffCentroid = CpUnmapped = ShapeSkipped = 0;
         RoomFilter = room == null ? null : room.Trim();
         bool filter = !string.IsNullOrEmpty(RoomFilter);
 
@@ -103,7 +108,6 @@ public class SteelToPluto
             string rowRoom = Get(r, "Room");
             if (filter && !(RoomPrefix ? PipeCsvReader.RoomPrefixMatch(rowRoom, RoomFilter)
                                        : PipeCsvReader.RoomMatch(rowRoom, RoomFilter))) continue;   // RoomMatch: "R1/R2" tokens too
-            RowsKept++;
 
             var m = new SteelMember();
             m.MemberOid = Get(r, "MemberOid");
@@ -114,6 +118,9 @@ public class SteelToPluto
             m.P1 = new Vec3(D(r["X1"]), D(r["Y1"]), D(r["Z1"]));
             m.D = DOpt(Get(r, "D")); m.Bf = DOpt(Get(r, "Bf"));
             m.Tf = DOpt(Get(r, "Tf")); m.Tw = DOpt(Get(r, "Tw"));
+            SteelGeom.ReadShape(m);
+            if (m.Shape != "W" && !AllShapes) { ShapeSkipped++; continue; }
+            RowsKept++;
             if (double.IsNaN(m.D) || double.IsNaN(m.Bf) || double.IsNaN(m.Tf) || double.IsNaN(m.Tw)) Unsized++;
 
             int cp;

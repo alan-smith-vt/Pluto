@@ -90,6 +90,31 @@ Add-Content $csv2 (Row "stray" 200 0 4 205 0 4 "Q1")
 $null = Region "Q1"
 Check "2b one far tagged member is pointed out" (($rr.Lines -join "`n") -match "CHECK: one member stretches the box \d+ ft in \+X: stray")
 
+# 2c shapes: WT with its dims, HSS from the name (depth x width x wall, or OD x wall), names with a prefix
+function Shape($name, $dims = @()) {
+    $m = New-Object SteelMember; $m.SectionName = $name
+    if ($dims) { $m.D, $m.Bf, $m.Tf, $m.Tw = $dims } else { $m.D = $m.Bf = $m.Tf = $m.Tw = [double]::NaN }
+    [SteelGeom]::ReadShape($m); "{0} {1:0.###} {2:0.###} {3:0.###}" -f $m.Shape, ($m.D / 0.0254), ($m.Bf / 0.0254), ($m.Tf / 0.0254)
+}
+Check "2c HSS sizes: fraction, decimal, mixed number, prefix, spaces" ((Shape "HSS6X4X1/4") -eq "BOX 6 4 0.25" -and (Shape "HSS8x8x.500") -eq "BOX 8 8 0.5" -and
+    (Shape "HSS5-1/2X3-1/2X3/8") -eq "BOX 5.5 3.5 0.375" -and (Shape "XX-HSS12X6X0.625") -eq "BOX 12 6 0.625" -and (Shape "HSS 4 X 4 X 5/16") -eq "BOX 4 4 0.313")
+Check "2c round HSS" ((Shape "HSS6.625X0.280") -eq "PIPE 6.625 6.625 0.28")
+Check "2c an HSS name that does not read stays without dims" ((Shape "HSS6X4") -like "BOX NaN*" -and (Shape "HSS6X4XSTD") -like "BOX NaN*")
+$wt = @(0.2017, 0.1405, 0.0112, 0.0070)
+Check "2c WT keeps the data's dims; W12, W8 are not WT" ((Shape "WT8X15.5" $wt) -like "T 7.94*" -and (Shape "W12X26" $wt) -like "W *" -and (Shape "XX-W8X31" $wt) -like "W *")
+$t = New-Object SteelMember; $t.SectionName = "WT8X15.5"; $t.D, $t.Bf, $t.Tf, $t.Tw = $wt; [SteelGeom]::ReadShape($t)
+$oy = 0.0; $oz = 0.0
+$t.Cp = 8; [SteelGeom]::MemberOffsets($t, 1 / 0.0254, [ref]$oy, [ref]$oz); Check "2c WT placed at its flange top: outline half a depth down" ([math]::Abs($oz + 3.97) -lt 0.01)
+$t.Cp = 10; [SteelGeom]::MemberOffsets($t, 1 / 0.0254, [ref]$oy, [ref]$oz); Check "2c WT placed at its centroid (AISC y-bar 2.02 in): outline 1.95 in down" ([math]::Abs($oz + 1.95) -lt 0.05)
+$csv3 = Join-Path $tmp "shapes.csv"
+@($cols, (Row "w" 0 0 0 0 0 4 "S1" "W8X31" "0.203,0.203,0.011,0.007" 5 "1,0,0"), (Row "tee" 0 0 3 5 0 3 "S1" "WT8X15.5" "0.2017,0.1405,0.0112,0.0070"),
+  (Row "tube" 0 0 2 5 0 2 "S1" "HSS6X4X1/4" ",,,"), (Row "round" 0 0 1 5 0 1 "S1" "HSS4.000X0.250" ",,,"), (Row "odd" 0 5 1 5 5 1 "S1" "HSS6X4" ",,,")) | Set-Content $csv3
+$r = [SteelRoomView]::Build($csv3, @("S1"), (Join-Path $tmp "s"), "t", $null, $tags)
+$rep = $r.Lines -join "`n"
+Check "2c report: shapes, and the name without dims" ($rep -like "*shapes: W 1, WT 1, HSS 2, HSS round 1*" -and $rep -like "*without dims (drawn as a placeholder W): HSS6X4*" -and $r.Unsized -eq 1)
+$old = New-Object SteelToPluto; $old.Progress = $false
+Check "2c the other readers still get the W steel only" ($old.Build($csv3).Count -eq 1 -and $old.ShapeSkipped -eq 4 -and $old.Summary() -like "*WT/HSS left out=4")
+
 # 3 the runner
 $log = & (Join-Path $PSScriptRoot "..\..\steel\Build-SteelRooms.ps1") -Room 'R101*', 'R201' -TagOnly -Csv $csv -OutDir (Join-Path $tmp "out") 6>&1 | Out-String
 Check "3 runner writes both files, named by the rooms" ((Test-Path (Join-Path $tmp "out\steel_R101x_R201.bin")) -and (Test-Path (Join-Path $tmp "out\steel_R101x_R201.features.json")))

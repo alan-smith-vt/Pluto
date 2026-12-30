@@ -18,7 +18,7 @@
 //   "columns": [ { "name": "A", "node": "n1", "field": "oid" | "relationName" },
 //                { "name": "B", "node": "n1", "table": "T", "column": "c", "key": "oid", "db": "MDB" },
 //                { "name": "C", "node": "n2", "eav": "double" | "bstr", "iid": "IID_X", "dispid": 1, "db": "CDB" } ],
-//   "where":   [ { "column": "A", "like": "pattern" } | { "column": "A", "notNull": true } ]
+//   "where":   [ { "column": "A", "like": "pattern" | [ "any", "of", "these" ] } | { "column": "A", "notNull": true } ]
 // }
 // "dir": "out" follows edges node -> target (the new node is oidTarget); "in" follows edges into the node
 // (the new node is the edge's oid). "otherClass" keeps only edges whose new node has that classid; it is
@@ -209,7 +209,16 @@ namespace Voyager
                 CheckKeys(w, "where", w.ContainsKey("like") ? LikeKeys : NotNullKeys, LikeKeys, NotNullKeys);
                 string col = Str(w, "column", null);
                 string ex; if (col == null || !colExpr.TryGetValue(col, out ex)) { throw new Exception("where: unknown column '" + col + "'"); }
-                if (w.ContainsKey("like")) { filters.Add(ex + " LIKE " + Quote(Str(w, "like", ""))); filterLabel.Add("filter " + col + " LIKE " + Quote(Str(w, "like", ""))); }
+                if (w.ContainsKey("like"))
+                {
+                    // one pattern, or a list: any of them passes the row
+                    var pats = new List<string>();
+                    if (w["like"] is string) { pats.Add((string)w["like"]); }
+                    else { foreach (object p in List(w, "like")) { if (!(p is string)) { pats.Clear(); break; } pats.Add((string)p); } }
+                    if (pats.Count == 0) { throw new Exception("where on '" + col + "': like must be a pattern or a list of patterns"); }
+                    filters.Add("(" + String.Join(" OR ", pats.ConvertAll(p => ex + " LIKE " + Quote(p)).ToArray()) + ")");
+                    filterLabel.Add("filter " + col + " LIKE " + String.Join(" or ", pats.ConvertAll(p => Quote(p)).ToArray()));
+                }
                 else if (Bool(w, "notNull", false)) { filters.Add(ex + " IS NOT NULL"); filterLabel.Add("filter " + col + " not null"); }
                 else { throw new Exception("where on '" + col + "': give like or notNull"); }
                 filterExpr.Add(ex);

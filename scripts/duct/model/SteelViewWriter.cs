@@ -47,12 +47,11 @@ public static class SteelViewWriter
         {
             SteelMember b = sm.Members[f.Source];
             bool sized = SteelGeom.Sized(b);
-            double d = sized ? b.D : SteelGeom.UD, bf = sized ? b.Bf : SteelGeom.UBf, tf = sized ? b.Tf : SteelGeom.UTf, tw = sized ? b.Tw : SteelGeom.UTw;
             string name = sized ? (string.IsNullOrEmpty(b.SectionName) ? "UNNAMED" : b.SectionName) : "UNSIZED STEEL";
             int s;
             if (!secIx.TryGetValue(name, out s))
             {
-                sections.Add(RawViewerWriter.SectionDef.IShape(name, (float)(d * perM), (float)(bf * perM), (float)(tf * perM), (float)(bf * perM), (float)(tf * perM), (float)(tw * perM)));
+                sections.Add(SteelGeom.Section(b, name, perM));
                 s = sections.Count - 1; secIx[name] = s;
             }
             int dummy = 0;

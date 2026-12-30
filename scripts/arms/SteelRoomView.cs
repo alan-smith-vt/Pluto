@@ -71,7 +71,7 @@ public static class SteelRoomView
         string[] missing = Needed.Where(c => !cols.Contains(c)).ToArray();
         if (missing.Length > 0) throw new Exception("steel CSV has no column " + string.Join(", ", missing) + ": " + csvPath);
 
-        var reader = new SteelToPluto(); reader.Progress = false;
+        var reader = new SteelToPluto(); reader.Progress = false; reader.AllShapes = true;
         List<SteelMember> all = reader.Build(csvPath);
         r.RowsRead = all.Count;
         r.NoRoom = all.Count(m => m.Room.Trim().Length == 0);
@@ -113,6 +113,10 @@ public static class SteelRoomView
         Write(r, sm, outBase, modelId);
 
         r.Lines.Add(string.Format(Inv, "members: {0} picked, {1} drawn as {2} frames, {3} joints", r.Members.Count, r.Drawn, sm.Frames.Count, sm.Joints.Count));
+        r.Lines.Add("shapes: " + string.Join(", ", new[] { "W", "T", "BOX", "PIPE" }.Where(s => drawn.Any(m => m.Shape == s))
+            .Select(s => (s == "W" ? "W" : s == "T" ? "WT" : s == "BOX" ? "HSS" : "HSS round") + " " + drawn.Count(m => m.Shape == s)).ToArray()));
+        string[] unread = drawn.Where(m => !SteelGeom.Sized(m)).Select(m => m.SectionName).Distinct(StringComparer.OrdinalIgnoreCase).Take(6).ToArray();
+        if (unread.Length > 0) r.Lines.Add("sections without dims (drawn as a placeholder W): " + string.Join(", ", unread));
         r.Lines.Add(string.Format(Inv, "ends: {0} connected, {1} open ({2} of them near other steel: Flag: OPEN_NEAR)", sm.Snapped, sm.Open, sm.OpenNear));
         r.Lines.Add(string.Format(Inv, "checks: {0} without dims (UNSIZED STEEL), {1} with a default orientation, {2} not drawn (no length){3}", r.Unsized, r.OrientDefaulted,
             r.NotDrawn.Count, r.NotDrawn.Count > 0 ? ": " + string.Join(" ", r.NotDrawn.Take(5).ToArray()) : ""));

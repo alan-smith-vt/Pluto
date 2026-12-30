@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 // SteelGeom  --  the steel member geometry rules shared by SteelToPluto, CombinedToPluto and SteelModel
 // (one copy: cardinal-point offsets, section local axes, node dedupe, size ramp). C# 5 / Add-Type compatible.
@@ -9,6 +10,50 @@ public static class SteelGeom
 {
     // UNSIZED placeholder: a generic W8x24-ish shape (meters) so the member is visible
     public const double UD = 0.20, UBf = 0.165, UTf = 0.010, UTw = 0.006;
+
+    // The shape family from the section name: WT -> "T", HSS -> "BOX" (three sizes) or "PIPE" (two), anything else "W".
+    // An HSS row has no dims in the data; its name gives them in inches: depth x width x wall, or OD x wall. The wall is
+    // the nominal one. A name that does not read keeps its blank dims (UNSIZED).
+    const string Num = @"(\d+[- ]\d+/\d+|\d+/\d+|\d+\.\d+|\.\d+|\d+)";
+    static readonly Regex TeeName = new Regex(@"WT\s*\d", RegexOptions.IgnoreCase);
+    static readonly Regex HssName = new Regex(@"HSS\s*[\d.]", RegexOptions.IgnoreCase);
+    static readonly Regex HssSize = new Regex(@"HSS\s*" + Num + @"\s*X\s*" + Num + @"(?:\s*X\s*" + Num + @")?(?![\d./]|\s*X)", RegexOptions.IgnoreCase);
+    public static void ReadShape(SteelMember m)
+    {
+        string name = m.SectionName ?? "";
+        m.Shape = "W";
+        if (TeeName.IsMatch(name)) { m.Shape = "T"; return; }
+        if (!HssName.IsMatch(name)) return;
+        m.Shape = "BOX";
+        Match h = HssSize.Match(name);
+        if (!h.Success) return;
+        bool round = !h.Groups[3].Success;
+        double a = Inches(h.Groups[1].Value), b = round ? a : Inches(h.Groups[2].Value), t = Inches(h.Groups[round ? 2 : 3].Value);
+        if (!(t > 0 && t < Math.Min(a, b) / 2)) return;   // not sizes in this order: left unsized rather than guessed
+        if (round) m.Shape = "PIPE";
+        m.D = a * 0.0254; m.Bf = b * 0.0254; m.Tf = m.Tw = t * 0.0254;
+    }
+    static double Inches(string s)
+    {
+        double v = 0;
+        foreach (string p in s.Split('-', ' '))
+        {
+            string[] f = p.Split('/');
+            v += double.Parse(f[0], CultureInfo.InvariantCulture) / (f.Length > 1 ? double.Parse(f[1], CultureInfo.InvariantCulture) : 1);
+        }
+        return v;
+    }
+
+    // the drawn section, scale = file units per meter; unsized = the W placeholder
+    public static RawViewerWriter.SectionDef Section(SteelMember b, string name, double scale)
+    {
+        bool sized = Sized(b);
+        float d = (float)((sized ? b.D : UD) * scale), bf = (float)((sized ? b.Bf : UBf) * scale), tf = (float)((sized ? b.Tf : UTf) * scale), tw = (float)((sized ? b.Tw : UTw) * scale);
+        if (sized && b.Shape == "T") return RawViewerWriter.SectionDef.Tee(name, d, bf, tf, tw);   // flange on the web direction's side
+        if (sized && b.Shape == "BOX") return RawViewerWriter.SectionDef.Box(name, bf, d, tf);
+        if (sized && b.Shape == "PIPE") return RawViewerWriter.SectionDef.Pipe(name, d, tf);
+        return RawViewerWriter.SectionDef.IShape(name, d, bf, tf, bf, tf, tw);
+    }
 
     public static bool Sized(SteelMember b)
     {
@@ -37,6 +82,13 @@ public static class SteelGeom
     {
         bool sized = Sized(b);
         CpOffsets(b.Cp, (sized ? b.Bf : UBf) * scale / 2, (sized ? b.D : UD) * scale / 2, out oy, out oz);
+        // a tee's centroid is not at mid-depth: placed on it (no code, 10, 11..15), the outline's middle sits below the line
+        if (sized && b.Shape == "T" && (b.Cp < 1 || b.Cp > 9))
+        {
+            double af = b.Bf * b.Tf, aw = (b.D - b.Tf) * b.Tw;
+            double fromTop = (af * b.Tf / 2 + aw * (b.Tf + b.D) / 2) / (af + aw);
+            oz = -(b.D / 2 - fromTop) * scale;
+        }
     }
 
     // The web direction (bottom -> top flange), unit and square to the axis: the CSV YDir, or the

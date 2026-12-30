@@ -75,13 +75,15 @@ Throws "bad db" { & $B ($recipe.Replace('"db": "CDB", "table"', '"db": "XDB", "t
 $rel["G_BAD"] = "not-a-guid"; Throws "malformed GUID" { & $B ($recipe.Replace('"G_D"', '"G_BAD"')) } "not a GUID"
 Check "quote in LIKE escaped" ((& $B ($recipe.Replace('K[0-9]%', "K'1"))).Sql -match "LIKE 'K''1'")
 
-Check "filter is a 0/1 column, not in the WHERE" ($q.KeepColumn -and $q.Sql -match "CASE WHEN .* LIKE 'K\[0-9\]%' THEN 1 ELSE 0 END AS $($q.KeepColumn)" -and ($q.Sql -split "(?m)^WHERE ")[1] -notmatch "LIKE")
+Check "filter is a 0/1 column, not in the WHERE" ($q.KeepColumn -and $q.Sql -match "CASE WHEN .* LIKE 'K\[0-9\]%'\) THEN 1 ELSE 0 END AS $($q.KeepColumn)" -and ($q.Sql -split "(?m)^WHERE ")[1] -notmatch "LIKE")
 Check "no filter: no keep column, TOP stays in the SQL" $(
     $nf = [Voyager.RecipeSql]::Build(($recipe -replace ',\s*"where": \[.*\]', ''), $rel, $iid, "TPLANT", 5); -not $nf.KeepColumn -and $nf.Sql -like "SELECT TOP 5 *")
 Throws "misspelled anchor key" { & $B ($recipe.Replace('"liveMask"', '"livemask"')) } "anchor: unknown key 'livemask' (did you mean 'liveMask'?)"
 Throws "misspelled node key" { & $B ($recipe.Replace('"otherClass"', '"otherClas"')) } "node 'n4': unknown key 'otherClas' (did you mean 'otherClass'?)"
 Throws "misspelled top-level key" { & $B ($recipe.Replace('"where"', '"wheres"')) } "recipe: unknown key 'wheres' (did you mean 'where'?)"
 Throws "misspelled filter key" { & $B ($recipe.Replace('"like"', '"Like"')) } "where: unknown key 'Like' (did you mean 'like'?)"
+Throws "like that is not text" { & $B ($recipe.Replace('"K[0-9]%"', '5')) } "like must be a pattern"
+Throws "empty like list" { & $B ($recipe.Replace('"K[0-9]%"', '[]')) } "like must be a pattern"
 Throws "column key of another kind" { & $B ($recipe.Replace('"table": "TableB"', '"table": "TableB", "dispid": 1')) } "column 'Code': key 'dispid' does not go with"
 Throws "column without a node" { & $B ($recipe.Replace('"name": "Code", "node": "n1"', '"name": "Code"')) } "column 'Code': node missing"
 Throws "misspelled node key on a column" { & $B ($recipe.Replace('"name": "Code", "node"', '"name": "Code", "Node"')) } "column 'Code': unknown key 'Node' (did you mean 'node'?)"
@@ -175,6 +177,9 @@ WHERE b.classid = $($C.start) AND b.persistentFlag & 1024 = 0 AND nm.relationNam
     Check "CSV numbers invariant, round trip" ($r1.V1 -eq "0.31" -and $r1.Z1 -eq "3.5" -and $r1.Code -eq "8")
     $cnt = [Voyager.SqlExplorer]::QueryReadOnly($q.CountSql).Rows[0]
     Check "-Count: rows 3, distinct 3, V1 non-null 2, Code non-null 2" ($cnt["rows"] -eq 3 -and $cnt["distinct Oid"] -eq 3 -and $cnt["V1"] -eq 2 -and $cnt["Code"] -eq 2)
+    $qa = [Voyager.RecipeSql]::Build($recipe.Replace('"K[0-9]%"', '[ "K12%", "Z%" ]'), $rel, $iid, "TPLANT", 0)
+    $ka = @([Voyager.SqlExplorer]::QueryReadOnly($qa.Sql) | Where-Object { $_[$qa.KeepColumn] -eq 1 } | ForEach-Object { $_["Label"] } | Sort-Object)
+    Check "a like list keeps rows that match any pattern" (($ka -join ",") -eq "K12,K12,Z4")
     $topOut = Join-Path $tmp "top.csv"
     foreach ($n in 2, 3) {   # 3 = every kept row: a TOP in the SQL could have spent one on the filtered-out item
         $null = & (Join-Path $tmp "Export-Recipe.ps1") -Recipe items -Top $n -Out $topOut 6>&1
