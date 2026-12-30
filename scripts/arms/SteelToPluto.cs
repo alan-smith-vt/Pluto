@@ -47,7 +47,7 @@ public class SteelMember
     public Vec3 LocalY;           // world coords; ValidY says whether the CSV gave one
     public bool ValidY;
     public string SectionName;
-    public string Shape = "W";    // W | T | BOX | PIPE, from the name (SteelGeom.ReadShape)
+    public string Shape = "W";    // W | T | BOX | PIPE | RECT | L | 2L, from the name (SteelGeom.ReadShape)
     public double D, Bf, Tf, Tw;  // meters; NaN = unknown -> UNSIZED
     public string MemberOid;
     public string Room;
@@ -61,7 +61,7 @@ public class SteelToPluto
     public int RowsRead, RowsKept, MembersBuilt, Unsized, OrientMissing, OrientBad, DimConflicts, ZeroLength;
     public int CpOffCentroid, CpUnmapped;
     public string RoomFilter;
-    // false (default): WT and HSS rows are left out, so a CSV that holds them gives the duct model, the combined view and
+    // false (default): every shape but W is left out, so a CSV that holds them gives the duct model, the combined view and
     // SAP the same W steel as before (they draw and size every row as a W); true: SteelRoomView
     public bool AllShapes;
     public int ShapeSkipped;
@@ -82,7 +82,7 @@ public class SteelToPluto
             "orient: missing={6} badVector={7}  dimConflicts={8}  cp: offCentroid={9} unmapped={10}",
             string.IsNullOrEmpty(RoomFilter) ? "(all)" : RoomFilter,
             RowsRead, RowsKept, MembersBuilt, Unsized, ZeroLength, OrientMissing, OrientBad, DimConflicts,
-            CpOffCentroid, CpUnmapped) + (ShapeSkipped > 0 ? "  WT/HSS left out=" + ShapeSkipped : "");
+            CpOffCentroid, CpUnmapped) + (ShapeSkipped > 0 ? "  not W, left out=" + ShapeSkipped : "");
     }
 
     public List<SteelMember> Build(string csvPath)

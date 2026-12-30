@@ -113,8 +113,8 @@ public static class SteelRoomView
         Write(r, sm, outBase, modelId);
 
         r.Lines.Add(string.Format(Inv, "members: {0} picked, {1} drawn as {2} frames, {3} joints", r.Members.Count, r.Drawn, sm.Frames.Count, sm.Joints.Count));
-        r.Lines.Add("shapes: " + string.Join(", ", new[] { "W", "T", "BOX", "PIPE" }.Where(s => drawn.Any(m => m.Shape == s))
-            .Select(s => (s == "W" ? "W" : s == "T" ? "WT" : s == "BOX" ? "HSS" : "HSS round") + " " + drawn.Count(m => m.Shape == s)).ToArray()));
+        r.Lines.Add("shapes: " + string.Join(", ", new[] { "W|W", "T|WT", "BOX|HSS", "PIPE|HSS round", "RECT|PL", "L|L", "2L|2L" }.Select(s => s.Split('|'))
+            .Where(s => drawn.Any(m => m.Shape == s[0])).Select(s => s[1] + " " + drawn.Count(m => m.Shape == s[0])).ToArray()));
         string[] unread = drawn.Where(m => !SteelGeom.Sized(m)).Select(m => m.SectionName).Distinct(StringComparer.OrdinalIgnoreCase).Take(6).ToArray();
         if (unread.Length > 0) r.Lines.Add("sections without dims (drawn as a placeholder W): " + string.Join(", ", unread));
         r.Lines.Add(string.Format(Inv, "ends: {0} connected, {1} open ({2} of them near other steel: Flag: OPEN_NEAR)", sm.Snapped, sm.Open, sm.OpenNear));

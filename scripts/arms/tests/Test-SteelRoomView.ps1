@@ -100,6 +100,12 @@ Check "2c HSS sizes: fraction, decimal, mixed number, prefix, spaces" ((Shape "H
     (Shape "HSS5-1/2X3-1/2X3/8") -eq "BOX 5.5 3.5 0.375" -and (Shape "XX-HSS12X6X0.625") -eq "BOX 12 6 0.625" -and (Shape "HSS 4 X 4 X 5/16") -eq "BOX 4 4 0.313")
 Check "2c round HSS" ((Shape "HSS6.625X0.280") -eq "PIPE 6.625 6.625 0.28")
 Check "2c an HSS name that does not read stays without dims" ((Shape "HSS6X4") -like "BOX NaN*" -and (Shape "HSS6X4XSTD") -like "BOX NaN*")
+Check "2c plate: thickness x width" ((Shape "PL1x26") -eq "RECT 26 1 1" -and (Shape "XX-PL3/8X6") -eq "RECT 6 0.375 0.375" -and (Shape "PL1-1/4X12") -eq "RECT 12 1.25 1.25")
+Check "2c angle: leg x leg x thickness" ((Shape "L2-1/2x2x1/4") -eq "L 2.5 2 0.25" -and (Shape "XX-L4X4X.375") -eq "L 4 4 0.375")
+Check "2c plates and double angles are not angles; other names stay W" ((Shape "2L4X4X1/4") -like "2L NaN*" -and (Shape "PL1X26X40") -like "RECT NaN*" -and (Shape "RAIL9") -like "W *")
+$a = New-Object SteelMember; $a.SectionName = "L4X4X1/4"; [SteelGeom]::ReadShape($a); $oy = 0.0; $oz = 0.0
+$a.Cp = 1; [SteelGeom]::MemberOffsets($a, 1 / 0.0254, [ref]$oy, [ref]$oz); Check "2c angle placed at its heel: outline 2 in up and right" ([math]::Abs($oy - 2) -lt 1e-6 -and [math]::Abs($oz - 2) -lt 1e-6)
+$a.Cp = 10; [SteelGeom]::MemberOffsets($a, 1 / 0.0254, [ref]$oy, [ref]$oz); Check "2c angle placed at its centroid (AISC x-bar 1.08 in): outline 0.92 in up and right" ([math]::Abs($oy - 0.92) -lt 0.02 -and [math]::Abs($oz - 0.92) -lt 0.02)
 $wt = @(0.2017, 0.1405, 0.0112, 0.0070)
 Check "2c WT keeps the data's dims; W12, W8 are not WT" ((Shape "WT8X15.5" $wt) -like "T 7.94*" -and (Shape "W12X26" $wt) -like "W *" -and (Shape "XX-W8X31" $wt) -like "W *")
 $t = New-Object SteelMember; $t.SectionName = "WT8X15.5"; $t.D, $t.Bf, $t.Tf, $t.Tw = $wt; [SteelGeom]::ReadShape($t)
@@ -108,12 +114,17 @@ $t.Cp = 8; [SteelGeom]::MemberOffsets($t, 1 / 0.0254, [ref]$oy, [ref]$oz); Check
 $t.Cp = 10; [SteelGeom]::MemberOffsets($t, 1 / 0.0254, [ref]$oy, [ref]$oz); Check "2c WT placed at its centroid (AISC y-bar 2.02 in): outline 1.95 in down" ([math]::Abs($oz + 1.95) -lt 0.05)
 $csv3 = Join-Path $tmp "shapes.csv"
 @($cols, (Row "w" 0 0 0 0 0 4 "S1" "W8X31" "0.203,0.203,0.011,0.007" 5 "1,0,0"), (Row "tee" 0 0 3 5 0 3 "S1" "WT8X15.5" "0.2017,0.1405,0.0112,0.0070"),
-  (Row "tube" 0 0 2 5 0 2 "S1" "HSS6X4X1/4" ",,,"), (Row "round" 0 0 1 5 0 1 "S1" "HSS4.000X0.250" ",,,"), (Row "odd" 0 5 1 5 5 1 "S1" "HSS6X4" ",,,")) | Set-Content $csv3
+  (Row "tube" 0 0 2 5 0 2 "S1" "HSS6X4X1/4" ",,,"), (Row "round" 0 0 1 5 0 1 "S1" "HSS4.000X0.250" ",,,"), (Row "odd" 0 5 1 5 5 1 "S1" "HSS6X4" ",,,"),
+  (Row "plate" 0 6 1 5 6 1 "S1" "PL1x26" ",,,"), (Row "angle" 0 7 1 5 7 1 "S1" "L2-1/2x2x1/4" ",,,")) | Set-Content $csv3
 $r = [SteelRoomView]::Build($csv3, @("S1"), (Join-Path $tmp "s"), "t", $null, $tags)
 $rep = $r.Lines -join "`n"
-Check "2c report: shapes, and the name without dims" ($rep -like "*shapes: W 1, WT 1, HSS 2, HSS round 1*" -and $rep -like "*without dims (drawn as a placeholder W): HSS6X4*" -and $r.Unsized -eq 1)
+Check "2c report: shapes, and the name without dims" ($rep -like "*shapes: W 1, WT 1, HSS 2, HSS round 1, PL 1, L 1*" -and $rep -like "*without dims (drawn as a placeholder W): HSS6X4*" -and $r.Unsized -eq 1)
 $old = New-Object SteelToPluto; $old.Progress = $false
-Check "2c the other readers still get the W steel only" ($old.Build($csv3).Count -eq 1 -and $old.ShapeSkipped -eq 4 -and $old.Summary() -like "*WT/HSS left out=4")
+Check "2c the other readers still get the W steel only" ($old.Build($csv3).Count -eq 1 -and $old.ShapeSkipped -eq 6 -and $old.Summary() -like "*not W, left out=6")
+
+# the drawn sections, as written: type names from the viewer's own section table order
+$sec = @("PL1x26", "L2-1/2x2x1/4") | ForEach-Object { $m = New-Object SteelMember; $m.SectionName = $_; [SteelGeom]::ReadShape($m); [SteelGeom]::Section($m, $_, 1 / 0.0254) }
+Check "2c drawn sizes: plate 1 wide x 26 deep, angle 2 wide x 2.5 deep x 1/4" ((($sec[0].Params | ForEach-Object { [math]::Round($_, 3) }) -join " ") -eq "1 26" -and (($sec[1].Params | ForEach-Object { [math]::Round($_, 3) }) -join " ") -eq "2 2.5 0.25")
 
 # 3 the runner
 $log = & (Join-Path $PSScriptRoot "..\..\steel\Build-SteelRooms.ps1") -Room 'R101*', 'R201' -TagOnly -Csv $csv -OutDir (Join-Path $tmp "out") 6>&1 | Out-String
