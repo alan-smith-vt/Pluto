@@ -24,9 +24,12 @@ per-member orientation were already in `RawViewerWriter.SectionDef.IShape` and
 .\Build-SteelRooms.ps1 -Room 'R101' -Refresh         # run the steel recipe first ([[vault/arms/sql-recipes|sql-recipes]])
 ```
 
-- **Rooms:** `R101` takes `R101` and shared values such as `R101/R102`, not `R101A`. `R101*` takes every room starting with `R101`, itself included; `*` works only at the end. A member matching two requests is in the model once. Quote the rooms.
+- **Picked by position (default):** many members have no `Room`, so the tag only says where the room is. The box around a room's tagged members, grown 1 ft (`-PadFt` in plan, `-PadZFt` in height), is the region, and every member in the CSV with at least 2 ft (or half its length) inside it is taken, whatever its own tag. A beam passing through comes in whole. Tagged members are always in. `-TagOnly` = the tagged members alone.
+- The report gives each box's size, how many members were added, and which other rooms they are tagged with. `CHECK: one member stretches the box` = a single tagged member far from the rest, probably a wrong tag. The box is square to X / Y, so an L-shaped or turned room takes some of its neighbours.
+- The box can only find what is in the CSV: a recipe filtered to W shapes has no tubes, channels or angles.
+- **Rooms:** `R101` takes `R101` and shared values such as `R101/R102`, not `R101A`. `R101*` takes every room starting with `R101`, itself included; `*` works only at the end, and each room it finds gets its own box. A member matching two requests is in the model once. Quote the rooms.
 - A request that finds nothing stops the run. The report lists the Room values each request found, with counts.
-- **Groups:** `Room: <value>` (shared steel has its own row), `Steel: <section>` coloured shallow to deep, `End: ...` glyphs, `Flag: OPEN_NEAR`. Hover shows section, joints, releases, `MemberOid`, room and CP.
+- **Groups:** `Room: <value>` (shared steel has its own row, untagged steel is `Room: (no room)`), `Steel: <section>` coloured shallow to deep, `End: ...` glyphs, `Flag: OPEN_NEAR`. Hover shows section, joints, releases, `MemberOid`, room and CP.
 - **Open ends at the edge of the rooms:** steel outside the rooms is not in the model, so a member framing into it shows an open end (pinned or fixed).
 - `-Snap contact` (default) or `centreline`: how ends connect, see the steel model section below.
 - Code: `scripts/arms/SteelRoomView.cs`; test `scripts/arms/tests/Test-SteelRoomView.ps1`.

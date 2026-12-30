@@ -13,11 +13,25 @@ using System.Text;
 // Rooms: a request matches a member when it equals the member's Room or one of its "/" parts (PipeCsvReader.RoomMatch:
 // "R1" takes "R1/R2"). A request ending in * takes every room starting with it ("R1*": R1, R1A, R12). Several requests
 // make one model; a member that matches more than one is in it once.
+//
+// Region (default, user 2026-12-30: much of the steel has no Room): the tagged steel only says where a room is. Each
+// room gets the box around its tagged members' lines, grown by PadFt / PadZFt, and every member of the CSV with at
+// least MinInsideFt (or half its length, if shorter) inside a box is taken, whatever its Room says. Tagged members are
+// always in. A wildcard makes one box per room it finds, not one around them all. Options.Region = false = tags only.
 public static class SteelRoomView
 {
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     static readonly string[] Needed = { "MemberOid", "X0", "Y0", "Z0", "X1", "Y1", "Z1", "SectionName", "D", "Bf", "Tf", "Tw",
         "YDirX", "YDirY", "YDirZ", "Room", "CP" };
+
+    public class Options
+    {
+        public bool Region = true;
+        public double PadFt = 1, PadZFt = 1;   // plan / height
+        public double MinInsideFt = 2;         // more than the pad: a neighbour's beam that only ends on the box stays out
+    }
+
+    class Box { public string Room; public int Tagged; public double[] Lo, Hi; public string Note = ""; }   // meters, before the pad
 
     public class Result
     {
@@ -25,7 +39,7 @@ public static class SteelRoomView
         public List<string> Requests;
         public List<SteelMember> Members;
         public SteelModel Model;
-        public int RowsRead, NoRoom, Drawn, Unsized, OrientDefaulted;
+        public int RowsRead, NoRoom, Tagged, ByPosition, Drawn, Unsized, OrientDefaulted;
         public List<string> NotDrawn = new List<string>();   // zero length, or both ends on one joint
         public List<string> Lines = new List<string>();      // the report
     }
@@ -48,8 +62,9 @@ public static class SteelRoomView
         return l;
     }
 
-    public static Result Build(string csvPath, string[] rooms, string outBase, string modelId, SteelModel.Settings settings)
+    public static Result Build(string csvPath, string[] rooms, string outBase, string modelId, SteelModel.Settings settings, Options opt)
     {
+        opt = opt ?? new Options();
         var r = new Result(); r.Requests = Parse(rooms);
         string header; using (var rd = new StreamReader(csvPath)) header = rd.ReadLine() ?? "";
         var cols = header.Split(',').Select(c => c.Trim().Trim('"')).ToArray();
@@ -80,6 +95,9 @@ public static class SteelRoomView
         }
         if (none.Count > 0) throw new Exception("no steel in room " + string.Join("; ", none.ToArray()));
 
+        r.Tagged = r.Members.Count;
+        if (opt.Region) TakeRegion(r, all, opt);
+
         SteelModel sm = SteelModel.Build(r.Members, settings);
         r.Model = sm;
         if (sm.Frames.Count == 0) throw new Exception("every member of these rooms has zero length");
@@ -94,12 +112,90 @@ public static class SteelRoomView
 
         Write(r, sm, outBase, modelId);
 
-        r.Lines.Add(string.Format(Inv, "members: {0} in the rooms, {1} drawn as {2} frames, {3} joints", r.Members.Count, r.Drawn, sm.Frames.Count, sm.Joints.Count));
+        r.Lines.Add(string.Format(Inv, "members: {0} picked, {1} drawn as {2} frames, {3} joints", r.Members.Count, r.Drawn, sm.Frames.Count, sm.Joints.Count));
         r.Lines.Add(string.Format(Inv, "ends: {0} connected, {1} open ({2} of them near other steel: Flag: OPEN_NEAR)", sm.Snapped, sm.Open, sm.OpenNear));
         r.Lines.Add(string.Format(Inv, "checks: {0} without dims (UNSIZED STEEL), {1} with a default orientation, {2} not drawn (no length){3}", r.Unsized, r.OrientDefaulted,
             r.NotDrawn.Count, r.NotDrawn.Count > 0 ? ": " + string.Join(" ", r.NotDrawn.Take(5).ToArray()) : ""));
-        r.Lines.Add(string.Format(Inv, "whole CSV: {0} members, {1} with no room (never picked)", r.RowsRead, r.NoRoom));
+        r.Lines.Add(string.Format(Inv, "whole CSV: {0} members, {1} with no room ({2} of them picked)", r.RowsRead, r.NoRoom, r.Members.Count(m => m.Room.Trim().Length == 0)));
         return r;
+    }
+
+    // the boxes of the requested rooms, and every member inside one added to r.Members (CSV order)
+    static void TakeRegion(Result r, List<SteelMember> all, Options opt)
+    {
+        const double ft = 0.3048;
+        var rooms = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string q in r.Requests)
+        {
+            if (!q.EndsWith("*")) { rooms.Add(q); continue; }
+            foreach (SteelMember m in r.Members.Where(x => PipeCsvReader.RoomMatch(x.Room, q)))
+            {
+                string[] parts = m.Room.Split(new[] { '/', ',', ';' }).Select(x => x.Trim()).Where(x => x.Length > 0 && PipeCsvReader.RoomMatch(x, q)).ToArray();
+                if (parts.Length == 0) rooms.Add(m.Room.Trim()); else foreach (string p in parts) rooms.Add(p);
+            }
+        }
+        var boxes = new List<Box>();
+        foreach (string room in rooms) boxes.Add(MakeBox(room, r.Members.Where(m => PipeCsvReader.RoomMatch(m.Room, room)).ToList()));
+        foreach (Box b in boxes)
+        {
+            r.Lines.Add(string.Format(Inv, "box {0}: {1:0.#} x {2:0.#} ft in plan, {3:0.#} ft high, from {4} tagged members", b.Room,
+                (b.Hi[0] - b.Lo[0]) / ft, (b.Hi[1] - b.Lo[1]) / ft, (b.Hi[2] - b.Lo[2]) / ft, b.Tagged));
+            if (b.Note != "") r.Lines.Add(b.Note);
+        }
+
+        var pad = new[] { opt.PadFt * ft, opt.PadFt * ft, opt.PadZFt * ft };
+        var tagged = new HashSet<SteelMember>(r.Members);
+        var picked = new List<SteelMember>(); var added = new List<SteelMember>();
+        foreach (SteelMember m in all)
+        {
+            if (tagged.Contains(m)) { picked.Add(m); continue; }
+            double len = Math.Sqrt(Sq(m.P1.X - m.P0.X) + Sq(m.P1.Y - m.P0.Y) + Sq(m.P1.Z - m.P0.Z));
+            if (len < 1e-6) continue;
+            double need = Math.Min(len / 2, opt.MinInsideFt * ft) - 1e-9;
+            if (!boxes.Any(b => InsideShare(m, b, pad) * len >= need)) continue;
+            picked.Add(m); added.Add(m);
+        }
+        r.Members = picked; r.ByPosition = added.Count;
+        int blank = added.Count(m => m.Room.Trim().Length == 0);
+        r.Lines.Add(string.Format(Inv, "by position: {0} tagged + {1} added ({2} with no room, {3} tagged with another room{4})", r.Tagged, added.Count, blank, added.Count - blank,
+            added.Count > blank ? ": " + string.Join(", ", added.Where(m => m.Room.Trim().Length > 0).GroupBy(m => m.Room.Trim(), StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(g => g.Count()).Take(8).Select(g => g.Key + " (" + g.Count() + ")").ToArray()) : ""));
+    }
+
+    static double Sq(double x) { return x * x; }
+
+    static Box MakeBox(string room, List<SteelMember> ms)
+    {
+        var b = new Box { Room = room, Tagged = ms.Count, Lo = new double[3], Hi = new double[3] };
+        for (int k = 0; k < 3; k++)
+        {
+            var lo = ms.OrderBy(m => Math.Min(C(m.P0, k), C(m.P1, k))).ToList();
+            var hi = ms.OrderByDescending(m => Math.Max(C(m.P0, k), C(m.P1, k))).ToList();
+            b.Lo[k] = Math.Min(C(lo[0].P0, k), C(lo[0].P1, k)); b.Hi[k] = Math.Max(C(hi[0].P0, k), C(hi[0].P1, k));
+            if (ms.Count < 3) continue;
+            // one member alone far out (a wrong tag?) stretches the box: said, not corrected
+            double gLo = Math.Min(C(lo[1].P0, k), C(lo[1].P1, k)) - b.Lo[k], gHi = b.Hi[k] - Math.Max(C(hi[1].P0, k), C(hi[1].P1, k));
+            string ax = "XYZ".Substring(k, 1);
+            if (gLo > 10 * 0.3048) b.Note += (b.Note != "" ? "\n" : "") + string.Format(Inv, "  CHECK: one member stretches the box {0:0} ft in -{1}: {2}", gLo / 0.3048, ax, lo[0].MemberOid);
+            if (gHi > 10 * 0.3048) b.Note += (b.Note != "" ? "\n" : "") + string.Format(Inv, "  CHECK: one member stretches the box {0:0} ft in +{1}: {2}", gHi / 0.3048, ax, hi[0].MemberOid);
+        }
+        return b;
+    }
+
+    static double C(Vec3 p, int k) { return k == 0 ? p.X : k == 1 ? p.Y : p.Z; }
+
+    // the share (0..1) of a member's line inside the padded box
+    static double InsideShare(SteelMember m, Box b, double[] pad)
+    {
+        double t0 = 0, t1 = 1;
+        for (int k = 0; k < 3; k++)
+        {
+            double p = C(m.P0, k), d = C(m.P1, k) - p, lo = b.Lo[k] - pad[k], hi = b.Hi[k] + pad[k];
+            if (Math.Abs(d) < 1e-9) { if (p < lo || p > hi) return 0; continue; }
+            double a = (lo - p) / d, z = (hi - p) / d;
+            t0 = Math.Max(t0, Math.Min(a, z)); t1 = Math.Min(t1, Math.Max(a, z));
+        }
+        return Math.Max(0, t1 - t0);
     }
 
     // inches, Z up, recentred on whole feet (the offset is in the sidecar's units.worldOffset)
@@ -125,7 +221,7 @@ public static class SteelRoomView
         for (int i = 0; i < sm.Frames.Count; i++)
         {
             SteelMember m = sm.Members[sm.Frames[i].Source];
-            string room = m.Room.Trim();
+            string room = m.Room.Trim(); if (room.Length == 0) room = "(no room)";
             labels[i + 1] += " | room " + room + " | CP " + m.Cp;
             List<uint> ids; if (!byRoom.TryGetValue(room, out ids)) { ids = new List<uint>(); byRoom[room] = ids; } ids.Add((uint)(i + 1));
             if (SteelGeom.Sized(m) && !depth.ContainsKey(m.SectionName)) depth[m.SectionName] = m.D;

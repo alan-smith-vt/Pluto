@@ -24,7 +24,8 @@ function Row($oid, $x0, $y0, $z0, $x1, $y1, $z1, $room, $sec = "W12X26", $dims =
   (Row "nodim"  0 40 3 5 40 3  "R301"      "W99X1" ",,," 8 ",,"),
   (Row "zero"   0 41 3 0 41 3  "R301"),
   (Row "none"   0 50 3 5 50 3  "")) | Set-Content $csv
-function Pick([string[]]$rooms) { ([SteelRoomView]::Build($csv, $rooms, (Join-Path $tmp "m"), "t", $null).Members | ForEach-Object { $_.MemberOid }) -join " " }
+$tags = New-Object 'SteelRoomView+Options'; $tags.Region = $false
+function Pick([string[]]$rooms) { ([SteelRoomView]::Build($csv, $rooms, (Join-Path $tmp "m"), "t", $null, $tags).Members | ForEach-Object { $_.MemberOid }) -join " " }
 
 # 1 rooms
 Check "1 a room takes its own and its shared steel, not its variants" ((Pick "R101") -eq "col beam shared")
@@ -41,10 +42,10 @@ Fails "1 * in the middle" { Pick "R*1" } "only allowed at the end"
 Fails "1 * alone" { Pick "*" } "at least one character"
 Fails "1 nothing given" { Pick " , " } "no room given"
 Set-Content (Join-Path $tmp "bad.csv") ($cols.Replace("YDirZ", "ZDirZ"))
-Fails "1 a missing column is named" { [SteelRoomView]::Build((Join-Path $tmp "bad.csv"), @("R101"), (Join-Path $tmp "m"), "t", $null) } "no column YDirZ"
+Fails "1 a missing column is named" { [SteelRoomView]::Build((Join-Path $tmp "bad.csv"), @("R101"), (Join-Path $tmp "m"), "t", $null, $tags) } "no column YDirZ"
 
 # 2 model and files
-$r = [SteelRoomView]::Build($csv, @("R101*", "R102"), (Join-Path $tmp "m"), "t", $null)
+$r = [SteelRoomView]::Build($csv, @("R101*", "R102"), (Join-Path $tmp "m"), "t", $null, $tags)
 Check "2 column split by the two beams: 3 + 4 frames, all 5 members drawn" ($r.Model.Frames.Count -eq 7 -and $r.Drawn -eq 5)
 $sc = Get-Content $r.SidecarPath -Raw | ConvertFrom-Json
 $g = @{}; foreach ($x in $sc.groups.items) { $g[$x.name] = $x }
@@ -54,11 +55,43 @@ $roomIds = @($g.Keys | Where-Object { $_ -like "Room: *" } | ForEach-Object { $g
 $secIds = @($g.Keys | Where-Object { $_ -like "Steel: *" } | ForEach-Object { $g[$_].members[0].ids })
 Check "2 every frame in one room and one section group" ($roomIds.Count -eq 7 -and @($roomIds | Sort-Object -Unique).Count -eq 7 -and $secIds.Count -eq 7)
 Check "2 end glyphs: hinges and open ends" ($g.ContainsKey("End: hinged") -and $g.ContainsKey("End: open-pinned") -and $g.ContainsKey("End: open-fixed"))
-$r = [SteelRoomView]::Build($csv, @("R301"), (Join-Path $tmp "m3"), "t", $null)
+$r = [SteelRoomView]::Build($csv, @("R301"), (Join-Path $tmp "m3"), "t", $null, $tags)
 Check "2 no dims, default orientation and zero length are counted" ($r.Unsized -eq 1 -and $r.OrientDefaulted -eq 1 -and ($r.NotDrawn -join " ") -eq "zero" -and $r.NoRoom -eq 1)
 
+# 2b region: the tagged steel gives the box, everything in it is taken. Room Q1 is 10 x 10 x 4 m; 1 ft = 0.3048 m
+$csv2 = Join-Path $tmp "region.csv"
+@($cols,
+  (Row "t1"      0 0 4   10 0 4    "Q1"),
+  (Row "t2"      0 10 0  0 10 4    "Q1"),
+  (Row "t3"      10 0 0  10 0 4    "Q1/Q2"),
+  (Row "blank"   0 5 4   10 5 4    ""),
+  (Row "wrong"   5 0 4   5 10 4    "Q9"),
+  (Row "through" -20 6 4 30 6 4    ""),
+  (Row "touch"   10 5 4  20 5 4    ""),
+  (Row "short"   10.1 7 4 10.1 7 4.3 ""),
+  (Row "above"   0 5 9   10 5 9    ""),
+  (Row "post"    3 3 4   3 3 8     ""),
+  (Row "away"    40 0 4  50 0 4    ""),
+  (Row "q3"      60 0 4  70 0 4    "Q3"),
+  (Row "q3b"     60 5 0  60 5 4    "Q3"),
+  (Row "between" 40 2 4  45 2 4    "")) | Set-Content $csv2
+function Region([string[]]$rooms, $padZ = 1) {
+    $o = New-Object 'SteelRoomView+Options'; $o.PadZFt = $padZ
+    $script:rr = [SteelRoomView]::Build($csv2, $rooms, (Join-Path $tmp "q"), "t", $null, $o); ($script:rr.Members | ForEach-Object { $_.MemberOid }) -join " "
+}
+Check "2b untagged, wrongly tagged and passing-through steel in the box is taken; a beam only ending on it, steel above and away are not" ((Region "Q1") -eq "t1 t2 t3 blank wrong through short")
+Check "2b counts: 3 tagged, 4 added, 3 of them with no room" ($rr.Tagged -eq 3 -and $rr.ByPosition -eq 4 -and (($rr.Lines -join "`n") -like "*3 tagged + 4 added (3 with no room, 1 tagged with another room: Q9 (1))*"))
+Check "2b the box is reported" (($rr.Lines -join "`n") -like "*box Q1: 32.8 x 32.8 ft in plan, 13.1 ft high, from 3 tagged members*")
+Check "2b PadZFt reaches higher steel" ((Region "Q1" 17) -eq "t1 t2 t3 blank wrong through short above post")
+Check "2b a wildcard boxes each room, not the space between them" ((Region "Q*") -notmatch "between|away" -and (Region "Q*") -match "q3 q3b")
+$g2 = (Get-Content $rr.SidecarPath -Raw | ConvertFrom-Json).groups.items | ForEach-Object { $_.name }
+Check "2b steel with no room has its own group" ($g2 -contains "Room: (no room)")
+Add-Content $csv2 (Row "stray" 200 0 4 205 0 4 "Q1")
+$null = Region "Q1"
+Check "2b one far tagged member is pointed out" (($rr.Lines -join "`n") -match "CHECK: one member stretches the box \d+ ft in \+X: stray")
+
 # 3 the runner
-$log = & (Join-Path $PSScriptRoot "..\..\steel\Build-SteelRooms.ps1") -Room 'R101*', 'R201' -Csv $csv -OutDir (Join-Path $tmp "out") 6>&1 | Out-String
+$log = & (Join-Path $PSScriptRoot "..\..\steel\Build-SteelRooms.ps1") -Room 'R101*', 'R201' -TagOnly -Csv $csv -OutDir (Join-Path $tmp "out") 6>&1 | Out-String
 Check "3 runner writes both files, named by the rooms" ((Test-Path (Join-Path $tmp "out\steel_R101x_R201.bin")) -and (Test-Path (Join-Path $tmp "out\steel_R101x_R201.features.json")))
 Check "3 runner reports what each request found" ($log -match "room R101\*: 4 members: R101 \(2\), R101/R102 \(1\), R101A \(1\)" -and $log -match "room R201: 1 members")
 
