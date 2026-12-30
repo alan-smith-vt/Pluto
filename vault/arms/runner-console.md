@@ -10,7 +10,8 @@ created: 2026-12-30
 
 What `Build-Pipe.ps1` and `Build-Frame.ps1` show in their window, and so what the pipe and frame workbooks' menus
 show: `scripts/lib/Console.ps1`, with the menu and the viewer's lines in `scripts/lib/WorkbookRun.ps1`. Since
-2026-12-30 it is laid out as CalcFlow's console is, so that the tools read alike.
+2026-12-30 it is laid out as CalcFlow's console is, so that the tools read alike. The same day `Run-Caesar.ps1`,
+`Run-StaadFrame.ps1` and `Run-Sap.ps1` took it too.
 
 **State:** checked under PowerShell 7 with the colours off. Not yet seen in Windows PowerShell 5.1's own window, where
 the colours and the wait line show.
@@ -75,6 +76,12 @@ the colours and the wait line show.
 > - **Before the title** (switches that do not go together, an input that is not there): one red line, `STOPPED: why`.
 > - **Not laid out:** the frame runner's probes (`-Probe`, `-StdProbe`, `-ProbeCheck`). Their lines show under their
 >   tags, as every run's did before.
+> - **`Run-Caesar.ps1`:** the job, the results (load cases, what each file gave), the viewer files, the viewer; its
+>   own menu for a job's results ([[vault/arms/caesar-to-viewer|caesar-to-viewer]]).
+> - **`Run-StaadFrame.ps1`:** STAAD's output read, the viewer files. The reader's own progress bars are replaced by a
+>   wait line; a file it cannot hold stops with each reason as an item.
+> - **`Run-Sap.ps1`:** SAP2000, the model opened, the analysis, each file written, SAP's warnings. Its log is kept
+>   only with `-Export`, beside what that writes.
 > - `NO_COLOR` turns the colours off. `PLUTO_CONSOLE=tidy` or `=plain` forces a form.
 
 > [!info]- For a program: the plain form, which did not change
@@ -85,6 +92,10 @@ the colours and the wait line show.
 > Thirty-six runs of both runners, kept from before the layout, give the same lines and exit codes after it: workbooks
 > written, files written, a workbook with errors, a file changed outside, refusals, a yes that is needed, STAAD run
 > with a stand-in for the engine (ending well, with an error, not found), refresh, the launcher, a new workbook.
+>
+> The three `Run-*` runners: twelve runs kept from before give the same step lines, the same `RESULT` and the same
+> exit codes. For a program their steps run with no error handling added around them, so an error is the one it
+> always was. `Run-Sap.ps1` ran against a made-up SAP session here, not SAP2000 itself.
 >
 > The menu's own lines are for a person in both forms: its head and its prompt are worded anew.
 
@@ -101,6 +112,8 @@ the colours and the wait line show.
 > | `Result <json> <first> [tail]` | the end: `RESULT {json}`, or the block DONE |
 > | `Fail <message> [do]` | the error: `RESULT {"error"}`, or the block STOPPED; exit 1 |
 > | `Stop-Build`, `Start-Rebuild` | a save that does not build, and a save built again, while the run goes on |
+| `Open-RunLog <logBase>` | the log opened later, by a runner that learns where its files go as it runs |
+| `Write-MenuHead`, `Write-MenuItems`, `Read-MenuAnswer`, `Invoke-MenuStep`, `Wait-MenuEnter` | the menu's parts (`WorkbookRun.ps1`), for a runner with a menu of its own |
 > | `Close-Run <kind> <head> <lines> <items> <do>` | the closing block itself |
 >
 > The names follow CalcFlow's (`Write-CfStep`, `Write-CfSub`, `Close-Cf`, `Start-CfRun`). A runner's parameters are

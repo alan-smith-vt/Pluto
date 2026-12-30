@@ -76,7 +76,8 @@ Purging it means rewriting the branch's history.
 - the console of `Build-Frame.ps1` and `Build-Pipe.ps1`, laid out as CalcFlow's on 2026-12-30
   ([[vault/arms/runner-console|runner-console]], [[vault/handoffs/handoff-2026-12-30b|handoff-2026-12-30b]]), in
   Windows PowerShell 5.1's own window: the colours, the wait line, the menu's "Press Enter" (checked under pwsh 7
-  only);
+  only). The same for `Run-Caesar.ps1`, `Run-StaadFrame.ps1` and `Run-Sap.ps1`; and the launcher for CAESAR's
+  results (`Run-Caesar.ps1 -Launcher`, [[vault/arms/caesar-to-viewer|caesar-to-viewer]]) on a real job's output;
 - the user's workbook: `-In <it>.xlsx -Xlsx -Out <new>` splits its frames (insertion points kept). Then `-Std` from
   the new workbook should have no auto mesh refusals;
 - optional: whether `RA` gives SAP's leg arrangement (STAAD's `ST` is its mirror image), if drawings or STAAD's angle

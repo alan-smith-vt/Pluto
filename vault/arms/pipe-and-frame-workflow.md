@@ -94,10 +94,17 @@ spreadsheets) is not part of this pipeline; see STAAD in the [[vault/arms/Arms m
 >   with no output switch writes the `.cii`, plus `<base>.nodes.csv` with the node numbers by position.
 
 > [!info]- Look at CAESAR's results in the viewer
-> `... scripts\caesar\Run-Caesar.ps1 -Neutral "<project dir>\job.cii" -Results "<project dir>\job.xlsx" -Out
-> "<project dir>\viewer\job"`. The CAESAR output workbook gives per-case displacements, element forces, code stresses
-> and restraint loads ([[vault/arms/caesar-to-viewer|caesar-to-viewer]]). Drop the `.bin` and the `.features.json` on
-> the viewer together.
+> 1. In CAESAR II, send the job's output reports to Excel (displacements, restraint summary, local element forces,
+>    stresses) and save the workbook beside the `.cii`.
+> 2. From a pipe workbook: its menu's choice 4, "CAESAR's results". For a job with no workbook, once:
+>    `... scripts\caesar\Run-Caesar.ps1 -Neutral "<project dir>\job.cii" -Launcher`, then double-click
+>    `job - results.cmd`.
+> 3. In that menu: 3 adds the output workbook, 2 opens the viewer with the results. More workbooks of the same job
+>    (other load cases, a later export) are added the same way: their cases add up.
+>
+> By hand: `... Run-Caesar.ps1 -Neutral "<project dir>\job.cii" -Results "<project dir>\job.xlsx" -View`. The
+> output workbook gives per-case displacements, element forces, code stresses and restraint loads
+> ([[vault/arms/caesar-to-viewer|caesar-to-viewer]]).
 
 > [!info]- The SAP check model of a CAESAR job
 > The same pipe, loads and supports as frames, links and loads, for member forces and support reactions. No code

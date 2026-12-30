@@ -43,7 +43,9 @@ This is the only route that runs on the production machine (no Python). Unified
 | self test: 20 ft beam, 10 kip midspan → 5 kip, 50 kip-ft | `WriteTestBeamS2k` | `-SelfTest <dir>` | install check |
 
 `Run-Sap.ps1` prints `[step]` progress lines and, on success, ends with `RESULT {json}` (version, counts,
-groups, units, cases, output paths). A failure throws, with no `RESULT` line. Steps run in a fixed order:
+groups, units, cases, output paths). A failure throws, with no `RESULT` line. That is what a program reads (Python,
+`Build-Frame.ps1 -Open`), and it did not change on 2026-12-30, when a person at a console got the laid-out report
+of the other runners ([[vault/arms/runner-console|runner-console]]; not yet run against a real SAP2000). Steps run in a fixed order:
 attach → open → axes → run → tables → results → export.
 
 ## Facts the code relies on

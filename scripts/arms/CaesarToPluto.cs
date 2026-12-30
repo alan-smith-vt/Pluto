@@ -129,6 +129,7 @@ public class CaesarExportResult
     public bool ResultsRead;               // a workbook was read and gave at least one load case
     public List<string> LoadCaseNames = new List<string>();
     public List<string> TablesRead = new List<string>(), TablesSkipped = new List<string>();
+    public List<string> ResultsFiles = new List<string>();     // several results workbooks read as one: what each gave
     public int DispCases, DispCasesDropped, DispNodesFilled, DispNodesMissing;
     public int ForceCases, StressCases, RestraintCases, SegmentsMapped, SegmentsUnmapped, RestraintLoadNodes, RestraintLoadNodesOff;
     public int Components, Supports;      // beam components; sidecar support items (one per support node)
@@ -164,6 +165,7 @@ public class CaesarExportResult
                 DispNodesFilled > 0 || DispNodesMissing > 0 ? ", " + DispNodesFilled + " node value(s) filled from neighbours, " + DispNodesMissing + " left empty" : "",
                 ForceCases, StressCases, SegmentsMapped, SegmentsUnmapped > 0 ? " (" + SegmentsUnmapped + " not on the pipe)" : "",
                 RestraintCases, RestraintLoadNodes, RestraintLoadNodesOff > 0 ? " (" + RestraintLoadNodesOff + " node(s) off the pipe: not shown)" : ""));
+            foreach (string f in ResultsFiles) sb.AppendLine("  file    " + f);
             foreach (string t in TablesRead) sb.AppendLine("  read    " + t);
             foreach (string t in TablesSkipped) sb.AppendLine("  skipped " + t);
         }
@@ -361,6 +363,7 @@ public static class CaesarToPluto
         {
             rr = CaesarResults.Read(resultsPath);       // throws on a missing, unreadable or .xls file
             foreach (string w0 in rr.Warnings) res.Warnings.Add("results: " + w0);
+            res.ResultsFiles.AddRange(rr.Files);
             res.TablesRead.AddRange(rr.TablesRead);
             res.TablesSkipped.AddRange(rr.TablesSkipped);
             if (rr.Cases.Count == 0)

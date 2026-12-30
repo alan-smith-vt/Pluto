@@ -462,7 +462,8 @@ static class PipeWorkbookGui
         {
             new WbLink(WbRun.Lit(run.MenuCmd), "\u25B6  Open the menu",
                        "Runs \"" + run.MenuCmd + "\" beside this workbook, a numbered menu: write " + run.Out + ".cii for CAESAR II, write the viewer files, " +
-                       "write them and open the 3D viewer (it follows this workbook: every save shows there). Each step shows its report and comes back to the menu."),
+                       "write them and open the 3D viewer (it follows this workbook: every save shows there), and, once CAESAR has run the .cii, its results in the viewer. " +
+                       "Each step shows its report and comes back to the menu."),
         };
         if (run.Viewer != null)
             links.Add(new WbLink(WbRun.Lit(run.Viewer), "Open Pluto's viewer", "Then Choose files... and pick " + run.Out + ".bin and " + run.Out + ".features.json together (Chrome or Edge)."));

@@ -1,4 +1,5 @@
-# The runners' console report (Build-Frame.ps1, Build-Pipe.ps1). Dot-source it at the top of a runner:
+# The runners' console report (Build-Frame.ps1, Build-Pipe.ps1; Run-Caesar.ps1, Run-StaadFrame.ps1 and Run-Sap.ps1 since
+# 2026-12-30). Dot-source it at the top of a runner:
 #   . (Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) "lib") "Console.ps1")
 # Windows PowerShell 5.1; nothing here needs the C# batch. The report has two forms:
 #   plain   for a program reading the output (redirected or piped): one line per message, "[step   ] text", and a last
@@ -30,6 +31,7 @@
 #   Lines <step> <text>          a working line of several lines, each said
 #   Start-Run <what> <dir> <logBase>   the title; the log opened at <logBase>.build.log (none: -ShowWork shows the
 #                                working lines instead). From here on the run is laid out
+#   Open-RunLog <logBase>        the log opened later, by a runner that learns where its files go as it runs
 #   Begin-Step <name>            the step in hand, for the line a failure writes ("<name>  STOPPED")
 #   Write-Step <name> <outcome> <kind> [subs]   one line a step; kind: ok, same (nothing to do), wait, stop, off
 #   Write-Sub <text> [mark] [colour]            a line under the step just written
@@ -71,7 +73,7 @@ $script:NotePhases = @(); $script:NoteTitle = "the model"
 # lines and its "What to do"
 $script:Laid = $false; $script:ShowWork = ($env:PLUTO_DETAIL -eq "1"); $script:Hue = (-not $env:NO_COLOR)
 $script:LogFile = ""; $script:LogWait = New-Object 'System.Collections.Generic.List[string]'
-$script:StepNo = 0; $script:Doing = ""; $script:Compact = $false; $script:Rule = 62; $script:RunDir = ""; $script:Waiting = 0
+$script:StepNo = 0; $script:Doing = ""; $script:Compact = $false; $script:Rule = 62; $script:RunDir = ""; $script:Waiting = 0; $script:RunWhat = ""
 $script:Pend = New-Object System.Collections.ArrayList
 $script:Refused = New-Object 'System.Collections.Generic.List[string]'
 $script:Problems = $null; $script:StopDo = @(); $script:FixDo = @(); $script:CompactHint = ""
@@ -156,7 +158,7 @@ function Say([string]$step, [string]$text, [string]$color) {
         $script:Tally[$step] = 1 + [int]$script:Tally[$step]
         if ($step -eq "warn") { [void]$script:Pend.Add(@("!", $text, "Yellow")) }
         elseif ($step -eq "refuse") { $script:Refused.Add($text) }
-        elseif ($step -eq "notice") { $script:NoteList.Add($text) }
+        elseif ($step -eq "notice" -or $step -eq "note") { $script:NoteList.Add($text) }
         if ($script:ShowWork) { Write-Work $step $text }
         return
     }
@@ -213,7 +215,7 @@ function Fail([string]$msg, [string[]]$do) {
         # before the title (the switches do not go together, the input is not there): the word, and why
         Flush-Notes
         $lead = " STOPPED: "; $first = $true
-        foreach ($line in (Wrap ($msg -replace '^Build-(Pipe|Frame): ', '') ([Math]::Max(30, $script:Wide - $lead.Length)))) {
+        foreach ($line in (Wrap ($msg -replace '^(Build|Run)-[A-Za-z]+: ', '') ([Math]::Max(30, $script:Wide - $lead.Length)))) {
             $out = $(if ($first) { $lead + $line } else { (" " * $lead.Length) + $line })
             if ($script:Hue) { Write-Host $out -ForegroundColor Red } else { Write-Host $out }
             $first = $false
@@ -262,14 +264,8 @@ function Start-Run([string]$what, [string]$dir, [string]$logBase, [switch]$ShowW
     $script:Laid = $true; $script:RunDir = $dir
     if ($ShowWork) { $script:ShowWork = $true }
     $stamp = Get-Date
-    if ($logBase) {
-        try {
-            $script:LogFile = $logBase + ".build.log"
-            [IO.File]::WriteAllText($script:LogFile, ("Pluto, {0}, {1}`r`n{2}`r`n`r`n" -f $what, $stamp.ToString("yyyy-MM-dd HH:mm:ss"), $dir))
-            foreach ($l in $script:LogWait) { [IO.File]::AppendAllText($script:LogFile, $l + "`r`n") }
-        } catch { $script:LogFile = "" }
-    }
-    $script:LogWait.Clear()
+    $script:RunWhat = $what
+    if ($logBase) { Open-RunLog $logBase }
     $left = " Pluto  -  {0}" -f $what
     $leaf = $(if ($dir) { [IO.Path]::GetFileName($dir.TrimEnd('\', '/')) } else { "" })
     $right = "{0}   {1}" -f $leaf, $stamp.ToString("d MMM HH:mm", [Globalization.CultureInfo]::InvariantCulture)
@@ -277,6 +273,19 @@ function Start-Run([string]$what, [string]$dir, [string]$logBase, [switch]$ShowW
     Write-Show ("=" * $script:Rule) "DarkGray"
     Write-Show ($left + (" " * [Math]::Max(2, $script:Rule - $left.Length - $right.Length)) + $right) "White"
     Write-Show ("=" * $script:Rule) "DarkGray"
+}
+
+# The run's log opened at <logBase>.build.log, the lines said so far going in first: by Start-Run, or later by a runner
+# that knows where its files go only once it has opened its model (Run-Sap.ps1 -Export).
+function Open-RunLog([string]$logBase) {
+    if (-not ($script:Tidy -and $script:Laid) -or -not $logBase -or $script:LogFile) { return }
+    try {
+        $file = $logBase + ".build.log"
+        [IO.File]::WriteAllText($file, ("Pluto, {0}, {1}`r`n{2}`r`n`r`n" -f $script:RunWhat, (Get-Date).ToString("yyyy-MM-dd HH:mm:ss"), [IO.Path]::GetDirectoryName($logBase)))
+        foreach ($l in $script:LogWait) { [IO.File]::AppendAllText($file, $l + "`r`n") }
+        $script:LogFile = $file
+        $script:LogWait.Clear()
+    } catch { $script:LogFile = "" }
 }
 
 # the step in hand: a failure writes its line as "<name>  STOPPED"
@@ -392,7 +401,7 @@ function Note-Problems($err) {
 function Stop-Run([string]$msg, [string[]]$do) {
     if (-not ($script:Tidy -and $script:Laid)) { return }
     if ($script:Doing) { Write-Step $script:Doing "STOPPED" "stop" }
-    $head = $msg -replace '^Build-(Pipe|Frame): ', ''
+    $head = $msg -replace '^(Build|Run)-[A-Za-z]+: ', ''
     $lines = @(); $items = @()
     if ($script:Problems) {
         $all = @($script:Problems.Items)

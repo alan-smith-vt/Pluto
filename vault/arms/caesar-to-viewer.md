@@ -36,13 +36,32 @@ powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\
   - An `.xlsx` or `.csv` is read directly, also while it is open in Excel.
   - An `.xls` (Excel 97-2003) or `.xlsb` goes through Excel first. It is opened read-only with macros, events and prompts off, saved as a temporary `.xlsx` under `%TEMP%`, and deleted after the export. This needs Excel on the machine; otherwise save the workbook as `.xlsx` yourself.
   - Without `-Results`, or when no report tab is recognised, the export is geometry only.
+  - **Several files are read as one** (2026-12-30, results appended): `-Results "a.xlsx" "b.xlsx"`, in that order.
+    The load cases of each add up; a table for a case in a later file takes the place of an earlier file's (an
+    analysis exported again). A case number two files define differently is a warning: they are then not of one
+    analysis. Cases are told apart by CAESAR's case number.
+- **`-View`** (2026-12-30): after the export, Pluto's viewer with the model, as `Build-Pipe.ps1 -View` shows a
+  workbook's ([[vault/arms/pipe-workbook|pipe-workbook]]). It is served to this machine only until Enter is pressed
+  in the runner's window. Meanwhile it follows the `.cii` and the results files: when one is saved again (CAESAR's
+  output exported again), the viewer's files are written again and the viewer shows them.
+- **A launcher, and its menu** (2026-12-30):
+  - `-Launcher` writes `<job> - results.cmd` beside the `.cii`. Double-clicked, it opens the menu.
+  - `-Menu` asks for a number until Q: **1** Write the viewer files, **2** View the results in 3D, **3** Add a
+    results file, **4** Start the list again.
+  - **Add a results file** lists the workbooks beside the `.cii` that are not in the list (not Pluto's own
+    workbooks); type its number, or a file's path (drag it onto the window). The file joins the list and the viewer
+    files are written at once, so the report says what it gave.
+  - The list is kept beside the outputs in `<base>.results.json`, names as from the `.cii`'s folder.
+  - With the launcher or the menu the outputs are `<job>_results.*`, not `<job>.*`: a pipe workbook of the job's name
+    writes its own preview as `<job>.bin`, and the two would write over each other.
+  - The pipe workbook's menu opens this menu for the `.cii` it writes: its choice 4, "CAESAR's results".
 - **`-Out <base>`** writes `<base>.bin` and `<base>.features.json`.
   - Default: beside the `.cii`, with spaces turned to underscores.
   - An existing folder, or any path ending in `\` or `/`, means `<folder>\<name>`.
   - **Output inside the Pluto repo is refused.** Project models never land here.
 - **`-ModelId`**: default `caesar/<name>`.
 - **`-ArcStepDeg`**: bend chord step, default 7.5°, kept within 0.5 to 45°.
-- **Output:** progress lines start with `[step]`; the last line is `RESULT {json}` (paths, load cases, counts, warnings). The export refuses a neutral file it could not read cleanly (a VERSION line that is not a number, or an element count that differs from CONTROL) and writes nothing.
+- **Output:** for a program (the output redirected or piped) progress lines start with `[step]` and the last line is `RESULT {json}` (paths, load cases, counts, warnings), as before; for a person at a console the report is laid out in steps with a closing block ([[vault/arms/runner-console|runner-console]]). The export refuses a neutral file it could not read cleanly (a VERSION line that is not a number, or an element count that differs from CONTROL) and writes nothing.
 - **Open it:** pick the `.bin` and the `.features.json` together, or use `viewer/index.html?bin=…&features=…`. The groups and the support symbols live in the sidecar. CAESAR models are Y-up, and the file says so (META `upAxis`), so the viewer opens them Y-up without changing your Z-up setting.
 
 From C#: `CaesarToPluto.Export(cii, resultsOrNull, outBase, modelId[, CaesarOptions])` returns a `CaesarExportResult` with `Summary()`, `ToJson()` and `Warnings`. `Export(CaesarModel, ciiPath, resultsOrNull, outBase, modelId, options[, CaesarPreview])` does the same from a model already read, e.g. one parsed in memory from a `.cii` text that was never saved (the pipe builder's `-Preview`). A `CaesarPreview` hands over the pipe model, its source and the build's messages; without one the export imports the model from the `.cii` (`CaesarPipeImport.FromCaesar`) for the properties, loads and checks.

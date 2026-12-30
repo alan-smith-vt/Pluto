@@ -54,6 +54,8 @@
 #                     1  Write the CAESAR II file             -Cii -Preview
 #                     2  Write the viewer files               -Preview
 #                     3  View the model in 3D                 -View
+#                     4  CAESAR's results                     Run-Caesar.ps1 -Neutral <base>.cii -Menu: the results'
+#                                                             own menu (their viewer files, the viewer, their list)
 #                     Q  Quit
 #                   (laid out as CalcFlow's menu: each choice with what it does; a step closes with its own block,
 #                   and the menu waits for Enter before it comes back)
@@ -248,7 +250,9 @@ if ($Menu) {
     $menuSteps = @(
         @("1", "Write the CAESAR II file", @("-Cii", "-Preview"), ("{0}.cii for CAESAR II, and the viewer files with it" -f [IO.Path]::GetFileName($outBase))),
         @("2", "Write the viewer files", @("-Preview"), ("{0}.bin and .features.json, for Pluto's viewer" -f [IO.Path]::GetFileName($outBase))),
-        @("3", "View the model in 3D", @("-View"), "opens the viewer with it; each save then shows there"))
+        @("3", "View the model in 3D", @("-View"), "opens the viewer with it; each save then shows there"),
+        # (CAESAR's results of the .cii this workbook writes: Run-Caesar.ps1's own menu, which keeps their list)
+        @("4", "CAESAR's results", $null, ("once CAESAR has run {0}: its output in the viewer" -f [IO.Path]::GetFileName($ciiFile)), $null))
     # what the menu was given goes to every step
     $more = @()
     if ($PSBoundParameters.ContainsKey("ModelId")) { $more += @("-ModelId", $ModelId) }
@@ -257,6 +261,12 @@ if ($Menu) {
     if ($ViewSeconds -gt 0) { $more += @("-ViewSeconds", [string]$ViewSeconds) }
     if ($ViewPort -gt 0) { $more += @("-ViewPort", [string]$ViewPort) }
     if ($Detail) { $more += "-Detail" }
+    $resArgs = @("-Neutral", $ciiFile, "-Menu")
+    if ($NoOpen) { $resArgs += "-NoOpen" }
+    if ($ViewSeconds -gt 0) { $resArgs += @("-ViewSeconds", [string]$ViewSeconds) }
+    if ($ViewPort -gt 0) { $resArgs += @("-ViewPort", [string]$ViewPort) }
+    if ($Detail) { $resArgs += "-Detail" }
+    $menuSteps[3][4] = @{ Script = [IO.Path]::Combine($PSScriptRoot, "Run-Caesar.ps1"); Args = $resArgs; Menu = $true }
     Run-Menu $PSCommandPath $menuSteps $more $null
     if (-not $script:Tidy) { Write-Output ("RESULT {""kind"":""menu"",""xlsx"":" + (Q $inPath) + ",""steps"":[" + ($script:menuRan -join ",") + "]}") }
     exit 0

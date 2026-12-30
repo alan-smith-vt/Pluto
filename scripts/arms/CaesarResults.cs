@@ -488,6 +488,7 @@ public class CaesarResults
     public string StressUnit = "", StressCode = "";
     public readonly bool[] StressHasColumn = new bool[11];
 
+    public readonly List<string> Files = new List<string>();           // several workbooks read as one: "a.xlsx: 13 table(s), L1, L2" each
     public readonly List<string> TablesRead = new List<string>();      // "(1)Displacements: displacements, case 1, 153 nodes"
     public readonly List<string> TablesSkipped = new List<string>();
     public readonly List<string> Warnings = new List<string>();
@@ -498,10 +499,51 @@ public class CaesarResults
     static readonly Regex ShortCase = new Regex(@"^\s*L?(\d+)\s*\(\s*([A-Za-z][A-Za-z0-9 \-/]*?)\s*\)\s*(.*?)\s*$", RegexOptions.IgnoreCase);
     static readonly Regex SheetNumber = new Regex(@"^\s*\(\s*(\d+)\s*\)");
 
+    // One output workbook, or several of one job joined by "|" (Run-Caesar.ps1 -Results a.xlsx b.xlsx; 2026-12-30): the
+    // tabs of each are read in the order given, as if they were one workbook's. So the cases of each add up (results
+    // appended), and a table for a case in a later file takes the place of an earlier file's (an analysis exported
+    // again). A case number that two files define differently is a warning: they are then not of one analysis.
     public static CaesarResults Read(string path)
     {
-        var r = Parse(CaesarWorkbook.Read(path));
-        r.SourcePath = path ?? "";
+        string[] paths = (path ?? "").Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
+        if (paths.Length <= 1)
+        {
+            var r1 = Parse(CaesarWorkbook.Read(path));
+            r1.SourcePath = path ?? "";
+            return r1;
+        }
+        var all = new List<CaesarSheet>();
+        var seen = new Dictionary<int, KeyValuePair<string, CaesarLoadCase>>();
+        var differ = new List<string>();
+        var files = new List<string>();
+        foreach (string p in paths)
+        {
+            List<CaesarSheet> sheets = CaesarWorkbook.Read(p);
+            CaesarResults one = Parse(sheets);
+            string name = Path.GetFileName(p);
+            files.Add(name + ": " + one.TablesRead.Count + " table(s), " +
+                      (one.Cases.Count == 0 ? "no load case" : "L" + string.Join(", L", one.Cases.Select(c => c.Number.ToString(CultureInfo.InvariantCulture)).ToArray())));
+            foreach (CaesarLoadCase c in one.Cases)
+            {
+                KeyValuePair<string, CaesarLoadCase> was;
+                if (seen.TryGetValue(c.Number, out was))
+                {
+                    bool stress = was.Value.Stress.Length > 0 && c.Stress.Length > 0 && was.Value.Stress != c.Stress;
+                    bool text = was.Value.Text.Length > 0 && c.Text.Length > 0 && !string.Equals(was.Value.Text, c.Text, StringComparison.OrdinalIgnoreCase);
+                    if (stress || text)
+                        differ.Add("case " + c.Number.ToString(CultureInfo.InvariantCulture) + " is \"" + was.Value.Name + "\" in " + was.Key + " and \"" + c.Name + "\" in " + name +
+                                   ": are the files of one analysis? Its tables in " + name + " take the place of the earlier ones");
+                }
+                seen[c.Number] = new KeyValuePair<string, CaesarLoadCase>(name, c);
+            }
+            all.AddRange(sheets);
+        }
+        var r = Parse(all);
+        r.SourcePath = path;
+        r.Files.AddRange(files);
+        // (a table read twice is said by its reader, "replaces the first": with several files that is what was asked)
+        r.Warnings.RemoveAll(w => w.EndsWith(": replaces the first", StringComparison.Ordinal));
+        r.Warnings.InsertRange(0, differ);
         return r;
     }
 
