@@ -525,9 +525,15 @@ function recenterModel(model) {
 // into one globally indexed list.
 // opts.keepView: a reload of the same model (files.js Reload / Auto-reload):
 // the camera stays where it is and the load case stays selected.
+// opts.lcText: another model made the active one (overlays.js, the model rail): the
+// camera stays (keepView), and the load case of that name is selected where the model
+// has it, else the first.
+// Returns whether a model was loaded. window.feaPrimaryEntries: the files it came
+// from ({ file, name }), which the rail reads to keep the model as an overlay later.
 async function loadModels(entriesIn, opts) {
     var keepView = !!(opts && opts.keepView) && !!feaModel;
     var prevLC = currentLC;
+    var wantLC = opts && typeof opts.lcText === 'string' ? opts.lcText : null;
     try {
         var accepted = [], skipped = [], warns = [];
         for (var i = 0; i < entriesIn.length; i++) {
@@ -558,7 +564,7 @@ async function loadModels(entriesIn, opts) {
         }
         if (accepted.length === 0) {
             log('Load failed: ' + (skipped[0] || 'no readable files.'));
-            return;
+            return false;
         }
 
         var model = accepted[0].model;
@@ -569,6 +575,7 @@ async function loadModels(entriesIn, opts) {
         feaModel = model;
         feaSet = FEAModelSet.build(accepted);
         window.feaPrimaryName = accepted.map(function (a) { return a.name; }).join(' + ');
+        window.feaPrimaryEntries = entriesIn.filter(function (en) { return accepted.some(function (a) { return a.name === en.name; }); });
         if (window.FEAOverlays) FEAOverlays.onPrimaryLoaded();
         feaBuild = build;
 
@@ -698,7 +705,12 @@ async function loadModels(entriesIn, opts) {
         setPinned(false);
         updateDeformAvailability();
 
-        if (keepView && prevLC > 0 && feaSet.nLC > prevLC) { elLC.value = String(prevLC); await selectLC(prevLC); }
+        var pickLC = 0;
+        if (wantLC !== null) {
+            for (var oi = 0; oi < elLC.options.length; oi++) if (elLC.options[oi].textContent === wantLC) { pickLC = Number(elLC.options[oi].value) || 0; break; }
+        }
+        else if (keepView && prevLC > 0 && feaSet.nLC > prevLC) pickLC = prevLC;
+        if (pickLC > 0) { elLC.value = String(pickLC); await selectLC(pickLC); }
         else await selectLC(0);
         if (!keepView) fitView();
         var perFile = accepted.map(function (a) {
@@ -712,9 +724,11 @@ async function loadModels(entriesIn, opts) {
         if (window.console && (warns.length || skipped.length)) {
             console.warn('[viewer] load notes:', { warns: warns, skipped: skipped });
         }
+        return true;
     } catch (err) {
         log('Load failed: ' + err.message);
         if (window.console) console.error(err);
+        return false;
     }
 }
 
@@ -2610,7 +2624,8 @@ updateViewCaption();
             var parts = ovs[i].split(',');
             var bin = await (await fetch(parts[0])).blob();
             var js = parts[1] ? new File([await (await fetch(parts[1])).blob()], base(parts[1])) : null;
-            await FEAOverlays.add(bin, js, trimExt(base(parts[0])));
+            await FEAOverlays.add(bin, js, trimExt(base(parts[0])),
+                { source: { kind: 'urls', bin: parts[0], feat: parts[1] || null }, featName: parts[1] ? base(parts[1]) : '' });
         }
         if (ovs.length && window.FEAOverlays) FEAOverlays.render();
         // &auto=1: Auto-reload on from the start (a runner that rebuilds the files on every save opens it so)

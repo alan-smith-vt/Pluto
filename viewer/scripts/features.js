@@ -628,6 +628,21 @@ var FEAFeatures = (function () {
         }
     }
 
+    // No features at all: the model made the active one (the model rail) came with no sidecar,
+    // so the one before it must not stay bound to it.
+    function clearEnvelope() {
+        envelope = null; fileName = ''; dirty = false;
+        resolved = null;
+        if (elName) elName.textContent = 'no features file';
+        if (elHint) elHint.textContent = '';
+        if (window.FEAPredicates && FEAPredicates.onEnvelope) FEAPredicates.onEnvelope(null);
+        if (window.FEASectionCut && FEASectionCut.onEnvelope) FEASectionCut.onEnvelope(null);
+        if (elToggle) elToggle.disabled = true;
+        renderList(false);
+        sync();
+        if (window.FEAFiles) FEAFiles.syncUI();
+    }
+
     // ---- export / dirty state --------------------------------------------
     function exportJson() {
         if (!envelope) return null;
@@ -660,6 +675,7 @@ var FEAFeatures = (function () {
     return {
         loadFile: loadFile,
         setEnvelope: setEnvelope,
+        clearEnvelope: clearEnvelope,
         ensureEnvelope: ensureEnvelope,
         refresh: refresh,
         fileName: function () { return fileName; },

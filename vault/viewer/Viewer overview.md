@@ -104,8 +104,8 @@ to emit a v3 test file from `sampleModel.js`, then open it back through the pick
 | `sampleModel.js` | synthetic FEA binary generator + `.bin` download (demo / format reference) |
 | `viewer.js` | scene wiring, render loop, UI, hover/pin readout |
 | `features.js` | sidecar loader, Color by groups, legend, predicate hook |
-| `files.js` | the one way in and out (`FEAFiles`): Choose files… (File System Access API, else a file input), Save features (Ctrl+S), legacy JSON routing, Reload / Auto-reload |
-| `overlays.js` | the model rail (`FEAOverlays`): Add overlay…, other models at true coordinates with their own groups, ghost / remove, plan rotation ([[vault/viewer/model-rail\|model-rail]]) |
+| `files.js` | the one way in and out (`FEAFiles`): Choose files… (File System Access API, else a file input), Save features (Ctrl+S), legacy JSON routing, Reload / Auto-reload; it follows whichever model the rail makes the active one |
+| `overlays.js` | the model rail (`FEAOverlays`): Add overlay…, other models at true coordinates with their own groups, ghost / remove, plan rotation; the rows reorder by a grip, and the model dragged to the top becomes the active one ([[vault/viewer/model-rail\|model-rail]]) |
 | `predicates.js` | predicate flyout + engine (`FEAPredicates`) |
 | `sectionCut.js` | section cuts: named list (groups, visibility, adjust, delete, numeric centre), probe + plot + isolate on the selected cut (this wall / slab, or a **crop box** of the cut length by a width along a secondary axis, 2026-09-10), sidecar round trip, legacy import (2026-09-04) |
 | `viewCube.js` | orientation cube |
@@ -126,6 +126,14 @@ node viewer/tests/readback_caesar.js <outBase> --expect <result.json>   # a Caes
 ```
 
 ## Recent additions (newest first)
+
+The Models list reorders (2026-12-31, branch `pipestress`; [[vault/viewer/model-rail|model-rail]]):
+- **A grip (☰) on every row** of the Models list; the top row is the active model, the one that shows all its info.
+  A model dragged to the top is loaded as the main model, and the one that was active becomes an overlay in its place.
+- Each model keeps its files' source, its features (unsaved edits too), its load case and component across the swap;
+  Reload, Auto-reload and Save features follow the active model; the camera stays on the same place.
+- "Add overlay…" uses the file picker of "Choose files…" (Chrome / Edge).
+- Test: `viewer/tests/test_rail.js`.
 
 Fixes found by the vault audit (2026-11-21):
 - **Find** searches beams as well as shells, and labels as well as IDs (Navigation, above). Pipe and frame models,

@@ -156,6 +156,15 @@ input[type=file].fea-file::file-selector-button {
 .rail-ghost { font-size: 9px; color: #8888aa; display: flex; align-items: center; gap: 2px; }
 .rail-x { flex: 0 0 22px; padding: 0; }
 .rail-rot { flex: 0 0 64px; font-size: 9px; padding: 1px 2px; }
+/* the rows can be reordered by their grip (2026-12-31): the top row is the active model */
+.rail-grip { flex: 0 0 14px; text-align: center; font-size: 12px; line-height: 1; color: #7c7ca0; cursor: grab; user-select: none; }
+.rail-grip:hover { color: #c8c8ee; }
+.rail-grip:active { cursor: grabbing; }
+.rail-row.dragging { opacity: 0.45; }
+.rail-row.drop-above { box-shadow: 0 -2px 0 0 #8fa0ff; }
+.rail-row.drop-below { box-shadow: 0 2px 0 0 #8fa0ff; }
+.rail-grip:focus-visible { outline: 1px solid #8fa0ff; outline-offset: 1px; border-radius: 2px; }
+#modelRail.busy { opacity: 0.55; pointer-events: none; }
 
 /* === Readout (bottom-right overlay) === */
 #roPanel {

@@ -48,8 +48,14 @@ var FEAFiles = (function () {
     // where the loaded model came from, to read it again:
     //   { kind: 'handles', bins: [{ handle, name }], feat: handle | null }
     //   { kind: 'urls', bin: url, feat: url | null }
-    //   { kind: 'snapshot' } (the plain file input: cannot be read again)
+    //   { kind: 'snapshot', bins: [{ file, name }], feat: File | null } (the plain file input, or files
+    //     made in the page: Reload cannot read them fresh, but the files as given are kept, so that the
+    //     model rail can make the model an overlay and the active one again)
+    // Every model of the rail has one (overlays.js keeps an overlay's): making another model the active
+    // one hands its source over here (adopt), so Reload, Auto-reload and Save features follow it.
     var source = null;
+    var sourceOf = null;      // the loaded files (window.feaPrimaryEntries) that the source stands for: a model
+                              // loaded another way since (the demo) is not the source's
     var autoTimer = null, lastSig = null, pendingSig = null, busy = false, waitNoted = false;
 
     var hasFS = typeof window !== 'undefined' && typeof window.showOpenFilePicker === 'function';
@@ -105,8 +111,10 @@ var FEAFiles = (function () {
     }
 
     // ---- picking ---------------------------------------------------------
-    async function pick() {
-        if (!hasFS) { if (elInput) elInput.click(); return; }
+    // The file picker (Chrome / Edge): [{ file, handle }] for what was picked, [] when cancelled, null
+    // where the browser has no such picker (the caller then uses its plain file input).
+    async function pickFiles() {
+        if (!hasFS) return null;
         var handles;
         // `id` lets Chrome remember this picker's last folder across sessions; a
         // startIn would override that, so it is only given once a model has been
@@ -119,18 +127,75 @@ var FEAFiles = (function () {
         if (start) opts.startIn = start;
         try { handles = await window.showOpenFilePicker(opts); }
         catch (err) {
-            if (err && err.name === 'AbortError') return;   // cancelled
-            delete opts.startIn;                            // a stale remembered handle: pick without it
-            try { handles = await window.showOpenFilePicker(opts); } catch (err2) { return; }
+            if (err && err.name === 'AbortError') return [];   // cancelled
+            delete opts.startIn;                               // a stale remembered handle: pick without it
+            try { handles = await window.showOpenFilePicker(opts); } catch (err2) { return []; }
         }
         var files = [];
         for (var i = 0; i < handles.length; i++) files.push({ file: await handles[i].getFile(), handle: handles[i] });
         if (handles.length) rememberHandle(handles[0]);
-        await ingest(files);
+        return files;
+    }
+
+    async function pick() {
+        var files = await pickFiles();
+        if (files === null) { if (elInput) elInput.click(); return; }
+        if (files.length) await ingest(files);
+    }
+
+    // ---- reading a source ---------------------------------------------------
+    // The files of a source as they are now: { entries: [{ file, name }], featFile: File | null }. Handles
+    // and addresses are read afresh; a snapshot gives the files it kept.
+    async function readSource(src) {
+        var entries = [], featFile = null;
+        if (!src) throw new Error('no files to read the model from');
+        if (src.kind === 'handles') {
+            for (var i = 0; i < src.bins.length; i++) entries.push({ file: await src.bins[i].handle.getFile(), name: src.bins[i].name });
+            if (src.feat) featFile = await src.feat.getFile();
+        } else if (src.kind === 'urls') {
+            var base = function (u) { return decodeURIComponent(u.split('?')[0].split('/').pop()); };
+            var rb = await fetch(bust(src.bin), { cache: 'no-store' });
+            if (!rb.ok) throw new Error(rb.status + ' for ' + src.bin);
+            entries.push({ file: await rb.blob(), name: baseName(base(src.bin)) });
+            if (src.feat) {
+                var rf = await fetch(bust(src.feat), { cache: 'no-store' });
+                if (!rf.ok) throw new Error(rf.status + ' for ' + src.feat);
+                featFile = new File([await rf.blob()], base(src.feat), { type: 'application/json' });
+            }
+        } else {
+            (src.bins || []).forEach(function (b) { entries.push({ file: b.file, name: b.name }); });
+            featFile = src.feat || null;
+        }
+        if (!entries.length) throw new Error('no model file to read');
+        return { entries: entries, featFile: featFile };
+    }
+
+    // The active model's source and what goes with it, for the model rail: taken when the model becomes
+    // an overlay, and given back (adopt) when it is the active one again. A model loaded another way (the
+    // demo, files made in the page) has the files it was loaded from as a snapshot.
+    function currentSource() {
+        var loaded = window.feaPrimaryEntries || null;
+        if (source && sourceOf === loaded && (source.kind !== 'snapshot' || source.bins)) {
+            return { source: source, binHandle: binHandle, featHandle: featHandle, primaryName: primaryName };
+        }
+        if (!loaded || !loaded.length) return { source: null, binHandle: null, featHandle: null, primaryName: '' };
+        return {
+            source: { kind: 'snapshot', bins: loaded.map(function (e) { return { file: e.file, name: e.name }; }), feat: null },
+            binHandle: null, featHandle: null, primaryName: loaded[0].name
+        };
+    }
+    function adopt(rec) {
+        source = (rec && rec.source) || null;
+        sourceOf = window.feaPrimaryEntries || null;
+        binHandle = (rec && rec.binHandle) || null;
+        featHandle = (rec && rec.featHandle) || null;
+        primaryName = (rec && rec.primaryName) || '';
+        lastSig = null; pendingSig = null; waitNoted = false;
+        syncUI();
     }
 
     // ---- reloading -------------------------------------------------------
-    function setSource(s) { source = s; lastSig = null; pendingSig = null; syncUI(); }
+    function setSource(s) { source = s; sourceOf = window.feaPrimaryEntries || null; lastSig = null; pendingSig = null; syncUI(); }
 
     function setUrlSource(bin, feat) { setSource({ kind: 'urls', bin: bin, feat: feat || null }); }
 
@@ -175,22 +240,9 @@ var FEAFiles = (function () {
         waitNoted = false;
         busy = true;
         try {
-            var entries = [], featFile = null;
-            if (source.kind === 'handles') {
-                for (var i = 0; i < source.bins.length; i++) entries.push({ file: await source.bins[i].handle.getFile(), name: source.bins[i].name });
-                if (source.feat) featFile = await source.feat.getFile();
-            } else {
-                var base = function (u) { return decodeURIComponent(u.split('?')[0].split('/').pop()); };
-                var rb = await fetch(bust(source.bin), { cache: 'no-store' });
-                if (!rb.ok) throw new Error(rb.status + ' for ' + source.bin);
-                entries.push({ file: await rb.blob(), name: baseName(base(source.bin)) });
-                if (source.feat) {
-                    var rf = await fetch(bust(source.feat), { cache: 'no-store' });
-                    if (!rf.ok) throw new Error(rf.status + ' for ' + source.feat);
-                    featFile = new File([await rf.blob()], base(source.feat), { type: 'application/json' });
-                }
-            }
+            var got = await readSource(source), entries = got.entries, featFile = got.featFile;
             await loadModels(entries, { keepView: true });
+            sourceOf = window.feaPrimaryEntries || null;
             if (featFile && window.FEAFeatures) {
                 var obj = JSON.parse(await featFile.text());
                 if (classify(obj) === 'features') FEAFeatures.setEnvelope(obj, featFile.name);
@@ -247,7 +299,8 @@ var FEAFiles = (function () {
             featHandle = null;
             source = bins.every(function (f) { return !!f.handle; })
                 ? { kind: 'handles', bins: bins.map(function (f) { return { handle: f.handle, name: baseName(f.file.name) }; }), feat: null }
-                : { kind: 'snapshot' };
+                : { kind: 'snapshot', bins: bins.map(function (f) { return { file: f.file, name: baseName(f.file.name) }; }), feat: null };
+            sourceOf = window.feaPrimaryEntries || null;
             lastSig = null; pendingSig = null;
         }
         // a sidecar first (so legacy files merge into it), matched to the model by name
@@ -266,6 +319,7 @@ var FEAFiles = (function () {
             FEAFeatures.setEnvelope(pickF._obj, pickF.file.name);
             featHandle = pickF.handle || null;
             if (source && source.kind === 'handles') source.feat = featHandle;
+            else if (source && source.kind === 'snapshot') source.feat = pickF.file;
         }
         sidecars.forEach(function (f) {
             if (f._kind === 'legacy-cuts') {
@@ -375,6 +429,10 @@ var FEAFiles = (function () {
 
     return {
         pick: pick,
+        pickFiles: pickFiles,
+        readSource: readSource,
+        currentSource: currentSource,
+        adopt: adopt,
         ingest: ingest,
         save: save,
         syncUI: syncUI,

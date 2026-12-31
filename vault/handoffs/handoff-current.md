@@ -27,6 +27,8 @@ created: 2026-11-18
 - **STAAD results in the viewer.** A frame model's `.anl` becomes a viewer model (`scripts/staad/Run-StaadFrame.ps1`,
   [[vault/arms/staad-frame-to-viewer|staad-frame-to-viewer]]): forces, displacements, reactions and code ratios per
   load case (one `LOAD LIST <case>` + `CHECK CODE` per case).
+- **Several models in the viewer.** The Models list reorders by a grip on each row; the model dragged to the top is
+  the active one, with all its info, and the others are overlays ([[vault/viewer/model-rail|model-rail]], 2026-12-31).
 - **The CAESAR → SAP check model.** `Build-Frame -In <CAESAR job>` seeds the frame model from the pipe, for member
   forces and support reactions:
   - frames, bends, rigids, expansion joints, hangers and nozzles;
@@ -78,6 +80,8 @@ Purging it means rewriting the branch's history.
   Windows PowerShell 5.1's own window: the colours, the wait line, the menu's "Press Enter" (checked under pwsh 7
   only). The same for `Run-Caesar.ps1`, `Run-StaadFrame.ps1` and `Run-Sap.ps1`; and the launcher for CAESAR's
   results (`Run-Caesar.ps1 -Launcher`, [[vault/arms/caesar-to-viewer|caesar-to-viewer]]) on a real job's output;
+- the viewer's Models list on the user's two parallel models: drag one to the top by its grip, and its groups and
+  node numbers show ([[vault/handoffs/handoff-2026-12-31b|handoff-2026-12-31b]]; checked in Chromium only);
 - the user's workbook: `-In <it>.xlsx -Xlsx -Out <new>` splits its frames (insertion points kept). Then `-Std` from
   the new workbook should have no auto mesh refusals;
 - optional: whether `RA` gives SAP's leg arrangement (STAAD's `ST` is its mirror image), if drawings or STAAD's angle
